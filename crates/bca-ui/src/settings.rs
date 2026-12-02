@@ -1,0 +1,44 @@
+//! The native UI's own settings, in `<app home>/ui.json`: appearance for now (light by default).
+
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Appearance {
+    #[default]
+    Light,
+    Dark,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UiSettings {
+    pub appearance: Appearance,
+}
+
+const FILE: &str = "ui.json";
+
+pub fn load(home: &Path) -> UiSettings {
+    std::fs::read_to_string(home.join(FILE)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+}
+
+pub fn save(home: &Path, settings: &UiSettings) -> Result<(), String> {
+    let text = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
+    bca::app_session::write_atomic(&home.join(FILE), &text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trip_and_default_light() {
+        let dir = std::env::temp_dir().join(format!("bca-ui-settings-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(load(&dir).appearance, Appearance::Light);
+        save(&dir, &UiSettings { appearance: Appearance::Dark }).unwrap();
+        assert_eq!(load(&dir).appearance, Appearance::Dark);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

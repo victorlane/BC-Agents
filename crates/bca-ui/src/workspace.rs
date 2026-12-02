@@ -578,8 +578,71 @@ impl Workspace {
                     .border_color(theme.sidebar_border)
                     .child(gpui::img(crate::assets::BMLABS_LOGO).h(px(18.)))
                     .child(div().flex_1())
-                    .child(div().text_size(px(11.)).text_color(theme.muted_foreground).child("BC Agents")),
+                    .child(self.settings_button(cx)),
             )
+    }
+
+    fn set_appearance(&mut self, appearance: crate::settings::Appearance, window: &mut Window, cx: &mut Context<Self>) {
+        let mut settings = crate::settings::load(&self.core.cfg.home);
+        settings.appearance = appearance;
+        if let Err(e) = crate::settings::save(&self.core.cfg.home, &settings) {
+            self.error = Some(e.into());
+        }
+        let mode = match appearance {
+            crate::settings::Appearance::Light => gpui_component::ThemeMode::Light,
+            crate::settings::Appearance::Dark => gpui_component::ThemeMode::Dark,
+        };
+        crate::theme::install(mode, cx);
+        window.refresh();
+        cx.notify();
+    }
+
+    fn set_permissions(&mut self, mode: bca::launch::Permissions, cx: &mut Context<Self>) {
+        if let Err(e) = self.core.permissions_set(mode) {
+            self.error = Some(e.into());
+        }
+        cx.notify();
+    }
+
+    fn settings_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        use crate::settings::Appearance;
+        use bca::launch::Permissions;
+        use gpui_component::Sizable;
+        use gpui_component::button::ButtonVariants;
+        use gpui_component::menu::DropdownMenu;
+        let appearance = crate::settings::load(&self.core.cfg.home).appearance;
+        let bypass = self.core.permissions_get() == Permissions::Bypass;
+        let this = cx.entity().downgrade();
+        gpui_component::button::Button::new("settings")
+            .ghost()
+            .xsmall()
+            .icon(Icon::empty().path("icons/settings.svg"))
+            .tooltip("Settings")
+            .dropdown_menu_with_anchor(gpui::Anchor::BottomRight, move |menu, _, _| {
+                let look = |label: &str, a: Appearance| {
+                    let this = this.clone();
+                    let mark = if appearance == a { "✓ " } else { "   " };
+                    PopupMenuItem::new(format!("{mark}{label}")).on_click(move |_, window, cx| {
+                        let _ = this.update(cx, |ws, cx| ws.set_appearance(a, window, cx));
+                    })
+                };
+                let perm = |label: &str, p: Permissions, on: bool| {
+                    let this = this.clone();
+                    let mark = if on { "✓ " } else { "   " };
+                    PopupMenuItem::new(format!("{mark}{label}")).on_click(move |_, _, cx| {
+                        let _ = this.update(cx, |ws, cx| ws.set_permissions(p, cx));
+                    })
+                };
+                menu.item(PopupMenuItem::label("Appearance"))
+                    .item(look("Light", Appearance::Light))
+                    .item(look("Dark", Appearance::Dark))
+                    .item(PopupMenuItem::separator())
+                    .item(PopupMenuItem::label("New agents may"))
+                    .item(perm("Ask as each agent decides", Permissions::Own, !bypass))
+                    .item(perm("Act without confirmation", Permissions::Bypass, bypass))
+                    .item(PopupMenuItem::separator())
+                    .item(PopupMenuItem::label(format!("BC Agents {}", env!("CARGO_PKG_VERSION"))))
+            })
     }
 
     fn main_area(&self, cx: &mut Context<Self>) -> impl IntoElement {

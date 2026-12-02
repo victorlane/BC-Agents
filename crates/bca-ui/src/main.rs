@@ -4,6 +4,7 @@ mod assets;
 mod attention;
 mod model;
 mod newtask;
+mod settings;
 mod statusbar;
 mod theme;
 mod workspace;
@@ -21,7 +22,11 @@ fn main() {
 
     gpui_platform::application().with_assets(assets::Assets).run(move |cx: &mut App| {
         gpui_component::init(cx);
-        theme::install(ThemeMode::Light, cx);
+        let mode = match settings::load(&core.cfg.home).appearance {
+            settings::Appearance::Light => ThemeMode::Light,
+            settings::Appearance::Dark => ThemeMode::Dark,
+        };
+        theme::install(mode, cx);
         let switcher = if cfg!(target_os = "macos") { "cmd-p" } else { "ctrl-shift-p" };
         let new_task = if cfg!(target_os = "macos") { "cmd-n" } else { "ctrl-shift-n" };
         cx.bind_keys([
