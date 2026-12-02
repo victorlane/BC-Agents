@@ -127,6 +127,8 @@ impl Tmux {
         if let Some(path) = path {
             cmd.env("PATH", path);
         }
+        // Agents' terminals (the app's xterm.js, and the terminals the workbench is used in) show 24-bit color.
+        cmd.env("COLORTERM", "truecolor");
         cmd
     }
 
@@ -283,7 +285,8 @@ fn server_env_changes(vars: &[(String, String)]) -> (Vec<String>, Option<String>
     let drop_var = |key: &str| {
         let claude = key == "CLAUDECODE" || (key.starts_with("CLAUDE_") && key != "CLAUDE_CONFIG_DIR");
         let codex = key.starts_with("CODEX_") && key != "CODEX_HOME";
-        claude || codex || key.starts_with("ORCA_")
+        // A launcher's `NO_COLOR` (a script, another agent's shell) would turn every agent's colors off.
+        claude || codex || key.starts_with("ORCA_") || key.eq_ignore_ascii_case("NO_COLOR")
     };
     let removed = vars.iter().map(|(k, _)| k).filter(|k| drop_var(k)).cloned().collect();
     let path = vars.iter().find(|(k, _)| k == "PATH").and_then(|(_, p)| {

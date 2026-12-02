@@ -185,8 +185,43 @@ impl Host {
     }
 
     /// Reads the sysctls (no subprocess, a few microseconds).
+    #[cfg(not(windows))]
     pub fn read() -> Host {
         Host::from_sysctls(sysctl_u64("kern.memorystatus_vm_pressure_level"), sysctl_u64("hw.memsize"), sysctl_u64("kern.memorystatus_level"), swap_usage())
+    }
+
+    /// Windows: `GlobalMemoryStatusEx`. Its memory load stands in for macOS's pressure levels (80% or more is tight,
+    /// 90% or more critical), and the page file beyond RAM for swap.
+    #[cfg(windows)]
+    pub fn read() -> Host {
+        #[repr(C)]
+        #[derive(Default)]
+        struct MemoryStatusEx {
+            length: u32,
+            load: u32,
+            total_phys: u64,
+            avail_phys: u64,
+            total_page_file: u64,
+            avail_page_file: u64,
+            total_virtual: u64,
+            avail_virtual: u64,
+            avail_extended_virtual: u64,
+        }
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GlobalMemoryStatusEx(status: *mut MemoryStatusEx) -> i32;
+        }
+        let mut m = MemoryStatusEx { length: std::mem::size_of::<MemoryStatusEx>() as u32, ..Default::default() };
+        // SAFETY: `m` is ours with its length set, as the API requires.
+        if unsafe { GlobalMemoryStatusEx(&mut m) } == 0 {
+            return Host::from_sysctls(None, None, None, None);
+        }
+        let level = match m.load { l if l >= 90 => 4, l if l >= 80 => 2, _ => 1 };
+        let committed = m.total_page_file.saturating_sub(m.avail_page_file);
+        let in_ram = m.total_phys.saturating_sub(m.avail_phys);
+        let swap_total = m.total_page_file.saturating_sub(m.total_phys);
+        let swap = (swap_total > 0).then(|| (committed.saturating_sub(in_ram).min(swap_total), swap_total));
+        Host::from_sysctls(Some(level), Some(m.total_phys), Some(100 - u64::from(m.load.min(100))), swap)
     }
 
     /// One line for `bca status`: "Mac memory tight: 70% of 24.0 GB in use, swap 5.7 of 7.0 GB".

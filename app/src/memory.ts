@@ -1,7 +1,11 @@
+import { WINDOWS } from "./keys";
 import { resourcesGet } from "./api";
 import { tr } from "./i18n";
 import { type AgentView, agentLabel } from "./format";
 import { findAgent, getTasks, reportError } from "./store";
+
+/** What this computer is called in the status bar. */
+const MACHINE = WINDOWS ? "PC" : "Mac";
 
 /** One live conversation's process tree (the agent plus what it started). */
 export interface AgentMem {
@@ -84,7 +88,7 @@ const nameOf = (find: Named, name: string): string => {
  *  opens the process monitor). It promises nothing about closing: not every conversation reopens as it was. */
 export function warningNotice(r: Resources, find: Named): { title: string; body: string } {
   const top = r.agents.slice(0, 3).map((a) => `${nameOf(find, a.name)} ${formatBytes(a.bytes)}`).join(tr("、", ", "));
-  const title = r.pressure >= 4 ? tr("Mac 内存告急", "Mac memory is critical") : tr("Mac 内存紧张", "Mac memory is getting tight");
+  const title = r.pressure >= 4 ? tr(`${MACHINE} 内存告急`, `${MACHINE} memory is critical`) : tr(`${MACHINE} 内存紧张`, `${MACHINE} memory is getting tight`);
   const body = top
     ? tr(`最占内存：${top}。点这条通知打开进程监控，看每个对话占多少。`, `Biggest: ${top}. Click to open Process Monitor and see what each conversation uses.`)
     : tr("点这条通知打开进程监控，看每个对话占多少。", "Click to open Process Monitor and see what each conversation uses.");
@@ -190,7 +194,7 @@ export class MemoryBar {
     const host = document.createElement("span");
     host.className = `membar-host${r.pressure >= 4 ? " critical" : r.pressure >= 2 ? " tight" : ""}`;
     const word = pressureWord(r.pressure);
-    host.textContent = word ? `${word} ${r.host_used_percent}%` : tr(`本机 ${r.host_used_percent}%`, `Mac ${r.host_used_percent}%`);
+    host.textContent = word ? `${word} ${r.host_used_percent}%` : tr(`本机 ${r.host_used_percent}%`, `${MACHINE} ${r.host_used_percent}%`);
     host.title = hostHint(r);
     const text = document.createElement("span");
     text.className = "membar-text";
