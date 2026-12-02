@@ -89,7 +89,7 @@ pub fn remote_macs_forget(cfg: State<Config>, macs: State<RemoteMacs>, relay: St
     forget(&cfg.home.join("remote-macs.json"), &relay, &host)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))] // Unix fixtures: fake sh agents, file modes
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;

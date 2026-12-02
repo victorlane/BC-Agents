@@ -1,6 +1,7 @@
 //! Projects and tasks (APP-SPEC-B1). A task is a named set of agents started in one project folder; a project is
 //! just a folder that has tasks. Stored in `<home>/tasks.json`, written only by the app (hooks never touch it).
 
+use shifu::platform::Canonical;
 use crate::config::{Config, write_atomic};
 use crate::{layout, session};
 use serde::{Deserialize, Serialize};
@@ -279,7 +280,7 @@ fn now_ms() -> u64 {
 }
 
 fn canonical_dir(path: &str) -> Res<String> {
-    let dir = Path::new(path).canonicalize().map_err(|e| format!("directory {path} unusable: {e}"))?;
+    let dir = Path::new(path).canonical().map_err(|e| format!("directory {path} unusable: {e}"))?;
     if !dir.is_dir() {
         return Err(format!("{} is not a directory", dir.display()));
     }
@@ -766,7 +767,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
         let project = home.join("project");
         std::fs::create_dir_all(&project).unwrap();
-        let project = project.canonicalize().unwrap().to_string_lossy().into_owned();
+        let project = project.canonical().unwrap().to_string_lossy().into_owned();
         (Config { home, socket: "s".into(), shifu_bin: "shifu".into(), user_statusline: None }, project)
     }
 

@@ -1,0 +1,689 @@
+//! What differs between Unix (macOS, Linux) and Windows, in one place: file modes, replacing the current process,
+//! process groups, calendar time and executable lookup. Callers use these instead of `std::os::unix` and `libc`
+//! directly, so the rest of the crate builds on both.
+
+use std::fs::{Metadata, OpenOptions};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command};
+
+/// The separator between folders in `PATH`.
+#[cfg(unix)]
+pub const PATH_SEP: char = ':';
+#[cfg(windows)]
+pub const PATH_SEP: char = ';';
+
+/// The folders of a `PATH`-style list, empty entries skipped.
+pub fn split_paths(path: &str) -> impl Iterator<Item = &str> {
+    path.split(PATH_SEP).filter(|d| !d.is_empty())
+}
+
+/// Joins folders into a `PATH`-style list.
+pub fn join_paths<I: IntoIterator<Item = S>, S: AsRef<str>>(dirs: I) -> String {
+    let parts: Vec<String> = dirs.into_iter().map(|d| d.as_ref().to_string()).collect();
+    parts.join(&PATH_SEP.to_string())
+}
+
+/// Whether `s` names a path (rather than a bare program name looked up in `PATH`).
+pub fn looks_like_path(s: &str) -> bool {
+    s.contains('/') || (cfg!(windows) && (s.contains('\\') || s.contains(':')))
+}
+
+/// The user's home folder: `HOME`, else (Windows) `USERPROFILE`.
+pub fn home_dir() -> PathBuf {
+    std::env::var_os("HOME")
+        .filter(|h| !h.is_empty())
+        .or_else(|| if cfg!(windows) { std::env::var_os("USERPROFILE").filter(|h| !h.is_empty()) } else { None })
+        .map(PathBuf::from)
+        .unwrap_or_default()
+}
+
+/// Windows: sets `HOME` to `USERPROFILE` when it is missing (a program started from Explorer has none), so every
+/// `HOME` lookup in Shifu finds the profile. Call first thing in `main`, before any thread starts.
+pub fn ensure_home() {
+    #[cfg(windows)]
+    if std::env::var_os("HOME").is_none_or(|h| h.is_empty()) {
+        if let Some(profile) = std::env::var_os("USERPROFILE").filter(|p| !p.is_empty()) {
+            // SAFETY: called at the start of `main`, while this process has a single thread.
+            unsafe { std::env::set_var("HOME", profile) };
+        }
+    }
+}
+
+/// The usual per-user install folders on Windows that `PATH` may lack (npm, pnpm, scoop, winget links, bun…).
+#[cfg(windows)]
+pub fn windows_fallback_dirs(home: &str) -> Vec<String> {
+    let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    let appdata = var("APPDATA").unwrap_or_else(|| format!("{home}\\AppData\\Roaming"));
+    let local = var("LOCALAPPDATA").unwrap_or_else(|| format!("{home}\\AppData\\Local"));
+    vec![
+        format!("{home}\\.local\\bin"),
+        format!("{home}\\.cargo\\bin"),
+        format!("{home}\\.bun\\bin"),
+        format!("{home}\\scoop\\shims"),
+        format!("{appdata}\\npm"),
+        format!("{local}\\pnpm"),
+        format!("{local}\\Microsoft\\WinGet\\Links"),
+        format!("{local}\\Microsoft\\WindowsApps"),
+        format!("{local}\\Programs\\Microsoft VS Code\\bin"),
+    ]
+}
+
+/// `std::fs::canonicalize`, without Windows' verbatim `\\?\` prefix (kept only where the path needs it: longer than
+/// MAX_PATH), so canonical paths read, display and compare like the ones people and other programs write.
+pub fn canonicalize<P: AsRef<Path>>(path: P) -> io::Result<PathBuf> {
+    std::fs::canonicalize(path).map(simplify)
+}
+
+/// `path` without the verbatim prefix (`\\?\C:\x` → `C:\x`, `\\?\UNC\h\s` → `\\h\s`) when that is safe.
+pub fn simplify(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let s = path.to_string_lossy();
+        if s.len() < 260 {
+            if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+                return PathBuf::from(format!(r"\\{rest}"));
+            }
+            if let Some(rest) = s.strip_prefix(r"\\?\") {
+                if rest.as_bytes().get(1) == Some(&b':') {
+                    return PathBuf::from(rest);
+                }
+            }
+        }
+    }
+    path
+}
+
+/// `.canonical()` on a path: [`canonicalize`] in method position.
+pub trait Canonical {
+    fn canonical(&self) -> io::Result<PathBuf>;
+}
+
+impl<T: AsRef<Path> + ?Sized> Canonical for T {
+    fn canonical(&self) -> io::Result<PathBuf> {
+        canonicalize(self.as_ref())
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// File modes. Windows has no Unix permission bits: modes read as 0o644 (0o755 for programs) and setting one is a
+// no-op. Private files rely on the user profile's ACLs there.
+
+#[cfg(unix)]
+pub fn mode_of(meta: &Metadata) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    meta.permissions().mode()
+}
+#[cfg(windows)]
+pub fn mode_of(meta: &Metadata) -> u32 {
+    let _ = meta;
+    0o644
+}
+
+#[cfg(unix)]
+pub fn set_mode(path: &Path, mode: u32) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
+}
+#[cfg(windows)]
+pub fn set_mode(path: &Path, mode: u32) -> io::Result<()> {
+    let _ = (path, mode);
+    Ok(())
+}
+
+#[cfg(unix)]
+pub fn set_file_mode(file: &std::fs::File, mode: u32) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    file.set_permissions(std::fs::Permissions::from_mode(mode))
+}
+#[cfg(windows)]
+pub fn set_file_mode(file: &std::fs::File, mode: u32) -> io::Result<()> {
+    let _ = (file, mode);
+    Ok(())
+}
+
+/// Creates the file `options` opens with `mode` (Unix only).
+#[cfg(unix)]
+pub fn open_mode(options: &mut OpenOptions, mode: u32) -> &mut OpenOptions {
+    use std::os::unix::fs::OpenOptionsExt;
+    options.mode(mode)
+}
+#[cfg(windows)]
+pub fn open_mode(options: &mut OpenOptions, mode: u32) -> &mut OpenOptions {
+    let _ = mode;
+    options
+}
+
+/// Opens without waiting for a FIFO writer (Unix `O_NONBLOCK`; Windows has no FIFOs in the file system).
+#[cfg(unix)]
+pub fn open_nonblocking(options: &mut OpenOptions) -> &mut OpenOptions {
+    use std::os::unix::fs::OpenOptionsExt;
+    options.custom_flags(libc::O_NONBLOCK)
+}
+#[cfg(windows)]
+pub fn open_nonblocking(options: &mut OpenOptions) -> &mut OpenOptions {
+    options
+}
+
+/// Creates `dir` and its parents, the last with `mode` (Unix only).
+pub fn create_dir_mode(dir: &Path, mode: u32) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new().recursive(true).mode(mode).create(dir)
+    }
+    #[cfg(windows)]
+    {
+        let _ = mode;
+        std::fs::create_dir_all(dir)
+    }
+}
+
+/// Identity and times of a file, to notice a change: (device, inode, modified (s, ns), changed (s, ns)). Windows has
+/// no inode through std: device and inode are 0 there and "changed" is the creation time, so a replaced file is
+/// noticed by its times and size.
+pub fn file_identity(m: &Metadata) -> (u64, u64, (i64, i64), (i64, i64)) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        (m.dev(), m.ino(), (m.mtime(), m.mtime_nsec()), (m.ctime(), m.ctime_nsec()))
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        // FILETIME: 100 ns ticks since 1601-01-01.
+        const EPOCH_DIFF: i64 = 11_644_473_600;
+        let split = |ft: u64| {
+            let ft = ft as i64;
+            (ft / 10_000_000 - EPOCH_DIFF, (ft % 10_000_000) * 100)
+        };
+        (0, 0, split(m.last_write_time()), split(m.creation_time()))
+    }
+}
+
+/// `path` is a file this user may run (symlinks followed). On Windows: a file whose extension is in `PATHEXT`.
+pub fn is_executable(path: &Path) -> bool {
+    let Ok(m) = std::fs::metadata(path) else { return false };
+    if !m.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        mode_of(&m) & 0o111 != 0
+    }
+    #[cfg(windows)]
+    {
+        let Some(ext) = path.extension().and_then(|e| e.to_str()) else { return false };
+        pathext().iter().any(|p| p.trim_start_matches('.').eq_ignore_ascii_case(ext))
+    }
+}
+
+/// Extensions Windows runs without naming them (`PATHEXT`).
+#[cfg(windows)]
+fn pathext() -> Vec<String> {
+    std::env::var("PATHEXT")
+        .unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into())
+        .split(';')
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// The names `name` may have on disk: itself, and on Windows `name.exe`, `name.cmd`… (`PATHEXT`) when it has no
+/// extension.
+pub fn program_names(name: &str) -> Vec<String> {
+    #[cfg(windows)]
+    {
+        let mut names = vec![name.to_string()];
+        if Path::new(name).extension().is_none() {
+            names.extend(pathext().iter().map(|e| format!("{name}{}", e.to_ascii_lowercase())));
+        }
+        names
+    }
+    #[cfg(unix)]
+    {
+        vec![name.to_string()]
+    }
+}
+
+/// This user may create files in `dir`, or (when it is not there yet) in the nearest folder above it that is.
+pub fn dir_writable(dir: &Path) -> bool {
+    let Some(existing) = dir.ancestors().find(|d| d.exists()) else { return false };
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let Ok(c) = std::ffi::CString::new(existing.as_os_str().as_bytes()) else { return false };
+        // SAFETY: `c` is a valid NUL-terminated path for the duration of the call.
+        unsafe { libc::access(c.as_ptr(), libc::W_OK) == 0 }
+    }
+    #[cfg(windows)]
+    {
+        // ACLs decide on Windows; trying is the only reliable check.
+        let probe = existing.join(format!(".shifu-write-probe-{}", std::process::id()));
+        let ok = std::fs::File::create(&probe).is_ok();
+        let _ = std::fs::remove_file(&probe);
+        ok
+    }
+}
+
+/// Bytes this user may still write on the disk holding `dir` (or its nearest existing parent). `None` when unknown.
+pub fn free_bytes(dir: &Path) -> Option<u64> {
+    let existing = dir.ancestors().find(|d| d.exists())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let c = std::ffi::CString::new(existing.as_os_str().as_bytes()).ok()?;
+        // SAFETY: `c` is a valid NUL-terminated path and `stat` a zeroed struct the call fills in.
+        unsafe {
+            let mut stat: libc::statvfs = std::mem::zeroed();
+            (libc::statvfs(c.as_ptr(), &mut stat) == 0).then(|| stat.f_bavail as u64 * stat.f_frsize as u64)
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        unsafe extern "system" {
+            fn GetDiskFreeSpaceExW(dir: *const u16, avail: *mut u64, total: *mut u64, free: *mut u64) -> i32;
+        }
+        let wide: Vec<u16> = existing.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        let mut avail = 0u64;
+        // SAFETY: `wide` is NUL-terminated; the out pointers are ours or null, which the API allows.
+        let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut avail, std::ptr::null_mut(), std::ptr::null_mut()) };
+        (ok != 0).then_some(avail)
+    }
+}
+
+/// A link at `link` to the folder `target` (relative to the link's folder).
+pub fn symlink_dir(target: &Path, link: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(target, link)
+    }
+    #[cfg(windows)]
+    {
+        std::os::windows::fs::symlink_dir(target, link)
+    }
+}
+
+/// Fills `buf` from the system's secure random source (`/dev/urandom`; Windows `BCryptGenRandom`).
+pub fn random_bytes(buf: &mut [u8]) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::io::Read;
+        std::fs::File::open("/dev/urandom")?.read_exact(buf)
+    }
+    #[cfg(windows)]
+    {
+        #[link(name = "bcrypt")]
+        unsafe extern "system" {
+            fn BCryptGenRandom(alg: *mut core::ffi::c_void, buf: *mut u8, len: u32, flags: u32) -> i32;
+        }
+        const BCRYPT_USE_SYSTEM_PREFERRED_RNG: u32 = 2;
+        // SAFETY: `buf` is ours for its whole length; a null algorithm handle is allowed with this flag.
+        let status = unsafe { BCryptGenRandom(std::ptr::null_mut(), buf.as_mut_ptr(), buf.len() as u32, BCRYPT_USE_SYSTEM_PREFERRED_RNG) };
+        if status == 0 { Ok(()) } else { Err(io::Error::other(format!("BCryptGenRandom failed: {status:#x}"))) }
+    }
+}
+
+/// The path an open handle refers to, from the handle itself (Windows: `GetFinalPathNameByHandleW`, with the
+/// `\\?\` prefix dropped so it compares with ordinary paths).
+#[cfg(windows)]
+pub fn handle_path(file: &std::fs::File) -> Option<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use std::os::windows::io::AsRawHandle;
+    unsafe extern "system" {
+        fn GetFinalPathNameByHandleW(file: *mut core::ffi::c_void, buf: *mut u16, len: u32, flags: u32) -> u32;
+    }
+    let mut buf = vec![0u16; 1024];
+    loop {
+        // SAFETY: the handle is open for the call; `buf` is ours for its length.
+        let n = unsafe { GetFinalPathNameByHandleW(file.as_raw_handle(), buf.as_mut_ptr(), buf.len() as u32, 0) } as usize;
+        if n == 0 {
+            return None;
+        }
+        if n < buf.len() {
+            buf.truncate(n);
+            break;
+        }
+        buf.resize(n + 1, 0);
+    }
+    let s = std::ffi::OsString::from_wide(&buf).to_string_lossy().into_owned();
+    let s = match s.strip_prefix(r"\\?\UNC\") {
+        Some(rest) => format!(r"\\{rest}"),
+        None => s.strip_prefix(r"\\?\").map(str::to_string).unwrap_or(s),
+    };
+    Some(PathBuf::from(s))
+}
+
+/// Opens the folder `dir` as a handle (Windows needs `FILE_FLAG_BACKUP_SEMANTICS` for that; a reparse point is
+/// opened as itself, not followed).
+#[cfg(windows)]
+pub fn open_dir_handle(dir: &Path) -> io::Result<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    OpenOptions::new().read(true).custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT).open(dir)
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Processes.
+
+/// Runs `cmd` in place of this process. Unix replaces the process image; Windows has no `exec`, so the child runs
+/// with this process's console and this process exits with its code. Returns only on failure.
+pub fn exec(cmd: &mut Command) -> io::Error {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.exec()
+    }
+    #[cfg(windows)]
+    {
+        match cmd.status() {
+            Ok(status) => std::process::exit(status.code().unwrap_or(1)),
+            Err(e) => e,
+        }
+    }
+}
+
+/// Starts `cmd` in a process group of its own, so [`kill_tree`] can end its descendants too.
+pub fn own_process_group(cmd: &mut Command) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        cmd.creation_flags(CREATE_NEW_PROCESS_GROUP);
+    }
+}
+
+/// [`own_process_group`] in builder position: `Command::new(x).arg(y).with_own_group().spawn()`.
+pub trait OwnGroup {
+    fn with_own_group(&mut self) -> &mut Self;
+}
+
+impl OwnGroup for Command {
+    fn with_own_group(&mut self) -> &mut Self {
+        own_process_group(self);
+        self
+    }
+}
+
+/// Kills `child` and, when it leads a group ([`own_process_group`]), every process under it.
+pub fn kill_tree(child: &mut Child, group: bool) {
+    if group {
+        #[cfg(unix)]
+        // SAFETY: plain kill(2). The child is not reaped yet, so its pid (and the group it leads) is still ours.
+        unsafe {
+            libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL);
+        }
+        #[cfg(windows)]
+        {
+            let _ = Command::new("taskkill")
+                .args(["/T", "/F", "/PID", &child.id().to_string()])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+        }
+    }
+    let _ = child.kill();
+}
+
+/// A pipe read without ever blocking: `read` gives `WouldBlock` while nothing has arrived and `Ok(0)` once the
+/// writer closed. A thread does the blocking reads, so this works on Windows pipes, which have no `O_NONBLOCK`; the
+/// thread ends when the pipe closes (the child is killed and reaped by the caller).
+pub struct NonBlocking {
+    rx: std::sync::mpsc::Receiver<Vec<u8>>,
+    pending: Vec<u8>,
+    at: usize,
+}
+
+pub fn nonblocking<R: io::Read + Send + 'static>(mut pipe: R) -> NonBlocking {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 8192];
+        loop {
+            match pipe.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    if tx.send(buf[..n].to_vec()).is_err() {
+                        break;
+                    }
+                }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(_) => break,
+            }
+        }
+    });
+    NonBlocking { rx, pending: Vec::new(), at: 0 }
+}
+
+impl io::Read for NonBlocking {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        if self.at >= self.pending.len() {
+            match self.rx.try_recv() {
+                Ok(chunk) => {
+                    self.pending = chunk;
+                    self.at = 0;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => return Err(io::ErrorKind::WouldBlock.into()),
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => return Ok(0),
+            }
+        }
+        let n = out.len().min(self.pending.len() - self.at);
+        out[..n].copy_from_slice(&self.pending[self.at..self.at + n]);
+        self.at += n;
+        Ok(n)
+    }
+}
+
+/// Ends the process `pid` (SIGKILL / TerminateProcess). Whether it went.
+pub fn kill_pid(pid: u32) -> bool {
+    #[cfg(unix)]
+    // SAFETY: plain kill(2).
+    unsafe {
+        libc::kill(pid as libc::pid_t, libc::SIGKILL) == 0
+    }
+    #[cfg(windows)]
+    {
+        Command::new("taskkill")
+            .args(["/F", "/PID", &pid.to_string()])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+}
+
+/// Kills the process group `pgid` leads (Unix `kill(-pgid, SIGKILL)`; Windows: the process and its descendants).
+pub fn kill_group_pid(pgid: u32) {
+    #[cfg(unix)]
+    // SAFETY: plain kill(2) on a group this process started.
+    unsafe {
+        libc::kill(-(pgid as libc::pid_t), libc::SIGKILL);
+    }
+    #[cfg(windows)]
+    {
+        let _ = Command::new("taskkill")
+            .args(["/T", "/F", "/PID", &pgid.to_string()])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+}
+
+/// Asks `pid` to end (SIGTERM; Windows has no such request for console-less helpers, so it ends it).
+pub fn terminate_pid(pid: u32) {
+    #[cfg(unix)]
+    // SAFETY: plain kill(2).
+    unsafe {
+        libc::kill(pid as libc::pid_t, libc::SIGTERM);
+    }
+    #[cfg(windows)]
+    {
+        let _ = kill_pid(pid);
+    }
+}
+
+/// Whether process `pid` exists (it may belong to another user).
+pub fn process_alive(pid: u32) -> bool {
+    #[cfg(unix)]
+    // SAFETY: signal 0 only checks.
+    unsafe {
+        libc::kill(pid as libc::pid_t, 0) == 0 || io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    }
+    #[cfg(windows)]
+    {
+        unsafe extern "system" {
+            fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut core::ffi::c_void;
+            fn GetExitCodeProcess(process: *mut core::ffi::c_void, code: *mut u32) -> i32;
+            fn CloseHandle(handle: *mut core::ffi::c_void) -> i32;
+        }
+        const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+        const STILL_ACTIVE: u32 = 259;
+        const ERROR_ACCESS_DENIED: i32 = 5;
+        // SAFETY: the handle is checked and closed; `code` is ours.
+        unsafe {
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if h.is_null() {
+                return io::Error::last_os_error().raw_os_error() == Some(ERROR_ACCESS_DENIED);
+            }
+            let mut code = 0u32;
+            let ok = GetExitCodeProcess(h, &mut code) != 0;
+            CloseHandle(h);
+            ok && code == STILL_ACTIVE
+        }
+    }
+}
+
+/// Seconds east of UTC that local time is now.
+pub fn local_utc_offset() -> i64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let (Some(l), Some(u)) = (broken_down(now, true), broken_down(now, false)) else { return 0 };
+    let days = |t: &Tm| (t.year as i64) * 366 + t.yday as i64;
+    let secs = |t: &Tm| t.hour as i64 * 3600 + t.min as i64 * 60 + t.sec as i64;
+    let day_diff = (days(&l) - days(&u)).clamp(-1, 1);
+    day_diff * 86_400 + secs(&l) - secs(&u)
+}
+
+/// The user's preferred language tag, e.g. `en-US` (Windows: the user default locale). `None` when unknown.
+pub fn user_locale() -> Option<String> {
+    #[cfg(windows)]
+    {
+        unsafe extern "system" {
+            fn GetUserDefaultLocaleName(name: *mut u16, len: i32) -> i32;
+        }
+        let mut buf = [0u16; 85];
+        // SAFETY: `buf` is ours for its length.
+        let n = unsafe { GetUserDefaultLocaleName(buf.as_mut_ptr(), buf.len() as i32) };
+        (n > 1).then(|| String::from_utf16_lossy(&buf[..n as usize - 1]))
+    }
+    #[cfg(unix)]
+    {
+        std::env::var("LANG").ok().map(|l| l.split('.').next().unwrap_or("").replace('_', "-")).filter(|l| !l.is_empty())
+    }
+}
+
+/// A number naming this user, for per-user folders (Unix uid; Windows has none, so 0).
+pub fn user_id() -> u32 {
+    #[cfg(unix)]
+    // SAFETY: getuid has no preconditions.
+    unsafe {
+        libc::getuid()
+    }
+    #[cfg(windows)]
+    {
+        0
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Calendar time.
+
+/// Calendar fields of a moment, as C's `struct tm` has them (`year` since 1900, `mon` 0-11).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Tm {
+    pub sec: i32,
+    pub min: i32,
+    pub hour: i32,
+    pub mday: i32,
+    pub mon: i32,
+    pub year: i32,
+    pub wday: i32,
+    pub yday: i32,
+}
+
+impl Tm {
+    fn from_c(tm: &libc::tm) -> Tm {
+        Tm {
+            sec: tm.tm_sec,
+            min: tm.tm_min,
+            hour: tm.tm_hour,
+            mday: tm.tm_mday,
+            mon: tm.tm_mon,
+            year: tm.tm_year,
+            wday: tm.tm_wday,
+            yday: tm.tm_yday,
+        }
+    }
+}
+
+#[cfg(windows)]
+unsafe extern "C" {
+    fn _mktime64(tm: *mut libc::tm) -> i64;
+}
+
+/// `t` (seconds since the epoch) split into calendar fields, in local time or UTC. `None` when the C library cannot.
+pub fn broken_down(t: i64, local: bool) -> Option<Tm> {
+    let secs = t as libc::time_t;
+    // SAFETY: both functions fill the struct we own from a value we own.
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    #[cfg(unix)]
+    let ok = unsafe { !(if local { libc::localtime_r(&secs, &mut tm) } else { libc::gmtime_r(&secs, &mut tm) }).is_null() };
+    #[cfg(windows)]
+    let ok = unsafe { (if local { libc::localtime_s(&mut tm, &secs) } else { libc::gmtime_s(&mut tm, &secs) }) == 0 };
+    ok.then(|| Tm::from_c(&tm))
+}
+
+/// Seconds since the epoch at local midnight starting `y-m-d` (`m` 1-12). `None` when out of range.
+pub fn local_midnight(y: i32, m: i32, d: i32) -> Option<i64> {
+    // SAFETY: mktime only reads and normalises the struct we own.
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    tm.tm_year = y - 1900;
+    tm.tm_mon = m - 1;
+    tm.tm_mday = d;
+    tm.tm_isdst = -1;
+    #[cfg(unix)]
+    let t = unsafe { libc::mktime(&mut tm) } as i64;
+    #[cfg(windows)]
+    let t = unsafe { _mktime64(&mut tm) };
+    (t != -1).then_some(t)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn utc_fields() {
+        let tm = broken_down(86_400 + 3_661, false).unwrap();
+        assert_eq!((tm.year, tm.mon, tm.mday, tm.hour, tm.min, tm.sec), (70, 0, 2, 1, 1, 1));
+    }
+
+    #[test]
+    fn midnight_round_trips() {
+        let t = local_midnight(2026, 3, 15).unwrap();
+        let tm = broken_down(t, true).unwrap();
+        assert_eq!((tm.year, tm.mon, tm.mday, tm.hour), (126, 2, 15, 0));
+    }
+
+    #[test]
+    fn path_list() {
+        let joined = join_paths(["a", "b"]);
+        assert_eq!(split_paths(&joined).collect::<Vec<_>>(), ["a", "b"]);
+    }
+}
+

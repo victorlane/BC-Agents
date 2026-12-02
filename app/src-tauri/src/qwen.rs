@@ -51,12 +51,7 @@ pub fn midnight(now: u64, offset: i64) -> u64 {
 
 /// The local UTC offset now, in seconds: the day should end when the user's calendar day does, not at UTC midnight.
 fn local_offset() -> i64 {
-    let now = secs(SystemTime::now()) as libc::time_t;
-    // SAFETY: localtime_r fills the caller's own tm and takes the time by reference.
-    unsafe {
-        let mut broken: libc::tm = std::mem::zeroed();
-        if libc::localtime_r(&now, &mut broken).is_null() { 0 } else { broken.tm_gmtoff }
-    }
+    shifu::platform::local_utc_offset()
 }
 
 /// One assistant record of a Qwen transcript as (Unix seconds, tokens); `None` when the line is not one.
@@ -244,7 +239,7 @@ fn ask(program: &Path, timeout: Duration) -> Result<std::process::Output, String
     Ok(std::process::Output { status, stdout: out.stdout, stderr: out.stderr })
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))] // Unix fixtures: fake sh agents, file modes
 mod tests {
     use super::*;
     use serde_json::json;

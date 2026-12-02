@@ -1,5 +1,6 @@
 //! Git owns versions and worktrees. Shifu adds a bounded task note, references, and a read-only retirement plan.
 
+use crate::platform::Canonical;
 use crate::agent::Res;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -451,7 +452,7 @@ fn destination(cwd: &Path, raw: &str) -> Res<PathBuf> {
         suffix.push(ancestor.file_name().ok_or(crate::lang::tr("工作区目录不可用", "The workspace folder is not usable"))?.to_owned());
         ancestor = ancestor.parent().ok_or(crate::lang::tr("工作区目录不可用", "The workspace folder is not usable"))?;
     }
-    let mut resolved = ancestor.canonicalize().map_err(|e| e.to_string())?;
+    let mut resolved = ancestor.canonical().map_err(|e| e.to_string())?;
     for part in suffix.into_iter().rev() {
         resolved.push(part);
     }
@@ -566,12 +567,12 @@ fn handoff(cwd: &Path, args: &Args) -> Res<()> {
     task.next = required(&args.next, "--next")?;
     task.blocker = args.blocker.clone().unwrap_or_default();
     let root = PathBuf::from(value(cwd, &["rev-parse", "--show-toplevel"])?)
-        .canonicalize()
+        .canonical()
         .map_err(|e| e.to_string())?;
     for path in &args.artifacts {
         let full = root
             .join(path)
-            .canonicalize()
+            .canonical()
             .map_err(|e| crate::trf!("产物引用不可用 {path}：{e}", "Artifact not usable {path}: {e}"))?;
         if !full.starts_with(&root) {
             return Err(crate::trf!("产物引用超出工作区：{path}", "Artifact is outside the workspace: {path}"));
@@ -785,14 +786,11 @@ fn today(full: bool) -> Res<String> {
 }
 
 fn local_day(t: i64, full: bool) -> Res<String> {
-    let secs = t as libc::time_t;
-    // SAFETY: localtime_r fills the struct we own from a value we own, and returns null when it cannot.
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    if unsafe { libc::localtime_r(&secs, &mut tm) }.is_null() {
+    let Some(tm) = crate::platform::broken_down(t, true) else {
         return Err(crate::lang::tr("无法取日期", "Could not get the date").into());
-    }
-    let (month, day) = (tm.tm_mon + 1, tm.tm_mday);
-    Ok(if full { format!("{:04}-{month:02}-{day:02}", tm.tm_year as i64 + 1900) } else { format!("{month:02}-{day:02}") })
+    };
+    let (month, day) = (tm.mon + 1, tm.mday);
+    Ok(if full { format!("{:04}-{month:02}-{day:02}", tm.year as i64 + 1900) } else { format!("{month:02}-{day:02}") })
 }
 
 /// Where a heading carries its date: a full YYYY-MM-DD, or else a bare MM-DD. Returns the byte range and whether it is full.

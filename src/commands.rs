@@ -1,5 +1,6 @@
 //! 命令实现：new、ls、jump、打开工作台。
 
+use crate::platform::Canonical;
 use crate::actions::{self, Action};
 use crate::agent::{self, Agent, Kind, Res, now_secs, shifu_home};
 use crate::launch::{OPENCODE_PLUGIN, PI_EXTENSION, agent_command_with, antigravity_config, claude_hooks_json, codebuddy_hooks_json, kimi_config, status_script};
@@ -75,22 +76,22 @@ fn resolve_dir(dir: Option<&str>) -> Res<PathBuf> {
         None => PathBuf::from(raw),
     };
     let full = cwd.join(expanded);
-    let canonical = full.canonicalize().map_err(|e| crate::trf!("目录 {} 不可用: {e}", "Directory {} is not usable: {e}", full.display()))?;
+    let canonical = full.canonical().map_err(|e| crate::trf!("目录 {} 不可用: {e}", "Directory {} is not usable: {e}", full.display()))?;
     if canonical.is_dir() { Ok(canonical) } else { Err(crate::trf!("{} 不是目录", "{} is not a directory", canonical.display())) }
 }
 
 pub fn shifu_exe() -> Res<PathBuf> {
-    std::env::current_exe().and_then(|p| p.canonicalize()).map_err(|e| crate::trf!("找不到 shifu 自己的路径: {e}", "Cannot find shifu's own path: {e}"))
+    std::env::current_exe().and_then(|p| p.canonical()).map_err(|e| crate::trf!("找不到 shifu 自己的路径: {e}", "Cannot find shifu's own path: {e}"))
 }
 
 /// `path` as a shell in `dir` reads it: an empty entry is `dir` itself, a relative one is under `dir`. The new pane
 /// starts in the project folder, so that is where its PATH's relative entries point.
 fn path_in_dir(path: &str, dir: &std::path::Path) -> String {
-    path.split(':').map(|entry| {
+    path.split(crate::platform::PATH_SEP).map(|entry| {
         if entry.is_empty() { dir.to_string_lossy().into_owned() }
-        else if entry.starts_with('/') { entry.to_string() }
+        else if entry.starts_with('/') || std::path::Path::new(entry).is_absolute() { entry.to_string() }
         else { dir.join(entry).to_string_lossy().into_owned() }
-    }).collect::<Vec<_>>().join(":")
+    }).collect::<Vec<_>>().join(&crate::platform::PATH_SEP.to_string())
 }
 
 /// Why `shifu new <command>` cannot start: the program the launch would run (`launch::launched`, what
@@ -411,7 +412,7 @@ pub fn open_agent_window(tmux: &Tmux, shifu: &str, record: &Agent, launch: &str,
             let current = agent::load(name)?.unwrap_or_else(|| record.clone());
             agent::save(&Agent { window_id: Some(window_id.clone()), pane_id: Some(pane_id.clone()), ..current })?;
         }
-        tmux.run(["set-option", "-p", "-t", &pane_id, "@shifu_status", agent::initial_tab_status(record.kind).name()])?;
+        tmux.run(["set-option", crate::tmux::USER_PANE_SCOPE, "-t", &pane_id, "@shifu_status", agent::initial_tab_status(record.kind).name()])?;
         tmux.run(["set-option", "-p", "-t", &pane_id, "remain-on-exit", "on"])?;
         tmux.run(["set-option", "-w", "-t", &window_id, "allow-rename", "off"])?;
         tmux.run(["set-option", "-w", "-t", &window_id, "automatic-rename", "off"])?;
@@ -524,7 +525,7 @@ pub fn cmd_open() -> Res<()> {
     Err(tmux.exec_attach())
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))] // the tests start fake agents as sh scripts
 mod tests {
     use super::*;
 

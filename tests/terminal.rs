@@ -1,3 +1,4 @@
+#![cfg(unix)] // drives tmux and fake sh agents
 //! Exercise the same session backend as the desktop in an isolated tmux server.
 use shifu::{agent, app_session, status::Status, tmux::Tmux};
 use std::fs;

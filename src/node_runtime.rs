@@ -139,9 +139,10 @@ pub fn bin_dirs(user_home: &str) -> Vec<String> {
 /// `path` exactly as it is (empty entries too: they are the current folder, which project-local agents rely on;
 /// a wholly empty PATH is one such entry), with Shifu's runtime folders appended when it does not list them yet.
 pub fn with_managed(path: &str, user_home: &str) -> String {
-    let listed: Vec<&str> = path.split(':').collect();
+    let sep = crate::platform::PATH_SEP;
+    let listed: Vec<&str> = path.split(sep).collect();
     let extra: Vec<String> = bin_dirs(user_home).into_iter().filter(|d| !listed.contains(&d.as_str())).collect();
-    if extra.is_empty() { path.to_string() } else { format!("{path}:{}", extra.join(":")) }
+    if extra.is_empty() { path.to_string() } else { format!("{path}{sep}{}", extra.join(&crate::platform::PATH_SEP.to_string())) }
 }
 
 /// This Mac's build on nodejs.org: its name in file names and its key in `index.json`'s `files`.
@@ -339,14 +340,7 @@ pub fn sha256_file(path: &Path) -> std::io::Result<String> {
 
 /// Bytes this user may still write on the disk holding `dir` (or its nearest existing parent).
 fn free_bytes(dir: &Path) -> Option<u64> {
-    use std::os::unix::ffi::OsStrExt;
-    let existing = dir.ancestors().find(|d| d.exists())?;
-    let c = std::ffi::CString::new(existing.as_os_str().as_bytes()).ok()?;
-    // SAFETY: `c` is a valid NUL-terminated path and `stat` a zeroed struct the call fills in.
-    unsafe {
-        let mut stat: libc::statvfs = std::mem::zeroed();
-        (libc::statvfs(c.as_ptr(), &mut stat) == 0).then(|| stat.f_bavail as u64 * stat.f_frsize as u64)
-    }
+    crate::platform::free_bytes(dir)
 }
 
 fn is_disk_full(e: &std::io::Error) -> bool {
@@ -454,7 +448,7 @@ pub fn entries_inside(listing: &str, stem: &str) -> Result<(), String> {
 /// `node` is a regular file (not a link) that really lies inside `top`.
 fn node_inside(top: &Path, node: &Path) -> bool {
     let regular = fs::symlink_metadata(node).is_ok_and(|m| m.file_type().is_file());
-    let inside = match (fs::canonicalize(top), fs::canonicalize(node)) {
+    let inside = match (crate::platform::canonicalize(top), crate::platform::canonicalize(node)) {
         (Ok(top), Ok(node)) => node.starts_with(top),
         _ => false,
     };
@@ -547,7 +541,7 @@ fn install_version(layout: &Layout, opts: &Options, version: &str) -> Result<(),
     // Point `node` at it with one rename, so the PATH never sees a missing folder.
     let link = layout.root.join(format!(".tmp-link-{}", std::process::id()));
     let _ = fs::remove_file(&link);
-    std::os::unix::fs::symlink(format!("node-{version}"), &link).map_err(|e| io_failure("symlink", e))?;
+    crate::platform::symlink_dir(Path::new(&format!("node-{version}")), &link).map_err(|e| io_failure("symlink", e))?;
     fs::rename(&link, layout.node_link()).map_err(|e| {
         let _ = fs::remove_file(&link);
         io_failure("rename", e)
@@ -764,7 +758,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))] // the tests start fake agents as sh scripts
 mod tests {
     use super::*;
     use std::io::Write;

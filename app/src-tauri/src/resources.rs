@@ -15,6 +15,7 @@ use shifu::agent;
 use shifu::memory::{Host, Procs, WarnGate, footprint};
 use shifu::status::Status;
 use shifu::tmux::Tmux;
+#[cfg(target_os = "macos")]
 use std::process::Command;
 use std::sync::Mutex;
 
@@ -72,13 +73,21 @@ pub fn parse_panes(out: &str) -> Vec<(String, i32, String)> {
         .collect()
 }
 
+#[cfg(target_os = "macos")]
 unsafe extern "C" {
     /// libsystem's answer to "which app is this process working for" (what Activity Monitor uses to file
     /// WebKit's helpers under the app). Not in a public header, exported since macOS 10.14.
     fn responsibility_get_pid_responsible_for_pid(pid: libc::pid_t) -> libc::pid_t;
 }
 
+/// WebKit's helper processes working for `owner`. Elsewhere the webview's helpers are not this lookup's to find.
+#[cfg(not(target_os = "macos"))]
+fn web_helpers(_owner: i32, _procs: &Procs) -> Vec<i32> {
+    Vec::new()
+}
+
 /// WebKit's helper processes working for `owner`.
+#[cfg(target_os = "macos")]
 fn web_helpers(owner: i32, procs: &Procs) -> Vec<i32> {
     let ps = Command::new("pgrep").args(["-f", "com.apple.WebKit"]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
     ps.unwrap_or_default()
@@ -172,6 +181,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "macos")]
     fn this_app_owns_no_webkit_helpers_but_the_lookup_answers() {
         // SAFETY: as in web_helpers.
         assert_eq!(unsafe { responsibility_get_pid_responsible_for_pid(std::process::id() as i32) }, std::process::id() as i32);

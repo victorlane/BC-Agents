@@ -4,6 +4,7 @@
 //! the app was given, then the common install folders. A thread asks the login shell again; when it answers, the
 //! cache and the sessions' PATH are updated and the page gets a fresh `clis` event.
 
+use shifu::platform::Canonical;
 use serde::Serialize;
 use shifu::clis::{self, Found};
 use std::path::{Path, PathBuf};
@@ -39,7 +40,7 @@ pub fn cached_shell_path(home: &Path) -> Option<String> {
 
 /// The PATH for the app and its sessions: login shell (cached), inherited, then the usual install folders.
 pub fn startup_path(cached_shell: Option<&str>, inherited: &str, user_home: &str) -> String {
-    clis::merge_paths(&[cached_shell.unwrap_or(""), inherited, &clis::fallback_dirs(user_home).join(":")])
+    clis::merge_paths(&[cached_shell.unwrap_or(""), inherited, &clis::fallback_dirs(user_home).join(&shifu::platform::PATH_SEP.to_string())])
 }
 
 fn current_path() -> String {
@@ -51,7 +52,7 @@ pub fn report() -> Report {
     let tmux = Some(shifu::tmux::find_tmux_bin())
         .filter(|p| p.is_absolute() && clis::is_executable(p))
         .or_else(|| clis::find_program(&path, &["tmux"]));
-    let tmux_bundled = tmux.as_ref().is_some_and(|t| Some(t.canonicalize().unwrap_or_else(|_| t.clone())) == shifu::tmux::bundled_tmux());
+    let tmux_bundled = tmux.as_ref().is_some_and(|t| Some(t.canonical().unwrap_or_else(|_| t.clone())) == shifu::tmux::bundled_tmux());
     let tmux = tmux.map(|p| p.to_string_lossy().into_owned());
     let npm = clis::find_program(&path, &["npm"]).map(|p| p.to_string_lossy().into_owned());
     let user_home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());

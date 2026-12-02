@@ -492,8 +492,7 @@ struct Ask {
 fn asks_dir() -> Res<std::path::PathBuf> {
     let dir = shifu_home().join("asks");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+    crate::platform::set_mode(&dir, 0o700).map_err(|e| e.to_string())?;
     Ok(dir)
 }
 

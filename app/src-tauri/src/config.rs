@@ -64,7 +64,7 @@ fn with_bundled_bin(path: &str, bundled: Option<&Path>) -> String {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))] // Unix fixtures: fake sh agents, file modes
 mod tests {
     use super::*;
 

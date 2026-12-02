@@ -1,3 +1,4 @@
+#![cfg(unix)] // drives tmux and fake sh agents
 //! tmux turns `.` into `_` in session names, so conversations in folders `my.proj` and `my_proj` used to get one
 //! session name between them: the second failed to start ("duplicate session"), and keys meant for one could reach
 //! the other. Runs against an isolated `shifu-app-…` server.

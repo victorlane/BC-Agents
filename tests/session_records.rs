@@ -1,3 +1,4 @@
+#![cfg(unix)] // drives tmux and fake sh agents
 //! Records of live agents survive a tmux query that failed, and simultaneous launches each get their own name.
 //! Only tmux is replaced: a script that answers like tmux and counts what it was asked.
 

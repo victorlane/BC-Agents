@@ -39,6 +39,13 @@ pub struct Found {
 /// The common install folders a login shell may not list (or there is no login shell answer yet). Missing folders
 /// are left out; nvm's are one per installed Node version.
 pub fn fallback_dirs(home: &str) -> Vec<String> {
+    #[cfg(windows)]
+    {
+        let mut dirs = crate::platform::windows_fallback_dirs(home);
+        dirs.extend(crate::node_runtime::bin_dirs(home));
+        return dirs;
+    }
+    #[allow(unreachable_code)]
     let mut dirs = vec![
         format!("{home}/.kimi-code/bin"),
         format!("{home}/.local/bin"),
@@ -79,13 +86,13 @@ fn node_version(bin: &Path) -> (u32, u32, u32) {
 pub fn merge_paths(lists: &[&str]) -> String {
     let mut dirs: Vec<&str> = Vec::new();
     for list in lists {
-        for dir in list.split(':').filter(|d| !d.is_empty()) {
+        for dir in list.split(crate::platform::PATH_SEP).filter(|d| !d.is_empty()) {
             if !dirs.contains(&dir) {
                 dirs.push(dir);
             }
         }
     }
-    dirs.join(":")
+    dirs.join(&crate::platform::PATH_SEP.to_string())
 }
 
 const START: &str = "__SHIFU_PATH_START__";
@@ -101,6 +108,11 @@ pub fn parse_shell_output(out: &str) -> Option<String> {
 /// Asks the user's login shell (`$SHELL -ilc`, as their terminal starts it) for its PATH. `None` on a shell that
 /// fails, prints no PATH, or takes longer than `timeout` (it is killed). Runs rc files, so call it off the UI thread.
 pub fn login_shell_path(shell: &str, timeout: Duration) -> Option<String> {
+    if cfg!(windows) {
+        // No login shell holds the PATH on Windows: the environment (from the registry) already does.
+        let _ = (shell, timeout);
+        return None;
+    }
     let script = format!("printf '%s%s%s' '{START}' \"$PATH\" '{END}'");
     let mut command = Command::new(shell);
     command
@@ -121,13 +133,16 @@ const SHELL_OUTPUT_LIMIT: usize = 4 * 1024 * 1024;
 
 /// `path` is a file this user may run (symlinks followed).
 pub fn is_executable(path: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    crate::platform::is_executable(path)
 }
 
 /// The first `name` in `path` that is an executable file.
 pub fn find_program(path: &str, names: &[&str]) -> Option<PathBuf> {
-    names.iter().find_map(|name| path.split(':').filter(|d| !d.is_empty()).map(|d| Path::new(d).join(name)).find(|p| is_executable(p)))
+    names.iter().find_map(|name| {
+        crate::platform::split_paths(path)
+            .flat_map(|d| crate::platform::program_names(name).into_iter().map(move |n| Path::new(d).join(n)))
+            .find(|p| is_executable(p))
+    })
 }
 
 /// The `shifu` CLI the app's agents, hooks and 项目经理 call, as a path that runs. Tried in order: `explicit`
@@ -136,7 +151,7 @@ pub fn find_program(path: &str, names: &[&str]) -> Option<PathBuf> {
 /// A candidate that is not an executable file is skipped. `None` when none runs.
 pub fn resolve_shifu(explicit: Option<&str>, bundled: Option<&Path>, user_home: &str, path: &str) -> Option<String> {
     let explicit = explicit.filter(|b| !b.is_empty()).and_then(|b| {
-        if b.contains('/') { Some(PathBuf::from(b)).filter(|p| is_executable(p)) } else { find_program(path, &[b]) }
+        if crate::platform::looks_like_path(b) { Some(PathBuf::from(b)).filter(|p| is_executable(p)) } else { find_program(path, &[b]) }
     });
     let cargo = (!user_home.is_empty()).then(|| Path::new(user_home).join(".cargo/bin/shifu"));
     explicit
@@ -149,7 +164,7 @@ pub fn resolve_shifu(explicit: Option<&str>, bundled: Option<&Path>, user_home: 
 /// `bin` (a `Config::shifu_bin`) can be run: a path that is an executable file, or a bare name found on the agents'
 /// PATH. What gates the 项目经理, whose instructions start with `shifu status`.
 pub fn shifu_usable(bin: &str) -> bool {
-    if bin.contains('/') {
+    if crate::platform::looks_like_path(bin) {
         return is_executable(Path::new(bin));
     }
     let path = agent_path().or_else(|| std::env::var("PATH").ok()).unwrap_or_default();
@@ -191,11 +206,7 @@ pub fn npm_global_prefix(npm: &Path, home: &str, var: impl Fn(&str) -> Option<St
 
 /// This user may create files in `dir`, or (when it is not there yet) in the nearest folder above it that is.
 pub fn dir_writable(dir: &Path) -> bool {
-    use std::os::unix::ffi::OsStrExt;
-    let Some(existing) = dir.ancestors().find(|d| d.exists()) else { return false };
-    let Ok(c) = std::ffi::CString::new(existing.as_os_str().as_bytes()) else { return false };
-    // SAFETY: `c` is a valid NUL-terminated path for the duration of the call.
-    unsafe { libc::access(c.as_ptr(), libc::W_OK) == 0 }
+    crate::platform::dir_writable(dir)
 }
 
 /// `npm install -g` can write under `prefix`: its `lib/node_modules` and its `bin`.
@@ -325,7 +336,7 @@ fn cli_path() -> String {
     let shell = var("SHELL").unwrap_or_else(|| "/bin/zsh".into());
     let fresh = login_shell_path(&shell, Duration::from_secs(10))
         .or_else(|| std::fs::read_to_string(crate::agent::shifu_home().join("shell-path")).ok().map(|s| s.trim().to_string()));
-    merge_paths(&[fresh.as_deref().unwrap_or(""), &var("PATH").unwrap_or_default(), &fallback_dirs(&user_home).join(":")])
+    merge_paths(&[fresh.as_deref().unwrap_or(""), &var("PATH").unwrap_or_default(), &fallback_dirs(&user_home).join(&crate::platform::PATH_SEP.to_string())])
 }
 
 /// `shifu agents [--json]`.
@@ -411,15 +422,14 @@ static AGENT_PATH: RwLock<Option<String>> = RwLock::new(None);
 
 /// Orca's tmux stand-in folder is left out, as when the tmux server starts (`tmux::server_env_changes`).
 pub fn set_agent_path(path: &str) {
-    let kept: Vec<&str> = path.split(':').filter(|d| !d.trim_end_matches('/').ends_with("/.orca/claude-agent-teams-bin")).collect();
-    *AGENT_PATH.write().unwrap_or_else(|e| e.into_inner()) = Some(kept.join(":"));
+    *AGENT_PATH.write().unwrap_or_else(|e| e.into_inner()) = Some(crate::tmux::without_orca_bin(path));
 }
 
 pub fn agent_path() -> Option<String> {
     AGENT_PATH.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))] // the tests start fake agents as sh scripts
 mod tests {
     use super::*;
     use std::time::Instant;

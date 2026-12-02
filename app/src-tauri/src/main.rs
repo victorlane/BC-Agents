@@ -706,8 +706,14 @@ fn layout_load(cfg: State<Config>, task_id: String) -> Result<Option<String>, St
 }
 
 /// The first language in System Settings → Language & Region, e.g. "en-US" or "zh-Hans-CN".
+#[cfg(target_os = "macos")]
 fn preferred_language() -> Option<String> {
     objc2_foundation::NSLocale::preferredLanguages().firstObject().map(|l| l.to_string())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn preferred_language() -> Option<String> {
+    shifu::platform::user_locale()
 }
 
 /// Chinese for a Chinese system, English for anything else, as macOS's own menu items (About, Hide, Quit) do: what
@@ -798,6 +804,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 }
 
 fn main() {
+    shifu::platform::ensure_home();
     let args: Vec<_> = std::env::args_os().collect();
     if args.len() == 2 && args[1] == "--source-version" {
         println!("{}", shifu::SOURCE);

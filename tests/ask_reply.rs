@@ -1,3 +1,4 @@
+#![cfg(unix)] // drives tmux and fake sh agents
 //! `shifu ask` / `shifu reply` through the real CLI: a reply is read whole or not at all, and an answer is never
 //! lost around the asker's timeout. Only tmux is replaced; nothing pumps the inbox, so queued rows stay on disk.
 

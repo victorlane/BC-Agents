@@ -126,8 +126,7 @@ fn path(home: &Path, agent: &str, id: &str) -> Res<PathBuf> {
 }
 fn lock(dir: &Path) -> Res<File> {
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+    crate::platform::set_mode(dir, 0o700).map_err(|e| e.to_string())?;
     crate::agent::lock_in(dir)
 }
 fn read(path: &Path) -> Res<Input> {

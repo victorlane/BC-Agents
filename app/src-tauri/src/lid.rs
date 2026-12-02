@@ -177,7 +177,7 @@ impl System {
         PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Library/LaunchAgents").join(format!("{}.plist", self.service))
     }
 
-    fn service_target(&self) -> String { format!("gui/{}/{}", unsafe { libc::getuid() }, self.service) }
+    fn service_target(&self) -> String { format!("gui/{}/{}", shifu::platform::user_id(), self.service) }
 }
 
 impl Platform for System {
@@ -222,7 +222,7 @@ impl Platform for System {
         std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
         crate::config::write_atomic(&path, &plist)?;
         if loaded { run("/bin/launchctl", &["bootout", &target], true)?; }
-        let domain = format!("gui/{}", unsafe { libc::getuid() });
+        let domain = format!("gui/{}", shifu::platform::user_id());
         run("/bin/launchctl", &["bootstrap", &domain, &path.to_string_lossy()], true)?;
         run("/bin/launchctl", &["print", &target], true).map_err(|_| crate::tr("合盖恢复任务没有启动，请允许 Shifu 的后台项目后重试", "The lid recovery job did not start; allow Shifu's background item, then try again").to_string())?;
         Ok(())
@@ -283,8 +283,8 @@ fn run(program: &str, args: &[&str], bounded: bool) -> Result<String, String> {
         match child.try_wait() {
             Ok(Some(status)) => break Ok(status),
             Ok(None) if !bounded || started.elapsed() < std::time::Duration::from_secs(5) => std::thread::sleep(std::time::Duration::from_millis(25)),
-            Ok(None) => { unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL); } let _ = child.wait(); break Err(crate::trf!("{program} {} 执行超时，请重新读取合盖状态", "{program} {} timed out; read the lid status again", args.join(" "))); }
-            Err(e) => { unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL); } let _ = child.wait(); break Err(e.to_string()); }
+            Ok(None) => { shifu::platform::kill_group_pid(child.id()); let _ = child.wait(); break Err(crate::trf!("{program} {} 执行超时，请重新读取合盖状态", "{program} {} timed out; read the lid status again", args.join(" "))); }
+            Err(e) => { shifu::platform::kill_group_pid(child.id()); let _ = child.wait(); break Err(e.to_string()); }
         }
     };
     let out = output.join().map_err(|_| crate::tr("读取系统输出失败", "Could not read the system output"))?.map_err(|e| e.to_string())?;
@@ -333,7 +333,7 @@ pub(crate) fn recover(file: &Path, platform: &dyn Platform) -> Result<(), String
     };
     let mut record: Record = serde_json::from_str(&text).map_err(|e| e.to_string())?;
     if !record.active { return Ok(()); }
-    let alive = owner_pid(record.pid).is_some_and(|pid| unsafe { libc::kill(pid, 0) } == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM));
+    let alive = owner_pid(record.pid).is_some_and(|pid| shifu::platform::process_alive(pid as u32));
     let observed = observe_with_retry(file, platform);
     let restore = match &observed {
         Ok(o) => needs_recovery(&record, alive, o.health, crate::power::now_millis()),

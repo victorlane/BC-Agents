@@ -2,7 +2,6 @@
 //! 输出超过上限时照样读完丢掉，并把截断如实报告给调用方。
 
 use std::io::{self, Read};
-use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -48,7 +47,7 @@ pub fn run(cmd: &mut Command, limits: &Limits) -> io::Result<Captured> {
 pub fn run_ticking(cmd: &mut Command, limits: &Limits, mut tick: impl FnMut()) -> io::Result<Captured> {
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     if limits.own_group {
-        cmd.process_group(0);
+        crate::platform::own_process_group(cmd);
     }
     let mut child = cmd.spawn()?;
     let readers = (|| {
@@ -93,12 +92,7 @@ pub fn run_ticking(cmd: &mut Command, limits: &Limits, mut tick: impl FnMut()) -
 
 /// Kills `child` (with `group`, every process in the group it leads) and reaps it, so no zombie is left.
 pub fn kill_and_reap(child: &mut Child, group: bool) {
-    if group {
-        // SAFETY: plain kill(2). The child is not reaped yet, so its pid (and the group it leads) is still ours.
-        unsafe { libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL) };
-    } else {
-        let _ = child.kill();
-    }
+    crate::platform::kill_tree(child, group);
     let _ = child.wait();
 }
 
@@ -147,7 +141,7 @@ fn drain(reader: Option<impl Read + Send + 'static>, max: usize) -> io::Result<A
     Ok(sink)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))] // the tests start fake agents as sh scripts
 mod tests {
     use super::*;
 

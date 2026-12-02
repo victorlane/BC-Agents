@@ -426,7 +426,7 @@ fn tell_newcomers(cfg: &Config, records: &[Agent]) -> Res<bool> {
     first_error.map_or(Ok(settled), Err)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))] // Unix fixtures: fake sh agents, file modes
 mod tests {
     use super::*;
 

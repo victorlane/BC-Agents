@@ -2,8 +2,6 @@
 use crate::limits::{VendorLimits, Window, utc_seconds};
 use serde_json::{Value, json};
 use std::io::{Read, Write};
-use std::os::fd::AsRawFd;
-use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -52,20 +50,16 @@ fn probe(client: Client, program: &Path, directory: &Path, timeout: Duration) ->
                 "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]);
         }
     }
-    let mut child = command.current_dir(directory)
-        .env("DISABLE_AUTOUPDATER", "1").env("BROWSER", "/usr/bin/false")
+    command.current_dir(directory)
+        .env("DISABLE_AUTOUPDATER", "1").env("BROWSER", if cfg!(windows) { "cmd /c exit 1" } else { "/usr/bin/false" })
         .env_remove("CLAUDECODE").env_remove("SHIFU_ID")
-        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
-        .process_group(0).spawn().map_err(|_| crate::trf!("无法启动 {name} 客户端查询用量", "Could not start the {name} client to check usage"))?;
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+    shifu::platform::own_process_group(&mut command);
+    let mut child = command.spawn().map_err(|_| crate::trf!("无法启动 {name} 客户端查询用量", "Could not start the {name} client to check usage"))?;
     let result = (|| {
         let mut input = child.stdin.take().ok_or_else(failure)?;
-        let mut output = child.stdout.take().ok_or_else(failure)?;
-        let fd = output.as_raw_fd();
         // Nonblocking reads bound the whole exchange, including a client that never prints a newline.
-        unsafe {
-            let flags = libc::fcntl(fd, libc::F_GETFL);
-            if flags < 0 || libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) < 0 { return Err(failure()); }
-        }
+        let mut output = shifu::platform::nonblocking(child.stdout.take().ok_or_else(failure)?);
         writeln!(input, "{}", client.initialize()).map_err(|_| failure())?;
         let start = Instant::now();
         let mut pending = Vec::new();
@@ -115,7 +109,7 @@ fn probe(client: Client, program: &Path, directory: &Path, timeout: Duration) ->
         }
     })();
     // Only this probe and its descendants belong to the dedicated process group.
-    unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL); }
+    shifu::platform::kill_group_pid(child.id());
     let _ = child.wait();
     result
 }
@@ -155,7 +149,7 @@ fn parse(client: Client, value: &Value, now: u64) -> Result<VendorLimits, String
     Ok(VendorLimits { windows, credits, updated_at: now, error: None })
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))] // Unix fixtures: fake sh agents, file modes
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;

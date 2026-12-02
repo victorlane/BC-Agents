@@ -27,10 +27,12 @@
 //! is sent, only script loads get that answer.
 
 use std::collections::HashMap;
+#[cfg(unix)]
 use std::ffi::CString;
 use std::fs::File;
-use std::io::Read;
+#[cfg(unix)]
 use std::os::fd::{AsRawFd, FromRawFd};
+#[cfg(unix)]
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -74,18 +76,88 @@ fn handle_path(file: &File) -> Option<PathBuf> {
     Some(PathBuf::from(std::ffi::OsStr::from_bytes(&buf[..end])))
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(unix, not(target_os = "macos")))]
 fn handle_path(file: &File) -> Option<PathBuf> {
     std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())).ok()
 }
 
+#[cfg(windows)]
+fn handle_path(file: &File) -> Option<PathBuf> {
+    shifu::platform::handle_path(file)
+}
+
 /// Read-only, and never waiting on a FIFO or device.
+#[cfg(unix)]
 fn open_read(path: &Path, extra: i32) -> std::io::Result<File> {
     std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC | extra).open(path)
 }
 
+#[cfg(unix)]
+fn open_file(path: &Path) -> std::io::Result<File> {
+    open_read(path, 0)
+}
+
+#[cfg(unix)]
+fn open_folder(path: &Path) -> std::io::Result<File> {
+    open_read(path, libc::O_DIRECTORY | libc::O_NOFOLLOW)
+}
+
+#[cfg(windows)]
+fn open_file(path: &Path) -> std::io::Result<File> {
+    File::open(path)
+}
+
+#[cfg(windows)]
+fn open_folder(path: &Path) -> std::io::Result<File> {
+    shifu::platform::open_dir_handle(path)
+}
+
+#[cfg(unix)]
+fn read_at(file: &File, buf: &mut [u8], offset: u64) -> std::io::Result<usize> {
+    file.read_at(buf, offset)
+}
+
+/// Positional read. `seek_read` moves the handle's offset as well, but every read here names its own offset.
+#[cfg(windows)]
+fn read_at(file: &File, buf: &mut [u8], offset: u64) -> std::io::Result<usize> {
+    std::os::windows::fs::FileExt::seek_read(file, buf, offset)
+}
+
+/// Windows: `rest` inside the folder `dir`. Windows has no `openat`, so each component is checked not to be a
+/// reparse point (symlink or junction) on the way down, the file is opened, and its own handle must then name the
+/// path walked: a swap between check and open is caught there.
+#[cfg(windows)]
+fn open_inside(dir: &File, rest: &str) -> Option<File> {
+    let parts: Vec<&str> = rest.split('/').collect();
+    if parts.iter().any(|p| p.is_empty() || p.starts_with('.') || p.contains(['\\', ':'])) {
+        return None;
+    }
+    let mut path = handle_path(dir)?;
+    for part in &parts {
+        path.push(part);
+        let meta = std::fs::symlink_metadata(&path).ok()?;
+        if meta.file_type().is_symlink() || is_reparse_point(&meta) {
+            return None;
+        }
+    }
+    let file = File::open(&path).ok()?;
+    let real = handle_path(&file)?;
+    if !real.as_os_str().eq_ignore_ascii_case(path.as_os_str()) {
+        return None;
+    }
+    file.metadata().ok()?.is_file().then_some(file)
+}
+
+#[cfg(windows)]
+fn is_reparse_point(meta: &std::fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+    meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+}
+
 /// `rest` inside the directory `dir`, opened component by component from the handle: no symlink is followed, no
 /// `..` or dot-named entry is taken, and the end must be a regular file.
+#[cfg(unix)]
 fn open_inside(dir: &File, rest: &str) -> Option<File> {
     let parts: Vec<&str> = rest.split('/').collect();
     if parts.iter().any(|p| p.is_empty() || p.starts_with('.')) {
@@ -168,7 +240,7 @@ fn trusted_roots(cfg: &crate::config::Config) -> Vec<PathBuf> {
         roots.extend(file.tasks.into_iter().map(|t| PathBuf::from(t.project)));
     }
     roots.extend(shifu::agent::list().0.into_iter().map(|a| PathBuf::from(a.cwd)));
-    roots.into_iter().filter_map(|r| std::fs::canonicalize(r).ok()).collect()
+    roots.into_iter().filter_map(|r| shifu::platform::canonicalize(r).ok()).collect()
 }
 
 /// What showing `path` as `kind` needs opened, checked on the opened file itself; the root and the shown file's name.
@@ -177,7 +249,7 @@ pub fn root_for(path: &str, kind: Kind, roots: &[PathBuf]) -> Result<(Root, Stri
     if !written.is_absolute() {
         return Err(format!("not an absolute path: {path}"));
     }
-    let file = open_read(written, 0).map_err(|e| format!("{path}: {e}"))?;
+    let file = open_file(written).map_err(|e| format!("{path}: {e}"))?;
     if !file.metadata().map(|m| m.is_file()).unwrap_or(false) {
         return Err(format!("not a file: {path}"));
     }
@@ -198,7 +270,7 @@ pub fn root_for(path: &str, kind: Kind, roots: &[PathBuf]) -> Result<(Root, Stri
         return Ok((Root::File { file: Arc::new(file), path: real }, name));
     };
     // The folder's own handle, checked to be the folder the page was found in.
-    let dir = open_read(folder, libc::O_DIRECTORY | libc::O_NOFOLLOW).map_err(|e| format!("{}: {e}", folder.display()))?;
+    let dir = open_folder(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     if handle_path(&dir).as_deref() != Some(folder) {
         return Err(format!("{path}: the folder changed while opening it"));
     }
@@ -207,7 +279,7 @@ pub fn root_for(path: &str, kind: Kind, roots: &[PathBuf]) -> Result<(Root, Stri
 
 fn new_id() -> std::io::Result<String> {
     let mut bytes = [0u8; 16];
-    std::fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    shifu::platform::random_bytes(&mut bytes)?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
@@ -325,7 +397,7 @@ pub fn respond(grants: &Grants, request: &Request<Vec<u8>>) -> Response<Vec<u8>>
     let mut body = vec![0u8; size as usize];
     let mut filled = 0;
     while filled < body.len() {
-        match file.read_at(&mut body[filled..], start + filled as u64) {
+        match read_at(&file, &mut body[filled..], start + filled as u64) {
             Ok(0) => break,
             Ok(n) => filled += n,
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
@@ -348,7 +420,7 @@ pub fn preview_release(grants: tauri::State<Grants>, id: String) {
     grants.release(&id);
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))] // Unix fixtures: fake sh agents, file modes
 mod tests {
     use super::*;
 
@@ -393,7 +465,7 @@ mod tests {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, body).unwrap();
         }
-        Dir(std::fs::canonicalize(&dir).unwrap())
+        Dir(shifu::platform::canonicalize(&dir).unwrap())
     }
     fn path(dir: &Dir, file: &str) -> String {
         dir.0.join(file).to_string_lossy().into_owned()

@@ -130,7 +130,7 @@ pub fn roots_in(home: &Path, protected: bool) -> (Vec<PathBuf>, Vec<String>) {
     let mut roots: Vec<PathBuf> = Vec::new();
     let mut seen: Vec<PathBuf> = Vec::new();
     let mut push = |p: PathBuf, roots: &mut Vec<PathBuf>| {
-        let canon = fs::canonicalize(&p).unwrap_or_else(|_| p.clone());
+        let canon = shifu::platform::canonicalize(&p).unwrap_or_else(|_| p.clone());
         if p.is_dir() && !seen.contains(&canon) {
             seen.push(canon);
             roots.push(p);

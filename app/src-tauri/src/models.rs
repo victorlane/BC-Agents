@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::os::unix::process::CommandExt;
+use shifu::platform::OwnGroup;
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
@@ -151,7 +151,7 @@ fn probe(cli: &str, dir: &Path) -> Result<Vec<Value>, String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         // Its own process group, so whatever it starts is killed with it below.
-        .process_group(0)
+        .with_own_group()
         .spawn()
         .map_err(|e| crate::trf!("{cli} 没能启动: {e}", "{cli} did not start: {e}"))?;
     let request = r#"{"type":"control_request","request_id":"shifu-models","request":{"subtype":"initialize"}}"#;
@@ -273,7 +273,7 @@ pub fn collect(scratch: &Path) -> Vec<AgentModels> {
     vec![entry("claude", joined(claude)), entry("codex", codex), entry("codebuddy", joined(codebuddy)), entry("kimi", kimi), entry("antigravity", joined(antigravity)), entry("stepfun", stepfun), entry("qwen", qwen), entry("opencode", joined(opencode)), entry("pi", joined(pi))]
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))] // Unix fixtures: fake sh agents, file modes
 mod tests {
     use super::*;
     use serde_json::json;

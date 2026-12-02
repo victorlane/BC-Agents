@@ -1,5 +1,6 @@
 //! One agent = one tmux session on the app's own socket. Creating, resuming and ending them.
 
+use crate::platform::Canonical;
 use crate::app_statusline as statusline;
 use crate::agent::{self, Agent, Kind, Res, now_secs};
 use crate::commands::write_claude_hooks;
@@ -46,10 +47,9 @@ pub struct FileStamp {
 
 impl FileStamp {
     pub fn read(path: &Path) -> std::io::Result<Self> {
-        use std::os::unix::fs::MetadataExt;
         let m = std::fs::metadata(path)?;
-        Ok(Self { device: m.dev(), inode: m.ino(), size: m.len(),
-            modified: (m.mtime(), m.mtime_nsec()), changed: (m.ctime(), m.ctime_nsec()) })
+        let (device, inode, modified, changed) = crate::platform::file_identity(&m);
+        Ok(Self { device, inode, size: m.len(), modified, changed })
     }
 
     /// Whether a change made after this stamp was read could leave it as it is. File systems stamp with a clock
@@ -71,9 +71,7 @@ impl FileStamp {
 fn open_regular_file(path: &Path) -> std::io::Result<(std::fs::File, u64)> {
     use std::fs::OpenOptions;
     use std::io::{Error, ErrorKind};
-    use std::os::unix::fs::OpenOptionsExt;
-
-    let file = OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path)?;
+    let file = crate::platform::open_nonblocking(OpenOptions::new().read(true)).open(path)?;
     let meta = file.metadata()?;
     if !meta.is_file() {
         return Err(Error::new(ErrorKind::InvalidData, format!("not a regular file: {}", path.display())));
@@ -109,16 +107,15 @@ pub fn write_atomic_private(dest: &Path, text: &str) -> Result<(), String> {
 }
 
 fn write_atomic_mode(dest: &Path, text: &str, forced: Option<u32>) -> Result<(), String> {
-    use std::fs::{self, OpenOptions, Permissions};
+    use std::fs::{self, OpenOptions};
     use std::io::{ErrorKind, Write};
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
     let parent = dest.parent().ok_or_else(|| format!("missing parent for {}", dest.display()))?;
     let mode = match dest.symlink_metadata() {
         _ if forced.is_some() => forced,
-        Ok(meta) if meta.is_file() => Some(meta.permissions().mode() & 0o777),
+        Ok(meta) if meta.is_file() => Some(crate::platform::mode_of(&meta) & 0o777),
         Ok(_) => None,
         Err(e) if e.kind() == ErrorKind::NotFound => None,
         Err(e) => return Err(format!("inspect {} failed: {e}", dest.display())),
@@ -130,7 +127,7 @@ fn write_atomic_mode(dest: &Path, text: &str, forced: Option<u32>) -> Result<(),
             continue;
         }
         let mut options = OpenOptions::new();
-        options.write(true).create_new(true).mode(mode.unwrap_or(0o666));
+        crate::platform::open_mode(options.write(true).create_new(true), mode.unwrap_or(0o666));
         match options.open(&path) {
             Ok(file) => break (path, file),
             Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
@@ -140,7 +137,7 @@ fn write_atomic_mode(dest: &Path, text: &str, forced: Option<u32>) -> Result<(),
     let result = (|| {
         file.write_all(text.as_bytes())?;
         if let Some(mode) = mode {
-            file.set_permissions(Permissions::from_mode(mode))?;
+            crate::platform::set_file_mode(&file, mode)?;
         }
         drop(file);
         fs::rename(&tmp, dest)
@@ -522,7 +519,7 @@ fn create_agent_in(
 ) -> Res<String> {
     check_pick("model", model)?;
     check_pick("effort", effort)?;
-    let dir = Path::new(cwd).canonicalize().map_err(|e| format!("directory {cwd} unusable: {e}"))?;
+    let dir = Path::new(cwd).canonical().map_err(|e| format!("directory {cwd} unusable: {e}"))?;
     if !dir.is_dir() {
         return Err(format!("{} is not a directory", dir.display()));
     }
@@ -724,7 +721,7 @@ pub fn reveal(cwd: &str) -> Res<()> {
     run_command(cmd).map(|_| ())
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))] // the tests start fake agents as sh scripts
 mod tests {
     use super::*;
 

@@ -11,7 +11,7 @@
 use crate::config::Config;
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::os::unix::process::CommandExt;
+use shifu::platform::OwnGroup;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, OnceLock};
@@ -187,7 +187,7 @@ pub(crate) fn relaunch(app: &AppHandle) -> Result<(), String> {
     for (k, v) in LAUNCH_ENV.get().into_iter().flatten() {
         command.arg("--env").arg(format!("{k}={v}"));
     }
-    command.arg(&bundle).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0);
+    command.arg(&bundle).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).with_own_group();
     command.spawn().map_err(|e| format!("cannot relaunch {}: {e}", bundle.display()))?;
     app.exit(0);
     Ok(())

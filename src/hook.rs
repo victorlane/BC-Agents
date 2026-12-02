@@ -61,7 +61,7 @@ pub fn parse_input(raw: &str) -> HookInput {
 /// means another thread; its events must not replace the conversation's session or mark it exited.
 pub fn foreign_thread(kind: &str, agent_cwd: &str, input: &HookInput) -> bool {
     let Some(cwd) = input.cwd.as_deref() else { return false };
-    let same = |a: &str, b: &str| a == b || matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(x), Ok(y)) if x == y);
+    let same = |a: &str, b: &str| a == b || matches!((crate::platform::canonicalize(a), crate::platform::canonicalize(b)), (Ok(x), Ok(y)) if x == y);
     kind == "codex" && !agent_cwd.is_empty() && !same(cwd, agent_cwd)
 }
 
@@ -457,7 +457,9 @@ fn announce_status(status: Status) -> Res<()> {
     };
     let socket = tmux_var.split(',').next().unwrap_or_default();
     let mut cmd = Command::new(find_tmux_bin());
-    cmd.args(["-S", socket, "set-option", "-p", "-t", &pane, "@shifu_status", status.name()]).stdin(Stdio::null());
+    // psmux (Windows) cannot be reached by socket path; its `TMUX` path ends in the server's `-L` name.
+    let (flag, socket) = if cfg!(windows) { ("-L", socket.rsplit(['/', '\\']).next().unwrap_or(socket)) } else { ("-S", socket) };
+    cmd.args([flag, socket, "set-option", crate::tmux::USER_PANE_SCOPE, "-t", &pane, "@shifu_status", status.name()]).stdin(Stdio::null());
     run_command(cmd).map(|_| ())
 }
 

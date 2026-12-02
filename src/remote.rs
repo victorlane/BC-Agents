@@ -2,6 +2,7 @@
 //! carries it (`Shifu.app/Contents/Resources/remote/shifu-remote`); a source install puts it in
 //! `~/.shifu/remote/bin` (scripts/install-remote.sh).
 
+use crate::platform::Canonical;
 use crate::agent::Res;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -46,8 +47,7 @@ pub fn run(args: &[String]) -> Res<()> {
         },
     };
     let args = with_web_root(&binary, args);
-    use std::os::unix::process::CommandExt;
-    Err(crate::trf!("启动远程入口失败: {}", "Starting the remote gateway failed: {}", Command::new(&binary).args(&args).exec()))
+    Err(crate::trf!("启动远程入口失败: {}", "Starting the remote gateway failed: {}", crate::platform::exec(Command::new(&binary).args(&args))))
 }
 
 /// `start` and `serve` of a gateway that has its web pages beside it (the app's `Resources/remote/web`) get
@@ -57,7 +57,7 @@ fn with_web_root(binary: &Path, args: &[String]) -> Vec<String> {
     let mut args = args.to_vec();
     let serving = matches!(args.first().map(String::as_str), Some("start" | "serve"));
     // Beside the real file: an installed gateway may be a link to the app's (as on the Mac mini, 2026-11-30).
-    let real = binary.canonicalize().unwrap_or_else(|_| binary.to_path_buf());
+    let real = binary.canonical().unwrap_or_else(|_| binary.to_path_buf());
     let web = real.parent().map(|dir| dir.join("web"));
     if let Some(web) = web.filter(|w| serving && w.join("index.html").is_file())
         && !args.iter().any(|a| a == "--web-root" || a.starts_with("--web-root="))
@@ -68,7 +68,7 @@ fn with_web_root(binary: &Path, args: &[String]) -> Vec<String> {
     args
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))] // the tests start fake agents as sh scripts
 mod tests {
     use super::*;
 
@@ -101,7 +101,7 @@ mod tests {
         std::fs::create_dir_all(dir.join("bin")).unwrap();
         std::fs::write(&gateway, "").unwrap();
         std::os::unix::fs::symlink(&gateway, &linked).unwrap();
-        let real_web = dir.canonicalize().unwrap().join("web").to_string_lossy().into_owned();
+        let real_web = dir.canonical().unwrap().join("web").to_string_lossy().into_owned();
         assert_eq!(with_web_root(&linked, &s(&["serve"])), s(&["serve", "--web-root", &real_web]));
         assert_eq!(with_web_root(&linked, &s(&["serve", "--web-root=/mine"])), s(&["serve", "--web-root=/mine"]));
         std::fs::remove_dir_all(&dir).unwrap();

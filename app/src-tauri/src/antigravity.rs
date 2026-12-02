@@ -3,9 +3,6 @@ use serde::Serialize;
 use serde_json::Value;
 use std::fs;
 use std::io::Read;
-use std::os::fd::AsRawFd;
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -67,18 +64,13 @@ fn supports_report(version: &str) -> bool {
 
 // The report must neither hang the watcher nor leave its child processes running.
 fn run_command(mut command: Command, timeout: Duration) -> Result<Vec<u8>, String> {
-    let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null())
-        .process_group(0).spawn().map_err(|e| if e.kind() == std::io::ErrorKind::NotFound {
+    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    shifu::platform::own_process_group(&mut command);
+    let mut child = command.spawn().map_err(|e| if e.kind() == std::io::ErrorKind::NotFound {
             crate::tr("未找到 agy，请先安装 Antigravity CLI", "agy not found; install the Antigravity CLI first").to_string()
         } else { crate::tr("无法启动 Antigravity 读取", "Could not start reading Antigravity").to_string() })?;
-    let mut pipe = child.stdout.take().unwrap();
+    let mut pipe = shifu::platform::nonblocking(child.stdout.take().unwrap());
     let result = (|| {
-        let fd = pipe.as_raw_fd();
-        // SAFETY: this descriptor belongs to the live stdout pipe above.
-        let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
-        if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
-            return Err(crate::tr("无法读取 Antigravity 输出", "Could not read Antigravity output").into());
-        }
         let start = Instant::now();
         let mut bytes = Vec::new();
         let mut status = None;
@@ -105,9 +97,8 @@ fn run_command(mut command: Command, timeout: Duration) -> Result<Vec<u8>, Strin
             if status.is_none() { std::thread::sleep(Duration::from_millis(50)); }
         }
     })();
-    // SAFETY: process_group(0) made this child the leader of a dedicated process group.
-    // It contains only this quota probe and its children, not user-launched sessions.
-    unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL); }
+    // The child leads a dedicated process group: only this quota probe and its children, not user sessions.
+    shifu::platform::kill_group_pid(child.id());
     let _ = child.wait();
     result
 }
@@ -120,13 +111,13 @@ impl Drop for ProbeDirectory {
 fn probe_directory() -> Result<ProbeDirectory, String> {
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|_| crate::tr("系统时间无效", "Invalid system time"))?.as_nanos();
     let directory = std::env::temp_dir().join(format!("shifu-agy-{}-{stamp}",std::process::id()));
-    fs::DirBuilder::new().mode(0o700).create(&directory).map_err(|_| crate::tr("无法创建额度读取临时目录", "Could not create a temporary folder for the limits check"))?;
+    fs::create_dir(&directory).and_then(|_| shifu::platform::set_mode(&directory, 0o700)).map_err(|_| crate::tr("无法创建额度读取临时目录", "Could not create a temporary folder for the limits check"))?;
     let directory = ProbeDirectory(directory);
     // agy can open OAuth in a browser when its login expires. Passive polling must
     // report that failure instead of repeatedly opening login windows.
     for name in ["open","xdg-open"] {
         let path = directory.0.join(name);
-        fs::write(&path,"#!/bin/sh\nexit 1\n").and_then(|_| fs::set_permissions(path,fs::Permissions::from_mode(0o700)))
+        fs::write(&path,"#!/bin/sh\nexit 1\n").and_then(|_| shifu::platform::set_mode(&path, 0o700))
             .map_err(|_| crate::tr("无法准备额度读取", "Could not prepare the limits check"))?;
     }
     Ok(directory)
@@ -168,7 +159,7 @@ fn read_with_cli(cli: &Path, directory: &Path) -> Result<Usage, String> {
     parse_report(std::str::from_utf8(&bytes).map_err(|_| crate::tr("额度报告编码无效", "Invalid limits report encoding"))?,now)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))] // Unix fixtures: fake sh agents, file modes
 mod tests {
     use super::*;
     use serde_json::json;

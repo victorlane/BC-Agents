@@ -1,5 +1,6 @@
 //! 和 tmux 打交道：专用 socket、专用配置、起服务、窗格查询。
 
+use crate::platform::Canonical;
 use crate::agent::{self, Agent, PaneInfo, Res, now_secs, shifu_home};
 use crate::launch::{sh_quote, tmux_dq};
 use crate::status::Status;
@@ -12,6 +13,11 @@ use std::process::Command;
 
 pub const SESSION: &str = "shifu";
 pub const SIDEBAR_WIDTH: &str = "32";
+
+/// The scope flag for Shifu's own per-pane options (`@shifu_status`…). psmux, the tmux of Windows, has no pane-scoped
+/// user options; there each agent's pane is alone in its window, so the window carries them and `#{@shifu_…}` in a
+/// pane's format still reads them.
+pub const USER_PANE_SCOPE: &str = if cfg!(windows) { "-w" } else { "-p" };
 
 #[derive(Default)]
 pub struct PaneSnapshot {
@@ -53,8 +59,7 @@ pub fn choose_tmux(started: Option<&Path>, own: &[&Path], path: &str, bundled: O
     let own = || own.iter().find(|p| is_executable(p)).map(|p| p.to_path_buf());
     // Orca puts a tmux stand-in first on its terminals' PATH; it is not a tmux.
     let on_path = || {
-        let dirs: Vec<&str> = path.split(':').filter(|d| !d.trim_end_matches('/').ends_with("/.orca/claude-agent-teams-bin")).collect();
-        crate::clis::find_program(&dirs.join(":"), &["tmux"])
+        crate::clis::find_program(&without_orca_bin(path), &["tmux"])
     };
     started
         .filter(|p| is_executable(p))
@@ -80,14 +85,13 @@ pub fn bundled_tmux() -> Option<PathBuf> {
     [dir.join("tmux"), dir.join("../Resources/bin/tmux"), home.join(app), Path::new("/").join(app)]
         .into_iter()
         .find(|p| is_executable(p))
-        .map(|p| p.canonicalize().unwrap_or(p))
+        .map(|p| p.canonical().unwrap_or(p))
 }
 
 /// Where tmux keeps the socket for `-L socket`.
 fn socket_path(socket: &str) -> PathBuf {
     let dir = std::env::var_os("TMUX_TMPDIR").filter(|d| !d.is_empty()).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp"));
-    // SAFETY: getuid has no preconditions.
-    dir.join(format!("tmux-{}", unsafe { libc::getuid() })).join(socket)
+    dir.join(format!("tmux-{}", crate::platform::user_id())).join(socket)
 }
 
 /// Names the tmux that started this home's server (written when Shifu starts it).
@@ -151,11 +155,10 @@ impl Tmux {
     /// The file sits beside tmux's socket, so every Shifu home using this server shares it. Released on drop or
     /// when the process dies.
     pub fn start_lock(&self) -> Res<fs::File> {
-        use std::os::unix::fs::DirBuilderExt;
         let socket = socket_path(&self.socket);
         let dir = socket.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("/tmp"));
         // tmux makes this folder itself with these permissions, and refuses one others can open.
-        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir)
+        crate::platform::create_dir_mode(&dir, 0o700)
             .map_err(|e| format!("create {} failed: {e}", dir.display()))?;
         let path = dir.join(format!("{}.shifu-start.lock", self.socket));
         let file = fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path)
@@ -172,8 +175,7 @@ impl Tmux {
 
     /// 用 attach 替换当前进程；只在失败时返回错误。清掉 `TMUX` 以允许从别的 tmux 里嵌套打开。
     pub fn exec_attach(&self) -> String {
-        use std::os::unix::process::CommandExt;
-        let err = self.command().args(["attach", "-t", &format!("={SESSION}")]).env_remove("TMUX").exec();
+        let err = crate::platform::exec(self.command().args(["attach", "-t", &format!("={SESSION}")]).env_remove("TMUX"));
         crate::trf!("无法 attach tmux: {err}", "Could not attach tmux: {err}")
     }
 
@@ -281,7 +283,7 @@ fn server_env_changes(vars: &[(String, String)]) -> (Vec<String>, Option<String>
 /// `path` without Orca's tmux stand-in folder, as the server's PATH is started (`server_env_changes`). `shifu new`
 /// gives a new pane this of its own PATH, so what it checked is what the pane runs.
 pub fn without_orca_bin(path: &str) -> String {
-    path.split(':').filter(|d| !d.trim_end_matches('/').ends_with("/.orca/claude-agent-teams-bin")).collect::<Vec<_>>().join(":")
+    path.split(crate::platform::PATH_SEP).filter(|d| !d.trim_end_matches('/').ends_with("/.orca/claude-agent-teams-bin")).collect::<Vec<_>>().join(&crate::platform::PATH_SEP.to_string())
 }
 
 fn crossterm_size() -> std::io::Result<(u16, u16)> {
@@ -300,7 +302,7 @@ pub fn run_command(mut cmd: Command) -> Res<String> {
 }
 
 pub fn sidebar_command(shifu: &str) -> String {
-    format!("{} sidebar", sh_quote(shifu))
+    crate::launch::shell_line(&[], &[sh_quote(shifu), "sidebar".into()])
 }
 
 /// `command-prompt` 用的模板：把两个回答交给 `shifu new`。
@@ -409,7 +411,7 @@ pub fn page_panes(panes: &HashMap<String, PaneInfo>, window: &str) -> Vec<(u32, 
     found
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))] // the tests start fake agents as sh scripts
 mod tests {
     use super::*;
 

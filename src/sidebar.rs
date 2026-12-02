@@ -425,8 +425,7 @@ pub fn run() -> Res<()> {
     match result? {
         LoopEnd::Quit => Ok(()),
         LoopEnd::Upgraded => {
-            use std::os::unix::process::CommandExt;
-            let err = Command::new(&shifu).arg("sidebar").exec();
+            let err = crate::platform::exec(Command::new(&shifu).arg("sidebar"));
             Err(crate::trf!("换新版侧栏失败: {err}", "Could not restart the sidebar on the new version: {err}"))
         }
     }

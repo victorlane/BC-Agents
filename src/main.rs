@@ -213,6 +213,7 @@ mod tests {
 }
 
 fn main() -> ExitCode {
+    shifu::platform::ensure_home();
     let args: Vec<String> = std::env::args().skip(1).collect();
     // hook 必须永远 exit 0 且不输出，单独走，不进统一的错误打印
     if args.first().map(String::as_str) == Some("hook") {

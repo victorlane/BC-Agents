@@ -1,3 +1,4 @@
+#![cfg(unix)] // drives tmux and fake sh agents
 //! A newcomer's first CLI minutes (#282): starting an agent that is not installed, and `status` right after `new`.
 use std::fs;
 use std::os::unix::fs::PermissionsExt;

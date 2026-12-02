@@ -146,6 +146,10 @@ fn mac_language(var: impl Fn(&str) -> Option<String>, apple_languages: impl FnOn
 }
 
 fn system_apple_languages() -> Option<String> {
+    if cfg!(windows) {
+        // Same shape as `defaults read -g AppleLanguages`, so `first_apple_language` reads it.
+        return crate::platform::user_locale().map(|tag| format!("(\n    \"{tag}\"\n)"));
+    }
     if !cfg!(target_os = "macos") {
         return None;
     }

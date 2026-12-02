@@ -1,3 +1,4 @@
+#![cfg(unix)] // drives tmux and fake sh agents
 //! Conversations started on the desktop app's tmux server live in sessions of their own name, which is how the app
 //! opens them. `shifu new` run inside the app used to put them in the terminal workbench's `shifu` session instead,
 //! where the app failed with "can't find session". Runs against an isolated `shifu-app-…` server.

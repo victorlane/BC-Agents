@@ -1,3 +1,4 @@
+#![cfg(unix)] // drives tmux and fake sh agents
 //! Exercise the actual status/tell commands; only the external tmux boundary is replaced.
 
 use serde_json::{Value, json};

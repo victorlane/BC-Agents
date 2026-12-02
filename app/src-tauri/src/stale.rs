@@ -103,9 +103,9 @@ fn signer(bundle: &Path) -> Option<String> {
 /// When this bundle was put in place: its folder's change time is set by the move or copy into place,
 /// unlike the modification time, which archives and `ditto` keep from the build.
 fn installed_at(bundle: &Path) -> Option<SystemTime> {
-    use std::os::unix::fs::MetadataExt;
     let m = std::fs::metadata(bundle).ok()?;
-    Some(SystemTime::UNIX_EPOCH + Duration::from_secs(m.ctime().max(0) as u64))
+    let (_, _, _, (changed, _)) = shifu::platform::file_identity(&m);
+    Some(SystemTime::UNIX_EPOCH + Duration::from_secs(changed.max(0) as u64))
 }
 
 fn bundle_of(exe: &Path) -> Option<PathBuf> {
@@ -148,14 +148,13 @@ fn terminal_chats(socket: &str) -> usize {
 
 fn act(p: &Plan) {
     for pid in &p.stop {
-        // SAFETY: plain signal to a process of this user, chosen by `plan`.
-        unsafe { libc::kill(*pid, libc::SIGTERM) };
+        shifu::platform::terminate_pid(*pid as u32);
     }
     if !p.stop.is_empty() {
         eprintln!("shifu-app: stopped {} helper(s) left by an older build; agent browser sessions in them end", p.stop.len());
     }
     if p.restart_remote {
-        let uid = unsafe { libc::getuid() };
+        let uid = shifu::platform::user_id();
         let target = format!("gui/{uid}/dev.longado.shifu.remote");
         let _ = Command::new("/bin/launchctl").args(["kickstart", "-k", &target]).output();
     }

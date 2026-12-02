@@ -126,7 +126,7 @@ pub fn menu_args(title: &str, x: &str, y: &str, target_pane: &str, items: &[Menu
     head.iter().map(|s| s.to_string()).chain(rows).collect()
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))] // Unix fixtures: fake sh agents, file modes
 mod tests {
     use super::*;
 

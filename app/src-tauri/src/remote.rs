@@ -107,7 +107,7 @@ pub async fn remote_autostart(app: tauri::AppHandle, enabled: bool) -> Result<Va
     .await
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))] // Unix fixtures: fake sh agents, file modes
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;

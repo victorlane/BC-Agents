@@ -1,3 +1,4 @@
+#![cfg(unix)] // drives tmux and fake sh agents
 //! The real CLI, disk queue, tmux adapter and hook acknowledgement, with only the terminal boundary isolated.
 use shifu::{
     agent::{Agent, Kind},

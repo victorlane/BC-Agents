@@ -1,8 +1,10 @@
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use serde::Serialize;
 use std::collections::HashMap;
+#[cfg(unix)]
 use std::fs::File;
 use std::io::{Read, Write};
+#[cfg(unix)]
 use std::os::fd::BorrowedFd;
 #[cfg(test)]
 use std::path::Path;
@@ -292,11 +294,18 @@ impl Ptys {
 /// child sees end of input. When we close a panel the `tmux attach` client may still be alive for a moment, reads
 /// that Enter + Ctrl-D as keystrokes and forwards them to the agent's pane (Ctrl-D twice quits Claude Code).
 /// A plain duplicate of the master descriptor writes the same bytes and has no such `Drop`.
-fn input_writer(master: &dyn MasterPty) -> Result<File, String> {
+#[cfg(unix)]
+fn input_writer(master: &dyn MasterPty) -> Result<Box<dyn Write + Send>, String> {
     let fd = master.as_raw_fd().ok_or("pty has no file descriptor")?;
     // SAFETY: `fd` belongs to `master`, which outlives this call; the duplicate is owned by the returned File.
     let owned = unsafe { BorrowedFd::borrow_raw(fd) }.try_clone_to_owned().map_err(|e| e.to_string())?;
-    Ok(File::from(owned))
+    Ok(Box::new(File::from(owned)))
+}
+
+/// Windows (ConPTY): the writer is the input pipe, whose `Drop` only closes it; no EOF keystrokes are typed.
+#[cfg(windows)]
+fn input_writer(master: &dyn MasterPty) -> Result<Box<dyn Write + Send>, String> {
+    master.take_writer().map_err(|e| e.to_string())
 }
 
 /// How long a keystroke or paste waits for the terminal to take it before the caller is told it is stuck.
@@ -572,7 +581,7 @@ impl Utf8Chunker {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))] // Unix fixtures: fake sh agents, file modes
 mod tests {
     use super::*;
 
@@ -712,7 +721,7 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod backpressure {
     use super::*;
     use std::sync::atomic::AtomicUsize;
@@ -991,7 +1000,7 @@ mod backpressure {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod owners {
     use super::*;
 

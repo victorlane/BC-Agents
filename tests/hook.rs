@@ -1,3 +1,4 @@
+#![cfg(unix)] // drives tmux and fake sh agents
 //! `shifu hook` 作为子进程跑：喂 stdin，检查 agent 文件和 stdout。
 
 use std::fs;

@@ -1,3 +1,4 @@
+#![cfg(unix)] // drives tmux and fake sh agents
 //! On an English Mac the app records `system-language` beside settings.json, and what the CLI says to agents and
 //! people is English: the note new conversations get, `status`, `tell`. Real subprocesses; tmux is a stub.
 use serde_json::{Value, json};

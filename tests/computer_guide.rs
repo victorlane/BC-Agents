@@ -1,3 +1,4 @@
+#![cfg(unix)] // drives tmux and fake sh agents
 use std::process::Command;
 
 /// A home of its own for the CLI: the shell running the tests may point SHIFU_HOME at a real one, whose recorded

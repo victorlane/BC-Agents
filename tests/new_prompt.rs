@@ -1,3 +1,4 @@
+#![cfg(unix)] // drives tmux and fake sh agents
 //! `Ctrl-b n` asks for an agent and a folder, then runs `shifu new`. The folder comes from `#{pane_current_path}`, so a
 //! folder named with quotes, `$`, `;` or `#(…)` used to break out of the shell command. Drives the real binding on an
 //! isolated tmux server with an attached client, and checks the answers reach `shifu new` unchanged.

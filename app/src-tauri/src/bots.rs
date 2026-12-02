@@ -1,4 +1,5 @@
 //! Personal bots keep their own folders and return to the same task on every open.
+use shifu::platform::Canonical;
 use crate::config::{write_atomic, Config};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -128,7 +129,7 @@ fn description(cfg: &Config, id: &str) -> Result<ResidentBot, String> {
         name: crate::tr(t.name.0, t.name.1).into(), purpose: crate::tr(t.purpose.0, t.purpose.1).into(), appearance: t.appearance.clone(),
     })).ok_or(crate::tr("找不到这只 Bot", "Bot not found"))?;
     // A removed bot keeps its folder; its canonical path lets the sidebar keep that conversation out of the projects.
-    let dir = if is_joined || dir.join(LEFT).exists() { dir.canonicalize().map_err(|e| crate::trf!("读取 Bot 目录失败：{e}", "Could not read the Bot folder: {e}"))? } else { dir };
+    let dir = if is_joined || dir.join(LEFT).exists() { dir.canonical().map_err(|e| crate::trf!("读取 Bot 目录失败：{e}", "Could not read the Bot folder: {e}"))? } else { dir };
     Ok(ResidentBot { id: id.into(), name: profile.name, purpose: profile.purpose, appearance: profile.appearance,
         dir: dir.to_string_lossy().into_owned(), joined: is_joined })
 }

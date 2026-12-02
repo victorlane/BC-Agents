@@ -1,3 +1,4 @@
+#![cfg(unix)] // drives tmux and fake sh agents
 use serde_json::Value;
 use std::{
     fs,

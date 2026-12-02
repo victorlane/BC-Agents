@@ -5,6 +5,7 @@ bindgen_version=0.2.130
 tools_dir=${SHIFU_REMOTE_TOOLS_DIR:-"$project_root/target/remote-tools"}
 crypto_build_dir=${SHIFU_CRYPTO_BUILD_DIR:-"$project_root/remote/crypto/target"}
 bindgen="$tools_dir/bin/wasm-bindgen"
+[ -x "$bindgen.exe" ] && bindgen="$bindgen.exe"
 if [ ! -x "$bindgen" ]; then
   cargo install --root "$tools_dir" --version "$bindgen_version" --locked wasm-bindgen-cli
 fi

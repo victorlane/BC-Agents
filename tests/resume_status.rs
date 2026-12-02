@@ -1,3 +1,4 @@
+#![cfg(unix)] // drives tmux and fake sh agents
 //! Restore the real agent record through the shared lifecycle, with only tmux replaced.
 
 use shifu::{agent::{self, Agent, Kind}, app_session::{self, Config}, status::Status};

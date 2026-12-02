@@ -4,15 +4,34 @@ use crate::agent::Kind;
 use crate::agents_spec::{self, AgentSpec, Hooks, Launch};
 use serde_json::{Value, json};
 
-/// shell 单引号转义。
+/// shell 单引号转义。On Windows the shell is PowerShell (psmux starts commands with it), where `''` is a quote
+/// inside single quotes.
 pub fn sh_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "'\\''"))
+    if cfg!(windows) {
+        format!("'{}'", s.replace('\'', "''"))
+    } else {
+        format!("'{}'", s.replace('\'', "'\\''"))
+    }
 }
 
-/// 路径里没有特殊字符就原样用，否则加引号。
+/// 路径里没有特殊字符就原样用，否则加引号。PowerShell gives `@` and `,` meaning, so there they are quoted.
 pub fn sh_word(s: &str) -> String {
-    let plain = !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "/._-+:@=,".contains(c));
+    let safe = if cfg!(windows) { "/._-+:=" } else { "/._-+:@=," };
+    let plain = !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || safe.contains(c));
     if plain { s.to_string() } else { sh_quote(s) }
+}
+
+/// A command line from `NAME=value` words and the program's words. POSIX: `NAME=value prog args`. PowerShell (Windows):
+/// `$env:NAME=value; & prog args`, as a quoted program name only runs behind the call operator `&`.
+pub fn shell_line(env: &[String], words: &[String]) -> String {
+    if cfg!(windows) {
+        let mut line: String = env.iter().map(|w| format!("$env:{w}; ")).collect();
+        line.push_str("& ");
+        line.push_str(&words.join(" "));
+        line
+    } else {
+        env.iter().chain(words).cloned().collect::<Vec<_>>().join(" ")
+    }
 }
 
 /// tmux 双引号字符串（配置文件里用）。
@@ -47,6 +66,13 @@ fn toml_basic(s: &str) -> String {
 
 /// hook 命令行：`<SHIFU> hook <kind> <事件>`。
 pub(crate) fn hook_command(shifu: &str, kind: &str, event: &str) -> String {
+    if cfg!(windows) {
+        // Agents run hooks through different shells on Windows (Claude Code: Git Bash; others: cmd or PowerShell).
+        // A forward-slash path without quotes runs in all of them; one with spaces needs double quotes.
+        let path = shifu.replace('\\', "/");
+        let path = if path.contains(' ') { format!("\"{path}\"") } else { path };
+        return format!("{path} hook {kind} {event}");
+    }
     format!("{} hook {kind} {event}", sh_word(shifu))
 }
 
@@ -459,16 +485,20 @@ pub fn agent_command_with(
     let spec = match launched(kind, command, users) {
         Launched::Table(spec) => spec,
         Launched::Shell => {
+            if cfg!(windows) {
+                return "& 'powershell.exe' -NoLogo".into();
+            }
             let shell = std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/zsh".into());
             return format!("{} -l", sh_quote(&shell));
         }
         Launched::Plain(program, own) => {
             let mut words = vec![sh_quote(&program)];
             words.extend(own.iter().chain(extra).map(|a| sh_quote(a)));
-            return words.join(" ");
+            return shell_line(&[], &words);
         }
     };
-    let mut words = env_words(spec, claude_settings, perms);
+    let env = env_words(spec, claude_settings, perms);
+    let mut words = Vec::new();
     match spec.launch {
         // The launcher (`shifu stepfun`, `shifu qwen`) sets up the runtime and its hooks.
         Launch::Shifu => words.extend([sh_quote(shifu), spec.id.to_string()]),
@@ -482,7 +512,7 @@ pub fn agent_command_with(
         words.extend(permission_words(spec, perms));
     }
     words.extend(extra.iter().map(|a| sh_quote(a)));
-    words.join(" ")
+    shell_line(&env, &words)
 }
 
 /// 选的模型和思考档位换成各家命令行的参数（未加引号，交给 `agent_command` 的 extra 或 `resume_command`）。
@@ -519,7 +549,7 @@ pub fn resume_command(
         words.extend(codex_flags(shifu, perms));
         words.extend(pick.iter().map(|w| sh_quote(w)));
         words.push(sh_quote(session_id.unwrap_or("--last")));
-        return words.join(" ");
+        return shell_line(&[], &words);
     }
     let mut extra = pick.to_vec();
     match session_id {
@@ -529,7 +559,7 @@ pub fn resume_command(
     agent_command(kind, command, shifu, claude_settings, &extra, perms)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))] // the tests start fake agents as sh scripts
 mod tests {
     use super::*;
 

@@ -1,3 +1,4 @@
+#![cfg(unix)] // drives tmux and fake sh agents
 use shifu::agent::Kind;
 use shifu::launch::{Permissions, agent_command, model_flags, resume_command};
 use serde_json::{Value, json};

@@ -1,6 +1,7 @@
 //! 项目经理：侧栏最上面常驻的那个 Claude。它在自己的文件夹里开（`<home>/pm`），那里的 CLAUDE.md（Codex、Kimi
 //! 读 AGENTS.md）写着它的职责和两条命令（`shifu status`、`shifu tell`），所以重开、续接、/clear 之后都还记得。
 
+use shifu::platform::Canonical;
 use crate::config::Config;
 use std::path::Path;
 
@@ -71,7 +72,7 @@ pub fn ensure_role_dir(cfg: &Config, folder: &str, text: &str) -> Result<String,
         }
     }
     write_if_changed(&dir.join(SHIPPED), text)?;
-    let real = dir.canonicalize().map_err(|e| format!("{}: {e}", dir.display()))?;
+    let real = dir.canonical().map_err(|e| format!("{}: {e}", dir.display()))?;
     Ok(real.to_string_lossy().into_owned())
 }
 
@@ -82,7 +83,7 @@ fn write_if_changed(path: &Path, text: &str) -> Result<(), String> {
     std::fs::write(path, text).map_err(|e| format!("write {} failed: {e}", path.display()))
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))] // Unix fixtures: fake sh agents, file modes
 mod tests {
     use super::*;
 

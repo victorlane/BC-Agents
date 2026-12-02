@@ -1,3 +1,4 @@
+#![cfg(unix)] // drives tmux and fake sh agents
 //! Memory per conversation (#285), against a private tmux server: a pane whose process starts children, measured
 //! the way `shifu status` and the app measure it.
 use shifu::{agent::{self, Agent, Kind}, app_session, memory, status::Status};

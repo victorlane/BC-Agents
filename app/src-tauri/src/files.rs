@@ -1,5 +1,6 @@
 //! Paths clicked in a terminal: which exist, open them in their default app, read one for the in-app viewer.
 
+use shifu::platform::Canonical;
 use serde::Serialize;
 use shifu::tmux::run_command;
 use std::io::{Read, Write};
@@ -47,7 +48,7 @@ pub fn resolve(written: &str, cwd: &str, home: &str) -> Option<Resolved> {
     } else {
         Path::new(cwd).join(written)
     };
-    let real = full.canonicalize().ok()?;
+    let real = full.canonical().ok()?;
     let is_dir = real.is_dir();
     Some(Resolved { path: real.to_string_lossy().into_owned(), is_dir })
 }
@@ -152,7 +153,7 @@ pub fn save_markdown(path: &str, expected: &str, text: &str) -> Result<(), Strin
         return Err(crate::tr("文件超过 2 MB，请用默认程序编辑", "The file is over 2 MB; edit it with the default app").into());
     }
     // Follow a link to its target, so an atomic save does not replace the symlink itself.
-    let target = written.canonicalize().map_err(|e| crate::trf!("读不了 {path}：{e}", "Cannot read {path}: {e}"))?;
+    let target = written.canonical().map_err(|e| crate::trf!("读不了 {path}：{e}", "Cannot read {path}: {e}"))?;
     // A link named `.md` must not let the editor overwrite whatever it points at.
     if !is_markdown(&target) {
         return Err(crate::tr("只能保存已打开的 Markdown 文件", "Only an open Markdown file can be saved").into());
@@ -477,7 +478,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("doc.md");
         std::fs::write(&path, "old").unwrap();
-        let target = path.canonicalize().unwrap();
+        let target = path.canonical().unwrap();
         let pid = std::process::id();
         // The old fixed name, and the next names this save could pick.
         std::fs::write(target.with_file_name(format!(".doc.md.shifu-{pid}.tmp")), "stale").unwrap();
@@ -512,7 +513,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("shifu-files-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         std::fs::write(dir.join("sub/a.md"), "x").unwrap();
-        let real = dir.canonicalize().unwrap();
+        let real = dir.canonical().unwrap();
         let base = real.to_string_lossy().to_string();
         let file = format!("{base}/sub/a.md");
 

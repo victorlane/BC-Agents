@@ -55,7 +55,7 @@ fn needs_node() -> &'static str { crate::lang::tr(NEEDS_NODE, NEEDS_NODE_EN) }
 /// `node` and `npm` (Node 20+) on PATH or in the usual install folders; `None` when either is missing or too old.
 fn system_node() -> Option<(PathBuf, PathBuf)> {
     let home = std::env::var("HOME").unwrap_or_default();
-    let path = crate::clis::merge_paths(&[&std::env::var("PATH").unwrap_or_default(), &crate::clis::fallback_dirs(&home).join(":")]);
+    let path = crate::clis::merge_paths(&[&std::env::var("PATH").unwrap_or_default(), &crate::clis::fallback_dirs(&home).join(&crate::platform::PATH_SEP.to_string())]);
     let node = crate::clis::find_program(&path, &["node"])?;
     let npm = crate::clis::find_program(&path, &["npm"])?;
     let out = Command::new(&node).arg("--version").stdin(Stdio::null()).output().ok()?;
@@ -65,7 +65,7 @@ fn system_node() -> Option<(PathBuf, PathBuf)> {
 
 /// Node's distribution LICENSE for the node at `bin` (official package or Homebrew layout).
 fn node_license(bin: &Path) -> Option<PathBuf> {
-    let real = fs::canonicalize(bin).ok()?;
+    let real = crate::platform::canonicalize(bin).ok()?;
     let up = |n: usize| real.ancestors().nth(n).map(|d| d.join("LICENSE"));
     [up(2), up(3)].into_iter().flatten().find(|p| p.is_file())
 }
@@ -126,7 +126,7 @@ fn install_locked() -> Result<Value, String> {
         }
         fs::copy(&node_src, stage.join("bin/node")).map_err(|e| crate::trf!("复制 node 失败：{e}", "Copying node failed: {e}"))?;
         // Homebrew's node keeps its code in ../lib/libnode.*.dylib (found through @loader_path/../lib).
-        if let Some(lib) = fs::canonicalize(&node_src).ok().and_then(|n| n.parent()?.parent().map(|d| d.join("lib"))) {
+        if let Some(lib) = crate::platform::canonicalize(&node_src).ok().and_then(|n| n.parent()?.parent().map(|d| d.join("lib"))) {
             for entry in fs::read_dir(&lib).into_iter().flatten().flatten() {
                 if entry.file_name().to_string_lossy().starts_with("libnode") {
                     fs::create_dir_all(stage.join("lib")).map_err(|e| e.to_string())?;

@@ -1,3 +1,4 @@
+use crate::platform::Canonical;
 use serde_json::{Value, json};
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -42,7 +43,7 @@ fn missing() -> &'static str { crate::lang::tr(MISSING, MISSING_EN) }
 /// The helper Shifu ships: `Shifu.app/Contents/Resources/helpers` beside the bundled CLI (or the app itself), the
 /// download package's `helpers/` beside its `bin/shifu`, else an installed Shifu.app's.
 fn bundled_helper() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok().and_then(|e| e.canonicalize().ok());
+    let exe = std::env::current_exe().ok().and_then(|e| e.canonical().ok());
     let dir = exe.as_deref().and_then(Path::parent);
     let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
     let mut candidates: Vec<PathBuf> = dir.map(|d| vec![d.join("../helpers"), d.join("../Resources/helpers")]).unwrap_or_default();

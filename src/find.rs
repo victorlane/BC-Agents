@@ -140,15 +140,7 @@ fn parse_since(text: &str, now: i64) -> Res<i64> {
     if let [y, m, d] = parts[..] {
         let (Ok(y), Ok(m), Ok(d)) = (y.parse::<i32>(), m.parse::<i32>(), d.parse::<i32>()) else { return Err(bad()) };
         if !(1..=12).contains(&m) || !(1..=31).contains(&d) { return Err(bad()); }
-        // SAFETY: mktime only reads and normalises the struct we own.
-        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-        tm.tm_year = y - 1900;
-        tm.tm_mon = m - 1;
-        tm.tm_mday = d;
-        tm.tm_isdst = -1;
-        let t = unsafe { libc::mktime(&mut tm) };
-        if t == -1 { return Err(bad()); }
-        return Ok(t as i64);
+        return crate::platform::local_midnight(y, m, d).ok_or_else(bad);
     }
     Err(bad())
 }
@@ -332,26 +324,17 @@ fn search(roots: &Roots, q: &Query) -> (Vec<Found>, Vec<String>) {
 
 fn iso_utc(t: i64) -> String {
     let tm = broken_down(t, false);
-    format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec)
+    format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", tm.year + 1900, tm.mon + 1, tm.mday, tm.hour, tm.min, tm.sec)
 }
 
 fn local_time(t: i64) -> String {
     let tm = broken_down(t, true);
-    format!("{:04}-{:02}-{:02} {:02}:{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min)
+    format!("{:04}-{:02}-{:02} {:02}:{:02}", tm.year + 1900, tm.mon + 1, tm.mday, tm.hour, tm.min)
 }
 
 /// `t` split into calendar fields; the epoch (1970-01-01 00:00 UTC) when the C library cannot represent it.
-fn broken_down(t: i64, local: bool) -> libc::tm {
-    let secs = t as libc::time_t;
-    // SAFETY: both functions fill the struct we own from a value we own, and return null when they cannot.
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    let filled = unsafe { if local { libc::localtime_r(&secs, &mut tm) } else { libc::gmtime_r(&secs, &mut tm) } };
-    if filled.is_null() {
-        tm = unsafe { std::mem::zeroed() };
-        tm.tm_year = 70;
-        tm.tm_mday = 1;
-    }
-    tm
+fn broken_down(t: i64, local: bool) -> crate::platform::Tm {
+    crate::platform::broken_down(t, local).unwrap_or(crate::platform::Tm { year: 70, mday: 1, ..Default::default() })
 }
 
 fn size(bytes: u64) -> String {
@@ -479,7 +462,7 @@ mod tests {
         assert!(sent[0].path.ends_with("报价单.pdf") && sent[0].time == sent_at);
 
         let (wechat, _) = search(&roots, &parse(&args("--from wechat --since 7d"), now).unwrap());
-        let names: Vec<&str> = wechat.iter().map(|f| f.path.rsplit('/').next().unwrap()).collect();
+        let names: Vec<&str> = wechat.iter().map(|f| f.path.rsplit(['/', std::path::MAIN_SEPARATOR]).next().unwrap()).collect();
         assert_eq!(names, vec!["abc.mp4", "修改意见.docx", "photo.jpg"], "newest first; video previews and old files left out");
         fs::remove_dir_all(&home).unwrap();
     }

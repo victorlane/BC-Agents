@@ -251,7 +251,7 @@ fn resume(tmux: &Tmux, shifu: &str, agent: &Agent) -> Res<()> {
     agent::save(&restarted)?;
     match agent.pane_id.as_ref().filter(|p| panes.contains_key(*p)) {
         Some(pane) => {
-            tmux.run(["set-option", "-p", "-t", pane, "@shifu_status", agent::initial_tab_status(agent.kind).name()])?;
+            tmux.run(["set-option", crate::tmux::USER_PANE_SCOPE, "-t", pane, "@shifu_status", agent::initial_tab_status(agent.kind).name()])?;
             let id = format!("SHIFU_ID={}", agent.name);
             tmux.run(["respawn-pane", "-k", "-t", pane, "-c", &agent.cwd, "-e", &id, &launch])?;
             Ok(())
