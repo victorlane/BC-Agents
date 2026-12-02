@@ -1,6 +1,6 @@
 [package]
 name = "bca-ui"
-version = "0.4.15"
+version = "0.4.16"
 edition = "2024"
 license = "MIT"
 description = "BC Agents native app: one gpui UI for Windows and macOS."

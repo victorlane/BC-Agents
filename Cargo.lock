@@ -524,7 +524,7 @@ dependencies = [
 
 [[package]]
 name = "bca-app-core"
-version = "0.4.15"
+version = "0.4.16"
 dependencies = [
  "base64 0.22.1",
  "bca",
@@ -544,7 +544,7 @@ dependencies = [
 
 [[package]]
 name = "bca-term"
-version = "0.4.15"
+version = "0.4.16"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
@@ -556,7 +556,7 @@ dependencies = [
 
 [[package]]
 name = "bca-ui"
-version = "0.4.15"
+version = "0.4.16"
 dependencies = [
  "anyhow",
  "bca",
