@@ -1,0 +1,12 @@
+[package]
+name = "bca-term"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "BC Agents native terminal view: alacritty_terminal state, a PTY attach client and a gpui grid renderer."
+
+[dependencies]
+gpui = "0.2.2"
+alacritty_terminal = "0.26"
+portable-pty = "0.9"
+anyhow = "1"
