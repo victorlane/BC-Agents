@@ -2,6 +2,7 @@
 
 mod assets;
 mod model;
+mod newtask;
 mod theme;
 mod workspace;
 
@@ -20,7 +21,11 @@ fn main() {
         gpui_component::init(cx);
         theme::install(ThemeMode::Light, cx);
         let switcher = if cfg!(target_os = "macos") { "cmd-p" } else { "ctrl-shift-p" };
-        cx.bind_keys([gpui::KeyBinding::new(switcher, workspace::ToggleSwitcher, None)]);
+        let new_task = if cfg!(target_os = "macos") { "cmd-n" } else { "ctrl-shift-n" };
+        cx.bind_keys([
+            gpui::KeyBinding::new(switcher, workspace::ToggleSwitcher, None),
+            gpui::KeyBinding::new(new_task, workspace::NewTask, None),
+        ]);
         let bounds = Bounds::centered(None, size(px(1280.), px(820.)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -33,6 +38,12 @@ fn main() {
             let ws = cx.new(|cx| workspace::Workspace::new(core.clone(), events, cx));
             let focus = ws.read(cx).focus_handle();
             window.focus(&focus, cx);
+            // Development: open a screen at start for visual checks (`BCA_UI_DEMO=new-task|switcher`).
+            match std::env::var("BCA_UI_DEMO").as_deref() {
+                Ok("new-task") => window.dispatch_action(Box::new(workspace::NewTask), cx),
+                Ok("switcher") => window.dispatch_action(Box::new(workspace::ToggleSwitcher), cx),
+                _ => {}
+            }
             cx.new(|cx| Root::new(ws, window, cx))
         })
         .unwrap();

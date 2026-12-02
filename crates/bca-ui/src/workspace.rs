@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
-actions!(bca, [ToggleSwitcher]);
+actions!(bca, [ToggleSwitcher, NewTask]);
 
 struct OpenTab {
     agent: String,
@@ -36,6 +36,8 @@ pub struct Workspace {
     switcher: Option<Entity<CommandState>>,
     /// A notification was clicked: open this conversation on the next render (it needs the window).
     pending_jump: Option<String>,
+    /// The New Task sheet while it is open.
+    new_task: Option<Entity<crate::newtask::NewTaskSheet>>,
     focus: FocusHandle,
 }
 
@@ -80,6 +82,7 @@ impl Workspace {
             error: None,
             switcher: None,
             pending_jump: None,
+            new_task: None,
             focus: cx.focus_handle(),
         }
     }
@@ -190,6 +193,28 @@ impl Workspace {
         });
     }
 
+    // ---- New task -------------------------------------------------------------------------------------------------
+
+    fn new_task(&mut self, _: &NewTask, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_new_task(None, window, cx);
+    }
+
+    fn open_new_task(&mut self, project: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let core = self.core.clone();
+        let sheet = cx.new(|cx| crate::newtask::NewTaskSheet::new(core, project, window, cx));
+        cx.subscribe_in(&sheet, window, |ws, _, event: &crate::newtask::NewTaskEvent, window, cx| {
+            ws.new_task = None;
+            if let crate::newtask::NewTaskEvent::Started(agent) = event {
+                ws.sections = model::build(&ws.core);
+                ws.open_agent(agent, window, cx);
+            }
+            cx.notify();
+        })
+        .detach();
+        self.new_task = Some(sheet);
+        cx.notify();
+    }
+
     // ---- Quick switcher ------------------------------------------------------------------------------------------
 
     fn toggle_switcher(&mut self, _: &ToggleSwitcher, window: &mut Window, cx: &mut Context<Self>) {
@@ -249,6 +274,7 @@ impl Workspace {
             .inset_0()
             .flex()
             .justify_center()
+            .items_start()
             .pt(px(96.))
             .bg(gpui::black().opacity(0.12))
             .child(
@@ -366,7 +392,13 @@ impl Workspace {
                         let _ = this.update(cx, |ws, cx| ws.hide_project(&path, cx));
                     })
                 };
-                menu.item(star).item(rename).item(PopupMenuItem::separator()).item(reveal).item(copy).item(PopupMenuItem::separator()).item(hide)
+                let new_task = {
+                    let (this, path) = (this.clone(), project.path.clone());
+                    PopupMenuItem::new("New Task Here").on_click(move |_, window, cx| {
+                        let _ = this.update(cx, |ws, cx| ws.open_new_task(Some(path.clone()), window, cx));
+                    })
+                };
+                menu.item(new_task).item(PopupMenuItem::separator()).item(star).item(rename).item(PopupMenuItem::separator()).item(reveal).item(copy).item(PopupMenuItem::separator()).item(hide)
             });
 
         let mut col = v_flex().gap(px(1.)).child(header);
@@ -414,7 +446,24 @@ impl Workspace {
             .bg(theme.sidebar)
             .border_r_1()
             .border_color(theme.sidebar_border)
-            .child(h_flex().h(px(44.)).px(px(16.)).child(div().flex_1().font_weight(gpui::FontWeight::SEMIBOLD).child("BC Agents")))
+            .child(
+                h_flex()
+                    .h(px(44.))
+                    .px(px(16.))
+                    .child(div().flex_1().font_weight(gpui::FontWeight::SEMIBOLD).child("BC Agents"))
+                    .child(
+                        div()
+                            .id("new-task")
+                            .size(px(26.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(6.))
+                            .hover(|s| s.bg(theme.list_hover))
+                            .child(Icon::new(IconName::Plus).size(px(15.)))
+                            .on_click(cx.listener(|ws, _, window, cx| ws.open_new_task(None, window, cx))),
+                    ),
+            )
             .child(
                 div().px(px(12.)).pb(px(8.)).child(
                     h_flex()
@@ -497,6 +546,7 @@ impl Render for Workspace {
             .relative()
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::toggle_switcher))
+            .on_action(cx.listener(Self::new_task))
             .size_full()
             .font_family(theme.font_family.clone())
             .text_size(px(13.))
@@ -504,5 +554,6 @@ impl Render for Workspace {
             .child(self.sidebar(cx))
             .child(self.main_area(cx))
             .children(overlay)
+            .children(self.new_task.clone())
     }
 }
