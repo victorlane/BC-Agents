@@ -24,6 +24,8 @@ struct OpenTab {
     agent: String,
     title: SharedString,
     view: Entity<TerminalView>,
+    /// The attach client ended (the agent quit or the session went away).
+    exited: bool,
 }
 
 pub struct Workspace {
@@ -190,8 +192,27 @@ impl Workspace {
         let bin = tmux.bin().to_string_lossy().into_owned();
         match Session::spawn(&bin, &["-L", &tmux.socket, "attach", "-t", &session], GridSize { cols: 120, rows: 34 }) {
             Ok(s) => {
-                let view = cx.new(|cx| TerminalView::new(s, window, cx));
-                self.tabs.push(OpenTab { agent: conv.agent.clone(), title: conv.title.clone().into(), view });
+                let view = cx.new(|cx| {
+                    let mut view = TerminalView::new(s, window, cx);
+                    // Ctrl/Cmd+click on a link or file path: the default app (browser, editor, Explorer/Finder).
+                    view.set_on_open(|target| {
+                        if let Err(e) = bca::platform::open_target(&target) {
+                            eprintln!("bc-agents: open {target}: {e}");
+                        }
+                    });
+                    view
+                });
+                let agent = conv.agent.clone();
+                cx.subscribe(&view, move |ws, _, event: &bca_term::TerminalEvent, cx| {
+                    if let bca_term::TerminalEvent::Exited = event
+                        && let Some(tab) = ws.tabs.iter_mut().find(|t| t.agent == agent)
+                    {
+                        tab.exited = true;
+                        cx.notify();
+                    }
+                })
+                .detach();
+                self.tabs.push(OpenTab { agent: conv.agent.clone(), title: conv.title.clone().into(), view, exited: false });
                 self.active = Some(self.tabs.len() - 1);
                 self.error = None;
             }
@@ -788,6 +809,7 @@ impl Workspace {
                     .rounded(px(7.))
                     .when(active, |s| s.bg(theme.tab_active).shadow_sm())
                     .text_color(if active { theme.tab_active_foreground } else { theme.tab_foreground })
+                    .when(t.exited, |s| s.opacity(0.55))
                     .child(t.title.clone())
                     .on_click(cx.listener(move |ws, _, _, cx| {
                         ws.active = Some(i);
