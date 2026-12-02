@@ -105,7 +105,8 @@ impl Element for TerminalElement {
 
         let view = self.view.read(cx);
         let theme = view.theme.clone();
-        let focused = view.focus.is_focused(window);
+        // Focused within an inactive window still draws the unfocused (hollow) cursor.
+        let focused = view.focus.is_focused(window) && window.is_window_active();
         let marked_text = view.marked_text.clone();
         let link_hovered = view.hovered_link.is_some();
         let layout_start = Instant::now();

@@ -26,6 +26,9 @@ use std::time::{Duration, Instant};
 /// How long the element's size must stay put before the PTY is resized (a drag of a split pane resizes once).
 const RESIZE_DEBOUNCE: Duration = Duration::from_millis(40);
 
+/// Lines the platforms report per wheel notch (the Windows default; macOS line deltas are similar).
+const LINES_PER_NOTCH: f32 = 3.;
+
 /// What a terminal view tells its host (`cx.subscribe(&view, |_, _, event: &TerminalEvent, _| …)`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TerminalEvent {
@@ -153,8 +156,12 @@ impl TerminalView {
             }
         });
         let subscriptions = vec![
-            cx.on_focus_in(&focus, window, |view, _, cx| view.report_focus(true, cx)),
+            cx.on_focus_in(&focus, window, |view, window, cx| view.report_focus(window.is_window_active(), cx)),
             cx.on_focus_out(&focus, window, |view, _, _, cx| view.report_focus(false, cx)),
+            cx.observe_window_activation(window, |view, window, cx| {
+                let focused = view.focus.is_focused(window) && window.is_window_active();
+                view.report_focus(focused, cx);
+            }),
         ];
         let family = if cfg!(windows) {
             "Cascadia Mono"
@@ -369,8 +376,9 @@ impl TerminalView {
 
     fn report_focus(&mut self, focused: bool, cx: &mut Context<Self>) {
         let mut term = self.session.term().lock();
+        let changed = term.is_focused != focused;
         term.is_focused = focused;
-        if term.mode().contains(TermMode::FOCUS_IN_OUT) {
+        if changed && term.mode().contains(TermMode::FOCUS_IN_OUT) {
             self.session.write(if focused { b"\x1b[I".to_vec() } else { b"\x1b[O".to_vec() });
         }
         drop(term);
@@ -612,7 +620,12 @@ impl TerminalView {
             ScrollDelta::Lines(delta) => delta.y,
             ScrollDelta::Pixels(delta) => delta.y / geometry.cell.height,
         };
-        self.scroll_remainder += lines;
+        let mode = *self.session.term().lock().mode();
+        let to_program = !event.modifiers.shift
+            && (mode.intersects(TermMode::MOUSE_MODE) || mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL));
+        // Programs get one wheel event per notch (the platform reports a notch as several lines), as other
+        // terminals send; local scrollback moves by lines.
+        self.scroll_remainder += if to_program { lines / LINES_PER_NOTCH } else { lines };
         let whole = self.scroll_remainder.trunc();
         self.scroll_remainder -= whole;
         let n = whole as i32;
@@ -620,7 +633,6 @@ impl TerminalView {
             return;
         }
         let (row, col, _) = geometry.cell_at(event.position);
-        let mode = *self.session.term().lock().mode();
         if mode.intersects(TermMode::MOUSE_MODE) && !event.modifiers.shift {
             let button = if n > 0 { MouseButtonCode::WheelUp } else { MouseButtonCode::WheelDown };
             for _ in 0..n.unsigned_abs() {
