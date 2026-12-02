@@ -69,7 +69,7 @@ impl Session {
         let next = if mode == Mode::Off { None } else { Some((mode, Assertion::create(mode)?)) };
         if mode != Mode::Off && self.hold.is_none() && self.lid.status.enabled { self.lid.begin(self.until)?; }
         if let Some((_, old)) = self.hold.as_ref() { old.release()?; }
-        if let Some((_, old)) = self.hold.as_mut() { old.0 = None; }
+        if let Some((_, old)) = self.hold.as_mut() { old.forget(); }
         self.hold = next;
         if mode == Mode::Off { self.until = None; self.minutes = None; }
         Ok(())
@@ -105,8 +105,9 @@ impl Power {
         let mode = if expired { Mode::Off } else { preferences.mode };
         // Restore idle assertions separately: missing lid authorization must not prevent ordinary keep-awake.
         if let Err(error) = session.set(mode) { session.lid.status.error = Some(error); }
-        session.lid.status.enabled = preferences.lid_enabled;
-        if session.status().mode != Mode::Off && preferences.lid_enabled {
+        // Lid-closed running is macOS's (pmset); elsewhere it stays off whatever was saved.
+        session.lid.status.enabled = preferences.lid_enabled && cfg!(target_os = "macos");
+        if session.status().mode != Mode::Off && session.lid.status.enabled {
             // Retire only our recorded previous hold before acquiring a fresh one.
             if let Err(error) = lid::recover(&record, &*platform).and_then(|()| session.lid.begin(session.until)) {
                 session.lid.status.error = Some(error);
@@ -282,7 +283,25 @@ impl Drop for Power {
     }
 }
 
-struct Assertion(Option<u32>);
+/// The keep-awake hold: macOS's IOPM assertion id, or Windows' power request handle with the request type it set.
+struct Assertion(Option<u32>, #[cfg(windows)] Option<(usize, i32)>);
+
+#[cfg(windows)]
+#[repr(C)]
+struct ReasonContext {
+    version: u32,
+    flags: u32,
+    reason: *const u16,
+}
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn PowerCreateRequest(context: *const ReasonContext) -> *mut std::ffi::c_void;
+    fn PowerSetRequest(request: *mut std::ffi::c_void, kind: i32) -> i32;
+    fn PowerClearRequest(request: *mut std::ffi::c_void, kind: i32) -> i32;
+    fn CloseHandle(handle: *mut std::ffi::c_void) -> i32;
+}
 
 #[cfg(target_os = "macos")]
 #[link(name = "IOKit", kind = "framework")]
@@ -321,22 +340,66 @@ impl Assertion {
             CFRelease(k);
             CFRelease(n);
             if result != 0 { return Err(crate::trf!("无法保持唤醒（系统错误 {result}）", "Could not keep the Mac awake (system error {result})")); }
-            Ok(Self(Some(id)))
+            Ok(Self(Some(id), #[cfg(windows)] None))
         }
     }
 
-    #[cfg(not(target_os = "macos"))]
+    /// Windows: a power request, the API behind "an app is preventing sleep" in `powercfg /requests`.
+    #[cfg(windows)]
+    fn create(mode: Mode) -> Result<Self, String> {
+        const POWER_REQUEST_CONTEXT_SIMPLE_STRING: u32 = 0x1;
+        let kind = match mode {
+            Mode::System => 1,  // PowerRequestSystemRequired
+            Mode::Display => 0, // PowerRequestDisplayRequired
+            Mode::Off => return Err(crate::tr("正常睡眠不需要保持唤醒", "Normal sleep needs no keep-awake").into()),
+        };
+        let reason: Vec<u16> = "BC Agents keeps agents running".encode_utf16().chain(std::iter::once(0)).collect();
+        let context = ReasonContext { version: 0, flags: POWER_REQUEST_CONTEXT_SIMPLE_STRING, reason: reason.as_ptr() };
+        // SAFETY: `context` and its string live for the call; the handle is checked and owned by the Assertion.
+        unsafe {
+            let handle = PowerCreateRequest(&context);
+            if handle.is_null() || handle as isize == -1 {
+                return Err(crate::tr("无法创建保持唤醒设置", "Could not create the keep-awake setting").into());
+            }
+            if PowerSetRequest(handle, kind) == 0 {
+                CloseHandle(handle);
+                return Err(crate::tr("无法保持唤醒", "Could not keep this PC awake").into());
+            }
+            Ok(Self(None, Some((handle as usize, kind))))
+        }
+    }
+
+    #[cfg(not(any(target_os = "macos", windows)))]
     fn create(_mode: Mode) -> Result<Self, String> {
-        Err(crate::tr("保持唤醒目前只支持 macOS", "Keep-awake works only on macOS for now").into())
+        Err(crate::tr("保持唤醒目前只支持 macOS 和 Windows", "Keep-awake works only on macOS and Windows for now").into())
     }
 
     fn release(&self) -> Result<(), String> {
+        #[cfg(windows)]
+        if let Some((handle, kind)) = self.1 {
+            // SAFETY: the handle came from PowerCreateRequest and is released once, here (Drop).
+            unsafe {
+                PowerClearRequest(handle as *mut std::ffi::c_void, kind);
+                CloseHandle(handle as *mut std::ffi::c_void);
+            }
+        }
         #[cfg(target_os = "macos")]
         if let Some(id) = self.0 {
             let result = unsafe { IOPMAssertionRelease(id) };
             if result != 0 { return Err(crate::trf!("无法恢复正常睡眠（系统错误 {result}）", "Could not restore normal sleep (system error {result})")); }
         }
         Ok(())
+    }
+}
+
+impl Assertion {
+    /// Marks the hold as released, so Drop does not release it again.
+    fn forget(&mut self) {
+        self.0 = None;
+        #[cfg(windows)]
+        {
+            self.1 = None;
+        }
     }
 }
 

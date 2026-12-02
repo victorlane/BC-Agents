@@ -1,3 +1,4 @@
+import { WINDOWS } from "./keys";
 import { listen } from "@tauri-apps/api/event";
 import { tr } from "./i18n";
 import { powerGet, powerSet, powerTimer, powerLid, powerLidSetup, type PowerMode, type PowerStatus } from "./api";
@@ -55,6 +56,11 @@ export class PowerButton {
       run: () => this.change(() => powerSet(mode)),
     }));
     items.push({ label: status.until ? tr(`定时 ${this.remaining.textContent}`, `Timer ${this.remaining.textContent}`) : tr("定时", "Timer"), run: () => this.showTimers() });
+    // Running with the lid closed is a macOS power setting (pmset); Windows sets that in its own power options.
+    if (WINDOWS) {
+      showMenu(rect.right, rect.top, items);
+      return;
+    }
     const retry = status.lid.enabled && status.lid.ready && !!status.lid.error;
     const enabling = !status.lid.enabled || !status.lid.ready || retry;
     const needsSetup = enabling && !status.lid.ready;

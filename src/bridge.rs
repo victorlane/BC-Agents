@@ -358,8 +358,7 @@ pub fn message(from: Option<&str>, text: &str) -> String {
 /// 用括号粘贴把整段话放进输入框（多行也不会提前提交），再按回车。
 pub fn send(tmux: &Tmux, pane: &str, text: &str) -> Res<()> {
     let buffer = format!("bca-tell-{}", pane.trim_start_matches('%'));
-    tmux.run(["set-buffer", "-b", &buffer, "--", text])?;
-    tmux.run(["paste-buffer", "-p", "-d", "-b", &buffer, "-t", pane])?;
+    tmux.paste(pane, &buffer, text)?;
     // 粘贴和回车贴得太近时，有的输入框还没收完粘贴就收到回车。
     std::thread::sleep(std::time::Duration::from_millis(300));
     tmux.run(["send-keys", "-t", pane, "Enter"]).map(|_| ())

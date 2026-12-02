@@ -1,3 +1,4 @@
+import { keys } from "./keys";
 import { listen } from "@tauri-apps/api/event";
 import { open as openPanel } from "@tauri-apps/plugin-dialog";
 import { pickedPaths } from "./filekind";
@@ -440,7 +441,7 @@ async function main() {
     '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2" y="3" width="14" height="12" rx="2"/><path d="M7 3v12"/></svg>';
   const search = document.createElement("button");
   search.className = "icon-btn";
-  search.title = tr("搜索对话  ⌘K", "Search Conversations  ⌘K");
+  search.title = keys(tr("搜索对话  ⌘K", "Search Conversations  ⌘K"));
   search.setAttribute("aria-label", tr("搜索对话", "Search conversations"));
   search.innerHTML = '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="7.5" cy="7.5" r="4.8"/><path d="m11 11 4.3 4.3"/></svg>';
   const focusSearch = () => {
@@ -506,7 +507,7 @@ async function main() {
   undoMessage.setAttribute("role", "status");
   const undoButton = document.createElement("button");
   undoButton.textContent = tr("撤销", "Undo");
-  undoButton.title = tr("重新打开关闭的标签（⇧⌘T）", "Reopen closed tab (⇧⌘T)");
+  undoButton.title = keys(tr("重新打开关闭的标签（⇧⌘T）", "Reopen closed tab (⇧⌘T)"));
   const dismissUndo = document.createElement("button");
   dismissUndo.textContent = "×";
   dismissUndo.className = "undo-dismiss";
@@ -589,7 +590,7 @@ async function main() {
   const setSidebarHidden = (hidden: boolean) => {
     if (hidden) limitsBar.close();
     document.body.classList.toggle("side-hidden", hidden);
-    sideToggle.title = hidden ? tr("显示侧栏  ⌘B", "Show Sidebar  ⌘B") : tr("隐藏侧栏  ⌘B", "Hide Sidebar  ⌘B");
+    sideToggle.title = keys(hidden ? tr("显示侧栏  ⌘B", "Show Sidebar  ⌘B") : tr("隐藏侧栏  ⌘B", "Hide Sidebar  ⌘B"));
     sideToggle.setAttribute("aria-label", hidden ? tr("显示侧栏", "Show Sidebar") : tr("隐藏侧栏", "Hide Sidebar"));
     sideToggle.setAttribute("aria-expanded", String(!hidden));
     localStorage.setItem(SIDEBAR_KEY, hidden ? "1" : "0");

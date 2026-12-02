@@ -954,7 +954,7 @@ fn merge(cwd: &Path, args: &Args) -> Res<()> {
         fold_changelog(&integ)?;
         let mut failed = None;
         for check in &args.checks {
-            let out = Command::new("sh").args(["-c", check]).current_dir(&integ).stdin(Stdio::null()).output()
+            let out = crate::platform::shell(check).current_dir(&integ).stdin(Stdio::null()).output()
                 .map_err(|e| crate::trf!("无法运行检查 {check}：{e}", "Could not run check {check}: {e}"))?;
             if !out.status.success() {
                 let tail: String = String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).lines().rev().take(8)

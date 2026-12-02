@@ -1,3 +1,4 @@
+import { keys } from "./keys";
 import { present } from "./newpopover";
 import { tr } from "./i18n";
 import { appRelaunch, languageSet } from "./api";
@@ -144,7 +145,7 @@ export function showAppearancePopover(anchor: HTMLElement): void {
     presets,
     label(tr("自定义", "Custom")),
     ...inputs.map(([, , row]) => row),
-    label(tr("字号（终端 ⌘= ⌘- ⌘0，侧栏 ⌥⌘= ⌥⌘- ⌥⌘0）", "Text Size (terminal ⌘= ⌘- ⌘0, sidebar ⌥⌘= ⌥⌘- ⌥⌘0)")),
+    label(keys(tr("字号（终端 ⌘= ⌘- ⌘0，侧栏 ⌥⌘= ⌥⌘- ⌥⌘0）", "Text Size (terminal ⌘= ⌘- ⌘0, sidebar ⌥⌘= ⌥⌘- ⌥⌘0)"))),
     ...sizes.map((size) => size.row),
     label(tr("语言", "Language")),
     languages,

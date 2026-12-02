@@ -21,6 +21,10 @@ toml = "1.2"
 tauri-plugin-dialog = "2"
 tauri-plugin-updater = "2"
 
+[target.'cfg(windows)'.dependencies]
+# Toasts with a click callback (the crate under Tauri's own notification plugin on Windows).
+tauri-winrt-notification = "0.7"
+
 [target.'cfg(target_os = "macos")'.dependencies]
 mac-notification-sys = "0.6"
 # NSProcessInfo supplies the same thermal safety levels Steamcup uses; already in Tauri's tree.

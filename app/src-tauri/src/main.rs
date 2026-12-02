@@ -43,7 +43,6 @@ use pty::Ptys;
 use tasks::{Changed, Pick, TaskFile, Tasks};
 use bca::menu::load_recent;
 use bca::tmux::find_tmux_bin;
-use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
@@ -683,16 +682,7 @@ async fn term_leave_scroll(ptys: State<'_, Ptys>, name: String, id: Option<u32>)
 /// Text a mouse selection in tmux handed over (OSC 52). `pbcopy` reads UTF-8 because `config::init` set LANG.
 #[tauri::command]
 async fn clipboard_write(text: String) -> Result<(), String> {
-    off_main(move || pbcopy(&text)).await?
-}
-
-fn pbcopy(text: &str) -> Result<(), String> {
-    let mut child = Command::new("pbcopy").stdin(Stdio::piped()).spawn().map_err(|e| format!("pbcopy failed to start: {e}"))?;
-    let mut stdin = child.stdin.take().ok_or("pbcopy has no stdin")?;
-    stdin.write_all(text.as_bytes()).map_err(|e| format!("pbcopy write failed: {e}"))?;
-    drop(stdin);
-    let status = child.wait().map_err(|e| format!("pbcopy failed: {e}"))?;
-    if status.success() { Ok(()) } else { Err(format!("pbcopy exited with {status}")) }
+    off_main(move || bca::platform::set_clipboard(&text)).await?
 }
 
 #[tauri::command]
@@ -752,7 +742,7 @@ macro_rules! trf {
 fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let chinese = ui_chinese();
     let tr = |zh: &'static str, en: &'static str| if chinese { zh } else { en };
-    let item = |id: &str, text: &str, accel: &str| MenuItemBuilder::with_id(id, text).accelerator(accel).build(app);
+    let item = |id: &str, text: &str, accel: &str| MenuItemBuilder::with_id(id, text).accelerator(menu_accel(accel)).build(app);
     let app_menu = SubmenuBuilder::new(app, "BC Agents")
         .about(None)
         .item(&MenuItemBuilder::with_id("check-update", tr("检查更新…", "Check for Updates…")).build(app)?)
@@ -760,13 +750,11 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         .item(&item("appearance", tr("外观…", "Appearance…"), "CmdOrCtrl+,")?)
         .item(&language::submenu(app, chinese)?)
         .item(&MenuItemBuilder::with_id("setup-check", tr("准备情况…", "Setup Checklist…")).build(app)?)
-        .separator()
-        .hide()
-        .hide_others()
-        .show_all()
-        .separator()
-        .quit()
-        .build()?;
+        .separator();
+    // Hide, Hide Others and Show All are macOS's application menu; Windows has none of them.
+    #[cfg(target_os = "macos")]
+    let app_menu = app_menu.hide().hide_others().show_all().separator();
+    let app_menu = app_menu.quit().build()?;
     let file_menu = SubmenuBuilder::new(app, tr("文件", "File"))
         .item(&item("new-task", tr("新建任务", "New Task"), "CmdOrCtrl+N")?)
         .item(&item("new", tr("在当前任务里加 agent", "Add Agent to Current Task"), "CmdOrCtrl+T")?)
@@ -800,7 +788,33 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         .item(&item("split-right", tr("左右分屏", "Split Right"), "CmdOrCtrl+D")?)
         .build()?;
     let window_menu = SubmenuBuilder::new(app, tr("窗口", "Window")).minimize().maximize().build()?;
+    // On Windows the stock Edit items take Ctrl+C/V/X/A/Z from the terminals (Ctrl+C would never interrupt an
+    // agent); the page copies and pastes itself there (terminal.ts), so the menu is left out.
+    if cfg!(windows) {
+        return MenuBuilder::new(app).items(&[&app_menu, &file_menu, &view_menu, &window_menu]).build();
+    }
     MenuBuilder::new(app).items(&[&app_menu, &file_menu, &edit_menu, &view_menu, &window_menu]).build()
+}
+
+/// A menu shortcut for this platform. macOS keeps Cmd. On Windows Ctrl+key belongs to the terminal (Ctrl+D ends
+/// input, Ctrl+W deletes a word, Ctrl+K kills a line, Ctrl+J is a new line), so the app takes Ctrl+Shift+key, as
+/// Windows Terminal does; a shortcut that already has Shift adds Alt.
+fn menu_accel(accel: &str) -> String {
+    if !cfg!(windows) {
+        return accel.to_string();
+    }
+    let shifted = accel.contains("Shift+");
+    let alt = accel.contains("Alt+");
+    let key = accel.rsplit('+').next().unwrap_or(accel);
+    // `CmdOrCtrl+-` and `CmdOrCtrl+=` end in the key itself after a `+`.
+    let key = if accel.ends_with("++") { "+" } else { key };
+    let mut out = String::from("Ctrl+");
+    if shifted || alt {
+        out.push_str("Alt+");
+    }
+    out.push_str("Shift+");
+    out.push_str(key);
+    out
 }
 
 fn main() {

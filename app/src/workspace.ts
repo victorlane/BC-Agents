@@ -1,3 +1,4 @@
+import { keys } from "./keys";
 import { createDockview, themeDark } from "dockview";
 import type {
   DockviewApi,
@@ -91,8 +92,8 @@ class GroupActions implements IHeaderActionsRenderer {
     split.addEventListener("click", () => {
       const r = split.getBoundingClientRect();
       showMenu(r.left, r.bottom + 4, [
-        { label: tr("上下分屏", "Split Down"), hint: "⇧⌘D", run: () => this.hooks.requestSplit(split, this.group, "below") },
-        { label: tr("左右分屏", "Split Right"), hint: "⌘D", run: () => this.hooks.requestSplit(split, this.group, "right") },
+        { label: tr("上下分屏", "Split Down"), hint: keys("⇧⌘D"), run: () => this.hooks.requestSplit(split, this.group, "below") },
+        { label: tr("左右分屏", "Split Right"), hint: keys("⌘D"), run: () => this.hooks.requestSplit(split, this.group, "right") },
       ]);
     });
     this.element.append(split, add);

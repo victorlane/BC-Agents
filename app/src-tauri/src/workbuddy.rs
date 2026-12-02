@@ -78,7 +78,7 @@ pub fn read(home: &Path) -> Result<Vec<WbSession>, String> {
         "select id, coalesce(nullif(custom_title,''), title) as title, status, updated_at from sessions \
          where deleted_at is null and coalesce(is_background_automation, 0) = 0 order by updated_at desc limit {LIMIT}"
     );
-    let out = Command::new("/usr/bin/sqlite3")
+    let out = Command::new(if cfg!(windows) { "sqlite3" } else { "/usr/bin/sqlite3" })
         .args(["-readonly", "-json"])
         .arg(&db)
         .arg(sql)

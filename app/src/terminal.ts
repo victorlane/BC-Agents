@@ -24,6 +24,8 @@ import { tr } from "./i18n";
 
 /** Keys the app owns through the native menu; the terminal must not turn them into input. */
 const APP_KEYS = new Set(["t", "w", "j"]);
+/** Windows keeps Ctrl+key for the terminal and gives the app Ctrl+Shift+key (see `onKey`). */
+const WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent);
 
 function terminalAppearance(theme: Theme) {
   return {
@@ -228,11 +230,26 @@ export class TerminalPanel implements IContentRenderer {
       return false;
     }
     if (e.type !== "keydown") return true;
-    if (e.metaKey && e.key === "c" && this.term.hasSelection()) {
+    const key = e.key.toLowerCase();
+    if (WINDOWS) {
+      // Windows Terminal's keys: Ctrl+C copies when text is selected (and interrupts otherwise), Ctrl+Shift+C always
+      // copies, Ctrl+V and Ctrl+Shift+V paste. The app's own shortcuts are Ctrl+Shift+key (main.rs `menu_accel`).
+      if (e.ctrlKey && !e.altKey && key === "c" && (e.shiftKey || this.term.hasSelection())) {
+        if (this.term.hasSelection()) void navigator.clipboard.writeText(this.term.getSelection());
+        this.term.clearSelection();
+        return false;
+      }
+      if (e.ctrlKey && !e.altKey && key === "v") {
+        void navigator.clipboard.readText().then((text) => { if (text) this.term.paste(text); }).catch(reportError);
+        return false;
+      }
+      return !(e.ctrlKey && e.shiftKey && APP_KEYS.has(key));
+    }
+    if (e.metaKey && key === "c" && this.term.hasSelection()) {
       void navigator.clipboard.writeText(this.term.getSelection());
       return false;
     }
-    return !(e.metaKey && APP_KEYS.has(e.key.toLowerCase()));
+    return !(e.metaKey && APP_KEYS.has(key));
   }
 
   /**

@@ -2,7 +2,6 @@
 
 use bca::platform::Canonical;
 use serde::Serialize;
-use bca::tmux::run_command;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -56,21 +55,18 @@ pub fn resolve(written: &str, cwd: &str, home: &str) -> Option<Resolved> {
 /// A web link, or an existing absolute path, in its default app (`open` decides which).
 pub fn open(target: &str) -> Result<(), String> {
     let web = target.starts_with("https://") || target.starts_with("http://");
-    if !web && !(target.starts_with('/') && Path::new(target).exists()) {
+    if !web && !(Path::new(target).is_absolute() && Path::new(target).exists()) {
         return Err(crate::trf!("打不开：{target}", "Cannot open: {target}"));
     }
-    let mut cmd = Command::new("open");
-    cmd.arg(target);
-    let Err(first) = run_command(cmd).map(|_| ()) else { return Ok(()) };
+    let Err(first) = bca::platform::open_target(target) else { return Ok(()) };
     // No app claims this file type (e.g. a .csr, .pem or .log): open text in the default text editor, and show
     // anything else in Finder, rather than leaving the click with LaunchServices' error.
     let path = Path::new(target);
     if web || path.is_dir() {
         return Err(first);
     }
-    let mut fallback = Command::new("open");
-    fallback.arg(if looks_like_text(path) { "-t" } else { "-R" }).arg(target);
-    run_command(fallback).map(|_| ()).map_err(|_| first)
+    let fallback = if looks_like_text(path) { bca::platform::open_as_text(target) } else { bca::platform::reveal(target) };
+    fallback.map_err(|_| first)
 }
 
 /// Whether the start of `path` reads as text: valid UTF-8 (a character cut at the end is fine) with no NUL bytes.

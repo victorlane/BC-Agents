@@ -94,6 +94,10 @@ fn tab_idle(agent: &str) -> Option<bool> {
     let pane = bca::agent::load(agent).ok()??.pane_id?;
     let pid = bca::tmux::Tmux::from_env().run(["display-message", "-p", "-t", &pane, "#{pane_pid}"]).ok()?;
     let pid = pid.trim().to_string();
+    if cfg!(windows) {
+        let pid: u32 = pid.parse().ok()?;
+        return Some(bca::platform::shell_idle_by_children(pid, &bca::platform::process_table()));
+    }
     let limits = bca::subprocess::Limits { timeout: std::time::Duration::from_secs(5), max_bytes: 4096, own_group: true };
     let out = bca::subprocess::run(Command::new("ps").args(["-o", "tpgid=", "-p", &pid]).stdin(Stdio::null()), &limits).ok()?;
     shell_idle(&pid, &String::from_utf8_lossy(&out.stdout))
@@ -128,7 +132,9 @@ pub async fn setup_extras(cfg: State<'_, Config>) -> Result<Extras, String> {
     let bin = cfg.bca_bin.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let browser = cli_json(&bin, &["browser", "doctor", "--json"]).is_some_and(|v| v["result"]["installed"] == true);
-        let computer = match cli_json(&bin, &["computer", "doctor", "--json"]) {
+        // Computer Use is a macOS helper; on Windows the checklist leaves the row out ("missing").
+        let computer = if cfg!(windows) { None } else { cli_json(&bin, &["computer", "doctor", "--json"]) };
+        let computer = match computer {
             Some(v) if v["ok"] == true => "ready",
             Some(v) if v["result"]["installed"] == true => "permissions",
             Some(v) if v["result"]["nextStep"].as_str().is_some_and(|s| s.contains("bca computer install")) => "install",
@@ -153,6 +159,7 @@ pub async fn setup_open(cfg: State<'_, Config>, what: String) -> Result<(), Stri
             }
             run(Command::new(&bin).args(["computer", "permissions"]))
         }
+        "notifications" if cfg!(windows) => bca::platform::open_target("ms-settings:notifications"),
         "notifications" => run(Command::new("/usr/bin/open").arg("x-apple.systempreferences:com.apple.Notifications-Settings.extension")),
         _ => Err(format!("unknown setup item {what}")),
     })

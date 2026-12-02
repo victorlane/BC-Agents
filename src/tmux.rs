@@ -145,8 +145,21 @@ impl Tmux {
         S: AsRef<OsStr>,
     {
         let mut cmd = self.command();
-        cmd.args(args);
+        cmd.args(adapt_args(args));
         run_command(cmd)
+    }
+
+    /// Types `text` into `pane` as one bracketed paste through the buffer `buffer`. psmux keeps buffers per session
+    /// server, so on Windows the buffer is set in the pane's own session.
+    pub fn paste(&self, pane: &str, buffer: &str, text: &str) -> Res<()> {
+        let buffer: String = buffer.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+        let mut set = vec!["set-buffer"];
+        if let Some(session) = session_of(pane).filter(|_| cfg!(windows)) {
+            set.extend(["-t", session]);
+        }
+        set.extend(["-b", &buffer, "--", text]);
+        self.run(set)?;
+        self.run(["paste-buffer", "-p", "-d", "-b", &buffer, "-t", pane]).map(|_| ())
     }
 
     /// Held by every launch on this socket from its look at the panes (or at whether the server runs) until its
@@ -246,7 +259,7 @@ impl Tmux {
         fs::write(&self.conf, &conf).map_err(|e| crate::trf!("写 {} 失败: {e}", "Could not write {}: {e}", self.conf.display()))?;
 
         let mut cmd = self.server_command();
-        cmd.args(["new-session", "-d", "-P", "-F", "#{pane_id}", "-s", SESSION, "-n", "home", "-c"]).arg(cwd);
+        cmd.args(["new-session", "-d", "-P", "-F", &ids("#{pane_id}"), "-s", SESSION, "-n", "home", "-c"]).arg(cwd);
         // 用当前终端大小建，之后 attach 时侧栏宽度不会被按比例拉伸
         if let Ok((w, h)) = crossterm_size() {
             cmd.args(["-x", &w.to_string(), "-y", &h.to_string()]);
@@ -289,6 +302,65 @@ pub fn without_orca_bin(path: &str) -> String {
 fn crossterm_size() -> std::io::Result<(u16, u16)> {
     let (w, h) = ratatui::crossterm::terminal::size()?;
     if w == 0 || h == 0 { Err(std::io::Error::other(crate::lang::tr("终端大小为 0", "The terminal size is 0"))) } else { Ok((w, h)) }
+}
+
+/// tmux ids as the code keeps them. tmux numbers panes (`%3`), windows (`@2`) and sessions (`$1`) once per server.
+/// psmux (Windows) runs a server per session, so every session has its own `%1` and `@1`, and a `$1` target does not
+/// resolve. There the ids are written session-qualified, `=claude-x:@1.%2` for a pane and `=claude-x:@1` for a
+/// window, `=claude-x` for a session: unique, and each one is itself a psmux target, so code that keeps an id and
+/// later passes it to `-t` works unchanged. Elsewhere `format` is returned as it is.
+pub fn ids(format: &str) -> String {
+    if !cfg!(windows) || !format.contains("#{") {
+        return format.to_string();
+    }
+    format
+        .replace("#{pane_id}", "\u{1}P")
+        .replace("#{window_id}", "\u{1}W")
+        .replace("#{session_id}", "\u{1}S")
+        .replace("\u{1}P", "=#{session_name}:#{window_id}.#{pane_id}")
+        .replace("\u{1}W", "=#{session_name}:#{window_id}")
+        .replace("\u{1}S", "=#{session_name}")
+}
+
+/// `args` with [`ids`] applied to the formats in it: the value after `-F`, and `display-message`'s message. Other
+/// arguments (keys and text sent to a pane, shell commands) are left exactly as they are.
+pub fn adapt_args<I, S>(args: I) -> Vec<std::ffi::OsString>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
+    let args: Vec<std::ffi::OsString> = args.into_iter().map(|a| a.as_ref().to_os_string()).collect();
+    if !cfg!(windows) {
+        return args;
+    }
+    let display = args.first().is_some_and(|a| a == "display-message" || a == "display");
+    let last = args.len().saturating_sub(1);
+    args.iter()
+        .enumerate()
+        .map(|(i, a)| {
+            let format = i > 0 && args[i - 1] == "-F" || display && i == last && i > 0;
+            match a.to_str() {
+                Some(s) if format => ids(s).into(),
+                _ => a.clone(),
+            }
+        })
+        .collect()
+}
+
+/// The session part of a session-qualified id ([`ids`]): `=claude-x` for `=claude-x:@1.%2`. `None` for a plain id.
+pub fn session_of(id: &str) -> Option<&str> {
+    id.starts_with('=').then(|| id.split(':').next().unwrap_or(id))
+}
+
+/// This process's own pane, from `TMUX_PANE`, as the code keeps pane ids ([`ids`]). psmux's `TMUX_PANE` is the bare
+/// per-session `%N`, so on Windows it is qualified through the workbench session, where `bca sidebar` and `bca act`
+/// run. `None` outside tmux.
+pub fn own_pane(tmux: &Tmux) -> Option<String> {
+    let pane = std::env::var("TMUX_PANE").ok().filter(|p| !p.is_empty())?;
+    if !cfg!(windows) || pane.starts_with('=') {
+        return Some(pane);
+    }
+    tmux.run(["display-message", "-p", "-t", &format!("={SESSION}:.{pane}"), "#{pane_id}"]).ok().filter(|p| !p.is_empty())
 }
 
 pub fn run_command(mut cmd: Command) -> Res<String> {
@@ -572,5 +644,34 @@ mod tests {
         let current_line = c.lines().find(|l| l.starts_with("set -g window-status-current-format ")).unwrap();
         assert!(current_line.contains("#{P:") && current_line.ends_with("#[fg=colour255,bold] #W\""), "{current_line}");
         assert!(c.contains("set -g base-index 1\n"));
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_ids {
+    use super::*;
+
+    #[test]
+    fn ids_are_session_qualified_psmux_targets() {
+        assert_eq!(ids("#{pane_id} #{window_id}"), "=#{session_name}:#{window_id}.#{pane_id} =#{session_name}:#{window_id}");
+        assert_eq!(ids("#{session_id} #{pane_id}"), "=#{session_name} =#{session_name}:#{window_id}.#{pane_id}");
+        assert_eq!(ids("#{pane_dead} #{pane_title}"), "#{pane_dead} #{pane_title}");
+    }
+
+    #[test]
+    fn only_formats_are_rewritten() {
+        let args = adapt_args(["send-keys", "-t", "=a:@1.%1", "#{pane_id}"]);
+        assert_eq!(args[3], "#{pane_id}", "text typed into a pane stays as it is");
+        let args = adapt_args(["list-panes", "-a", "-F", "#{pane_id}"]);
+        assert_eq!(args[3], "=#{session_name}:#{window_id}.#{pane_id}");
+        let args = adapt_args(["display-message", "-p", "-t", "=a:", "#{window_id}"]);
+        assert_eq!(args[4], "=#{session_name}:#{window_id}");
+    }
+
+    #[test]
+    fn the_session_of_an_id() {
+        assert_eq!(session_of("=claude-x:@1.%2"), Some("=claude-x"));
+        assert_eq!(session_of("=claude-x"), Some("=claude-x"));
+        assert_eq!(session_of("%2"), None);
     }
 }

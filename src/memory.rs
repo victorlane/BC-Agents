@@ -55,6 +55,16 @@ impl Procs {
 
     /// Lists every process once. Empty when `ps` could not run.
     pub fn snapshot() -> Procs {
+        if cfg!(windows) {
+            // Windows: one Toolhelp snapshot with each process's working set (`platform::process_table`).
+            let mut procs = Procs::default();
+            for p in crate::platform::process_table() {
+                let (pid, ppid) = (p.pid as i32, p.ppid as i32);
+                procs.kids.entry(ppid).or_default().push(pid);
+                procs.rss.insert(pid, p.memory.unwrap_or(0));
+            }
+            return procs;
+        }
         let out = Command::new("ps").args(["-axo", "pid=,ppid=,rss=,pcpu="]).output();
         Procs::parse(&out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default())
     }

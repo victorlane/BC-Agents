@@ -8,9 +8,8 @@ use crate::commands::{open_agent_window, write_claude_hooks};
 use crate::launch::{model_flags, resume_command};
 use crate::status::Status;
 use crate::tabs::page_name;
-use crate::tmux::{SIDEBAR_WIDTH, Tmux, page_panes, run_command};
+use crate::tmux::{SIDEBAR_WIDTH, Tmux, page_panes};
 use std::collections::HashMap;
-use std::process::Command;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
@@ -43,7 +42,7 @@ impl Action {
 /// 「当前页」：从 `bca act` 跑起来的这一刻，用户正在看的那个窗口。
 pub fn current_window(tmux: &Tmux) -> Res<String> {
     let mut args = vec!["display-message".to_string(), "-p".to_string()];
-    if let Some(pane) = std::env::var("TMUX_PANE").ok().filter(|p| !p.is_empty()) {
+    if let Some(pane) = crate::tmux::own_pane(tmux) {
         args.extend(["-t".to_string(), pane]);
     }
     args.push("#{window_id}".to_string());
@@ -226,9 +225,7 @@ fn resize_in_order(tmux: &Tmux, axis: &str, sizes: &[(String, u32)]) -> Res<()> 
 }
 
 fn open_in_finder(agent: &Agent) -> Res<()> {
-    let mut cmd = Command::new("open");
-    cmd.arg(&agent.cwd);
-    run_command(cmd).map(|_| ())
+    crate::platform::open_target(&agent.cwd).map_err(Into::into)
 }
 
 /// 恢复已退出的会话。窗格还在（remain-on-exit 留下的死窗格）就原地重开，pane_id 不变；窗格没了就新开一页。

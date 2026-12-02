@@ -452,9 +452,18 @@ fn written(text: &str) -> bool {
 /// 这是 hook 唯一会调的 tmux 命令。
 fn announce_status(status: Status) -> Res<()> {
     let var = |key: &str| std::env::var(key).ok().filter(|v| !v.is_empty());
-    let (Some(tmux_var), Some(pane)) = (var("TMUX"), var("TMUX_PANE")) else {
+    let (Some(tmux_var), Some(mut pane)) = (var("TMUX"), var("TMUX_PANE")) else {
         return Ok(());
     };
+    // psmux's TMUX_PANE is `%N` of its own session server, which another session's `%N` may share; the agent's
+    // record keeps the session-qualified id (`tmux::ids`).
+    if cfg!(windows)
+        && let Some(id) = var("BCA_ID")
+        && let Ok(Some(record)) = agent::load(&id)
+        && let Some(qualified) = record.pane_id.filter(|p| p.starts_with('=') && p.ends_with(&format!(".{pane}")))
+    {
+        pane = qualified;
+    }
     let socket = tmux_var.split(',').next().unwrap_or_default();
     let mut cmd = Command::new(find_tmux_bin());
     // psmux (Windows) cannot be reached by socket path; its `TMUX` path ends in the server's `-L` name.

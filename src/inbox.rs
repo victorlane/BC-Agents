@@ -755,8 +755,7 @@ impl InboxPump {
                 save(&dest, &input)?;
                 let buffer = format!("bca-input-{}", input.id);
                 let result = (|| {
-                    tmux.run(["set-buffer", "-b", &buffer, "--", &input.text])?;
-                    tmux.run(["paste-buffer", "-p", "-d", "-b", &buffer, "-t", &input.pane])?;
+                    tmux.paste(&input.pane, &buffer, &input.text)?;
                     std::thread::sleep(std::time::Duration::from_millis(300));
                     let screen = tmux.run(["capture-pane", "-J", "-p", "-t", &input.pane])?;
                     if input.expires_at.is_some_and(|end| now_secs() >= end)

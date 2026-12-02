@@ -212,7 +212,8 @@ pub fn attachment_target(tmux: &Tmux, agent: &Agent) -> Res<(String, String)> {
     let target = format!("{}:", exact_target(&agent.name));
     let actual = tmux.run(["display-message", "-p", "-t", &target, "#{session_id} #{pane_id}"])?;
     let (session, pane) = actual.trim().split_once(' ').ok_or("会话还未接回")?;
-    if !session.starts_with('$') || Some(pane) != agent.pane_id.as_deref() {
+    // `$3` from tmux; psmux's session-qualified `=name` (`tmux::ids`).
+    if !(session.starts_with('$') || session.starts_with('=')) || Some(pane) != agent.pane_id.as_deref() {
         return Err("会话窗格已经改变，请重新连接".into());
     }
     Ok((session.to_string(), pane.to_string()))
@@ -343,6 +344,8 @@ fn pane_owner(tmux: &Tmux, pane: &str) -> Option<String> {
     });
     let vars = match environ {
         Ok(vars) => vars,
+        // Windows exposes no other process's environment; the pane stays unconfirmed (see `owns`).
+        Err(_) if cfg!(windows) => return None,
         // macOS has no /proc: `ps -E` prints the command followed by its environment.
         Err(_) => {
             let mut ps = Command::new("ps");
@@ -358,10 +361,12 @@ fn pane_owner(tmux: &Tmux, pane: &str) -> Option<String> {
 fn workbench_sidebar(command: &str) -> bool {
     let command = command.trim();
     let command = command.strip_prefix('"').and_then(|c| c.strip_suffix('"')).unwrap_or(command);
+    // PowerShell's call operator on Windows (`launch::shell_line`).
+    let command = command.strip_prefix("& ").unwrap_or(command);
     command
         .strip_suffix(" sidebar")
         .and_then(|program| program.strip_prefix('\'').and_then(|p| p.strip_suffix('\'')))
-        .is_some_and(|path| Path::new(path).file_name().is_some_and(|f| f == "bca"))
+        .is_some_and(|path| Path::new(path).file_name().is_some_and(|f| f == "bca" || f.eq_ignore_ascii_case("bca.exe")))
 }
 
 /// Config the app writes before it starts a tmux server (APP-SPEC-A1 §1).
@@ -439,7 +444,7 @@ fn start_session(cfg: &Config, record: &Agent, launch: &str) -> Res<()> {
 fn start_session_locked(tmux: &Tmux, record: &Agent, launch: &str) -> Res<()> {
     tmux.forget_lost_panes(Some(&record.name))?;
     let mut cmd = tmux.server_command();
-    cmd.args(new_session_args(&record.name, &record.cwd, launch));
+    cmd.args(crate::tmux::adapt_args(new_session_args(&record.name, &record.cwd, launch)));
     let created = run_command(cmd)?;
     let _ = tmux.run(["set-option", "-g", APP_MARK, "1"]);
     let (pane, window) = created.split_once(' ').ok_or_else(|| format!("unexpected new-session output: {created:?}"))?;
@@ -716,9 +721,7 @@ fn cancel_scroll(target: &str) -> String {
 }
 
 pub fn reveal(cwd: &str) -> Res<()> {
-    let mut cmd = Command::new("open");
-    cmd.args(["-R", cwd]);
-    run_command(cmd).map(|_| ())
+    crate::platform::reveal(cwd).map_err(Into::into)
 }
 
 #[cfg(all(test, unix))] // the tests start fake agents as sh scripts

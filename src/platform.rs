@@ -366,6 +366,185 @@ pub fn open_dir_handle(dir: &Path) -> io::Result<std::fs::File> {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Desktop: clipboard, opening and revealing files.
+
+/// Puts `text` on the system clipboard (macOS `pbcopy`; Windows `CF_UNICODETEXT` through the Win32 clipboard).
+pub fn set_clipboard(text: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        win::set_clipboard(text)
+    }
+    #[cfg(unix)]
+    {
+        use std::io::Write;
+        let program = if cfg!(target_os = "macos") { "pbcopy" } else { "wl-copy" };
+        let mut child = Command::new(program)
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("{program} failed to start: {e}"))?;
+        let mut stdin = child.stdin.take().ok_or(format!("{program} has no stdin"))?;
+        stdin.write_all(text.as_bytes()).map_err(|e| format!("{program} write failed: {e}"))?;
+        drop(stdin);
+        let status = child.wait().map_err(|e| format!("{program} failed: {e}"))?;
+        if status.success() { Ok(()) } else { Err(format!("{program} exited with {status}")) }
+    }
+}
+
+/// Opens `target` (a URL, file or folder) in its default app: macOS `open`, Windows `ShellExecuteW`.
+pub fn open_target(target: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        win::shell_open(target, None)
+    }
+    #[cfg(unix)]
+    {
+        let program = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+        run_quiet(Command::new(program).arg(target))
+    }
+}
+
+/// Shows `path` selected in the file manager (Finder `open -R`, Windows Explorer `/select,`).
+pub fn reveal(path: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        // Explorer's exit code is 1 even when it opened the window, so only a failure to start counts.
+        let path = path.replace('/', "\\");
+        Command::new("explorer.exe").raw_arg(format!("/select,\"{path}\"")).spawn().map(|_| ()).map_err(|e| e.to_string())
+    }
+    #[cfg(unix)]
+    {
+        if cfg!(target_os = "macos") {
+            run_quiet(Command::new("open").args(["-R", path]))
+        } else {
+            let dir = Path::new(path).parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(path));
+            run_quiet(Command::new("xdg-open").arg(dir))
+        }
+    }
+}
+
+/// Opens `path` in the default text editor (macOS `open -t`; Windows Notepad).
+pub fn open_as_text(path: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        Command::new("notepad.exe").arg(path).spawn().map(|_| ()).map_err(|e| e.to_string())
+    }
+    #[cfg(unix)]
+    {
+        if cfg!(target_os = "macos") { run_quiet(Command::new("open").args(["-t", path])) } else { open_target(path) }
+    }
+}
+
+#[cfg(unix)]
+fn run_quiet(cmd: &mut Command) -> Result<(), String> {
+    let out = cmd.output().map_err(|e| e.to_string())?;
+    if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
+}
+
+#[cfg(windows)]
+use std::os::windows::process::CommandExt as _;
+
+#[cfg(windows)]
+mod win {
+    use std::ffi::c_void;
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn OpenClipboard(owner: *mut c_void) -> i32;
+        fn CloseClipboard() -> i32;
+        fn EmptyClipboard() -> i32;
+        fn SetClipboardData(format: u32, mem: *mut c_void) -> *mut c_void;
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GlobalAlloc(flags: u32, bytes: usize) -> *mut c_void;
+        fn GlobalLock(mem: *mut c_void) -> *mut c_void;
+        fn GlobalUnlock(mem: *mut c_void) -> i32;
+        fn GlobalFree(mem: *mut c_void) -> *mut c_void;
+    }
+    #[link(name = "shell32")]
+    unsafe extern "system" {
+        fn ShellExecuteW(hwnd: *mut c_void, op: *const u16, file: *const u16, params: *const u16, dir: *const u16, show: i32) -> isize;
+    }
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    pub fn set_clipboard(text: &str) -> Result<(), String> {
+        const CF_UNICODETEXT: u32 = 13;
+        const GMEM_MOVEABLE: u32 = 0x0002;
+        // Windows line ends, so pasting into Notepad and the like keeps the lines.
+        let text = text.replace("\r\n", "\n").replace('\n', "\r\n");
+        let data = wide(&text);
+        let bytes = data.len() * 2;
+        // The clipboard may be held for a moment by another program: try a few times.
+        let mut opened = false;
+        for _ in 0..10 {
+            // SAFETY: a null owner is allowed.
+            if unsafe { OpenClipboard(std::ptr::null_mut()) } != 0 {
+                opened = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        if !opened {
+            return Err("the clipboard is in use by another program".into());
+        }
+        // SAFETY: the clipboard is open by this thread for the block; the memory is handed to the system on success
+        // and freed by us on failure.
+        let result = unsafe {
+            EmptyClipboard();
+            let mem = GlobalAlloc(GMEM_MOVEABLE, bytes);
+            if mem.is_null() {
+                Err("out of memory for the clipboard".to_string())
+            } else {
+                let ptr = GlobalLock(mem) as *mut u16;
+                if ptr.is_null() {
+                    GlobalFree(mem);
+                    Err("could not lock clipboard memory".to_string())
+                } else {
+                    std::ptr::copy_nonoverlapping(data.as_ptr(), ptr, data.len());
+                    GlobalUnlock(mem);
+                    if SetClipboardData(CF_UNICODETEXT, mem).is_null() {
+                        GlobalFree(mem);
+                        Err("could not set the clipboard".to_string())
+                    } else {
+                        Ok(())
+                    }
+                }
+            }
+        };
+        // SAFETY: opened above.
+        unsafe { CloseClipboard() };
+        result
+    }
+
+    pub fn shell_open(target: &str, verb: Option<&str>) -> Result<(), String> {
+        const SW_SHOWNORMAL: i32 = 1;
+        let file = wide(target);
+        let op = verb.map(wide);
+        // SAFETY: all strings are NUL-terminated and live for the call.
+        let code = unsafe {
+            ShellExecuteW(
+                std::ptr::null_mut(),
+                op.as_ref().map_or(std::ptr::null(), |o| o.as_ptr()),
+                file.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        // Values above 32 mean success; 31 is "no app is associated with this file type".
+        match code {
+            c if c > 32 => Ok(()),
+            31 => Err(format!("no app is set to open {target}")),
+            2 | 3 => Err(format!("not found: {target}")),
+            c => Err(format!("could not open {target} (ShellExecute {c})")),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Processes.
 
 /// Runs `cmd` in place of this process. Unix replaces the process image; Windows has no `exec`, so the child runs
@@ -477,6 +656,136 @@ impl io::Read for NonBlocking {
         out[..n].copy_from_slice(&self.pending[self.at..self.at + n]);
         self.at += n;
         Ok(n)
+    }
+}
+
+/// One process in a [`process_table`]: its id, its parent's, its executable's file name and its memory in bytes
+/// (Windows: working set; `None` when it cannot be read).
+#[derive(Clone, Debug)]
+pub struct ProcInfo {
+    pub pid: u32,
+    pub ppid: u32,
+    pub name: String,
+    pub memory: Option<u64>,
+}
+
+/// Every process on the machine, from one Toolhelp snapshot (Windows). Other platforms read `ps` where they need it,
+/// so this is empty there.
+pub fn process_table() -> Vec<ProcInfo> {
+    #[cfg(windows)]
+    {
+        win_procs::table()
+    }
+    #[cfg(unix)]
+    {
+        Vec::new()
+    }
+}
+
+#[cfg(windows)]
+mod win_procs {
+    use super::ProcInfo;
+    use std::ffi::c_void;
+
+    #[repr(C)]
+    struct ProcessEntry32W {
+        size: u32,
+        usage: u32,
+        pid: u32,
+        heap: usize,
+        module: u32,
+        threads: u32,
+        ppid: u32,
+        priority: i32,
+        flags: u32,
+        exe: [u16; 260],
+    }
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct ProcessMemoryCounters {
+        size: u32,
+        page_faults: u32,
+        peak_working_set: usize,
+        working_set: usize,
+        quota_peak_paged: usize,
+        quota_paged: usize,
+        quota_peak_nonpaged: usize,
+        quota_nonpaged: usize,
+        pagefile: usize,
+        peak_pagefile: usize,
+    }
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn CreateToolhelp32Snapshot(flags: u32, pid: u32) -> *mut c_void;
+        fn Process32FirstW(snap: *mut c_void, entry: *mut ProcessEntry32W) -> i32;
+        fn Process32NextW(snap: *mut c_void, entry: *mut ProcessEntry32W) -> i32;
+        fn CloseHandle(h: *mut c_void) -> i32;
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
+        fn K32GetProcessMemoryInfo(process: *mut c_void, counters: *mut ProcessMemoryCounters, size: u32) -> i32;
+    }
+
+    const TH32CS_SNAPPROCESS: u32 = 0x2;
+    const INVALID: isize = -1;
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+
+    fn memory(pid: u32) -> Option<u64> {
+        // SAFETY: the handle is checked and closed; the counters struct is ours with its size set.
+        unsafe {
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if h.is_null() {
+                return None;
+            }
+            let mut c = ProcessMemoryCounters { size: std::mem::size_of::<ProcessMemoryCounters>() as u32, ..Default::default() };
+            let ok = K32GetProcessMemoryInfo(h, &mut c, c.size) != 0;
+            CloseHandle(h);
+            ok.then_some(c.working_set as u64)
+        }
+    }
+
+    pub fn table() -> Vec<ProcInfo> {
+        let mut out = Vec::new();
+        // SAFETY: the snapshot handle is checked and closed; the entry is ours with its size set.
+        unsafe {
+            let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if snap.is_null() || snap as isize == INVALID {
+                return out;
+            }
+            let mut e: ProcessEntry32W = std::mem::zeroed();
+            e.size = std::mem::size_of::<ProcessEntry32W>() as u32;
+            let mut more = Process32FirstW(snap, &mut e) != 0;
+            while more {
+                let len = e.exe.iter().position(|&c| c == 0).unwrap_or(e.exe.len());
+                out.push(ProcInfo { pid: e.pid, ppid: e.ppid, name: String::from_utf16_lossy(&e.exe[..len]), memory: None });
+                more = Process32NextW(snap, &mut e) != 0;
+            }
+            CloseHandle(snap);
+        }
+        for p in &mut out {
+            p.memory = memory(p.pid);
+        }
+        out
+    }
+}
+
+/// Whether the shell `pid` is at its prompt: it has started nothing that still runs. Windows has no terminal
+/// foreground process group to ask, so a running child (other than its console host) means it is busy.
+pub fn shell_idle_by_children(pid: u32, table: &[ProcInfo]) -> bool {
+    !table.iter().any(|p| p.ppid == pid && p.pid != pid && !p.name.eq_ignore_ascii_case("conhost.exe"))
+}
+
+/// A command running `script` in the platform shell: `sh -c` on Unix, PowerShell (`-NoProfile -Command`) on
+/// Windows, where agents and BC Agents' own terminals run PowerShell too.
+pub fn shell(script: &str) -> Command {
+    if cfg!(windows) {
+        let mut cmd = Command::new("powershell.exe");
+        cmd.args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script]);
+        cmd
+    } else {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", script]);
+        cmd
     }
 }
 

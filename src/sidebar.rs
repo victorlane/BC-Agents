@@ -185,7 +185,7 @@ struct View {
 
 impl App {
     fn new(tmux: Tmux, bca: String) -> App {
-        let own_pane = std::env::var("TMUX_PANE").unwrap_or_default();
+        let own_pane = crate::tmux::own_pane(&tmux).unwrap_or_default();
         let current_window = tmux.run(["display-message", "-p", "-t", &own_pane, "#{window_id}"]).unwrap_or_default();
         App {
             tmux,

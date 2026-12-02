@@ -1,3 +1,4 @@
+import { keys } from "./keys";
 import { botPortraits, residentPortrait } from "./botportraits";
 import { tr } from "./i18n";
 import { parseHiddenRoles, storedItem } from "./storedjson";
@@ -757,7 +758,7 @@ export class Sidebar {
     this.headerCat.append(this.catImage);
     this.headerCat.addEventListener("click", () => void this.showBots().catch(reportError));
     header.append(this.headerCat, brand, this.newButton);
-    this.newButton.title = tr("新建任务  ⌘N", "New Task  ⌘N");
+    this.newButton.title = keys(tr("新建任务  ⌘N", "New Task  ⌘N"));
     this.newButton.setAttribute("aria-label", tr("新建任务", "New Task"));
     this.newButton.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>';
     this.newButton.addEventListener("click", () => actions.requestNewTask(this.newButton));
@@ -802,7 +803,7 @@ export class Sidebar {
       '<svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="6" cy="6" r="4.2"/><path d="M9.2 9.2l3 3"/></svg>';
     const input = this.searchInput;
     input.type = "search";
-    input.placeholder = tr("搜索对话  ⌘K", "Search conversations  ⌘K");
+    input.placeholder = keys(tr("搜索对话  ⌘K", "Search conversations  ⌘K"));
     input.spellcheck = false;
     input.setAttribute("aria-label", tr("搜索对话", "Search conversations"));
     input.addEventListener("input", () => this.setQuery(input.value));

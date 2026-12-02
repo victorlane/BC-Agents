@@ -281,12 +281,44 @@ pub fn remove(agents: &[String]) {
     mac::remove(agents)
 }
 
-#[cfg(not(target_os = "macos"))]
+/// Windows: a toast; a click brings the window forward and emits `notify-jump`, as on macOS. The installer's Start
+/// menu shortcut registers the app id (the bundle identifier); a copy run from source has no shortcut, so its toast
+/// goes out under PowerShell's id instead of not at all. Windows withdraws toasts on its own (Action Center keeps a
+/// short history), so `remove` has nothing to take out.
+#[cfg(windows)]
+pub fn send(app: AppHandle, agent: String, title: String, body: String) -> Result<(), String> {
+    use tauri::{Emitter, Manager};
+    use tauri_winrt_notification::Toast;
+    let toast = |app_id: &str| {
+        let (app, agent) = (app.clone(), agent.clone());
+        Toast::new(app_id).title(&title).text1(&body).on_activated(move |_| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+            if let Err(e) = app.emit("notify-jump", Jump { agent: agent.clone() }) {
+                eprintln!("bca-app: emit notify-jump failed: {e}");
+            }
+            Ok(())
+        })
+    };
+    let identifier = app.config().identifier.clone();
+    toast(&identifier)
+        .show()
+        .or_else(|_| toast(Toast::POWERSHELL_APP_ID).show())
+        .map_err(|e| format!("notification for {agent} failed: {e}"))
+}
+
+#[cfg(windows)]
 pub fn remove(_agents: &[String]) {}
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
+pub fn remove(_agents: &[String]) {}
+
+#[cfg(not(any(target_os = "macos", windows)))]
 pub fn send(_app: AppHandle, _agent: String, _title: String, _body: String) -> Result<(), String> {
-    Err("notifications are only supported on macOS".to_string())
+    Err("notifications are only supported on macOS and Windows".to_string())
 }
 
 #[cfg(test)]
