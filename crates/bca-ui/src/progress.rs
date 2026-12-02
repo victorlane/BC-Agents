@@ -101,6 +101,10 @@ impl ProgressPage {
                 let Some(page) = this.upgrade() else { return };
                 page.update(cx, |p, cx| {
                     (p.tasks, p.task_goals, p.goals, p.agents) = read;
+                    // Development (`BCA_UI_DEMO=progress`): every card open for visual checks.
+                    if !p.loaded && std::env::var("BCA_UI_DEMO").as_deref() == Ok("progress") {
+                        p.open.extend(p.tasks.tasks.iter().map(|t| format!("task:{}", t.id)));
+                    }
                     p.loaded = true;
                     cx.notify();
                 });

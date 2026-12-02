@@ -74,6 +74,19 @@ impl BotsPage {
             error: None,
         };
         page.refresh(cx);
+        // The workspace reads the installed CLIs at start; opened before that finished, read them here.
+        if page.agents.is_empty() {
+            let core = page.core.clone();
+            cx.spawn(async move |this, cx| {
+                let report = cx.background_executor().spawn(async move { core.clis_report() }).await;
+                let Some(this) = this.upgrade() else { return };
+                this.update(cx, |p, cx| {
+                    p.agents = page::installed_agents(&report.agents);
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
         page
     }
 
@@ -315,7 +328,6 @@ impl BotsPage {
     }
 
     fn bot_card(&self, bot: &ResidentBot, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
         let running = self.running.get(&bot.id).cloned().flatten();
         let id = bot.id.clone();
         let editing = self.editing.as_ref().filter(|e| e.id == bot.id);
@@ -386,7 +398,6 @@ impl BotsPage {
         } else if bot.joined && running.is_none() {
             card = card.child(page::field("Agent", self.kind_chips(&format!("bot:{}", bot.id), cx), cx));
         }
-        let _ = theme;
         card.into_any_element()
     }
 }
