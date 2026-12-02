@@ -50,6 +50,16 @@ pub fn ensure_home() {
     }
 }
 
+/// For the desktop apps, first thing in `main`: drops a launcher's `NO_COLOR` from this process, so neither the
+/// terminals' attach clients nor the agents it starts draw without colour. (A terminal or script that started the app
+/// may have set it for itself.)
+pub fn scrub_launcher_env() {
+    if std::env::var_os("NO_COLOR").is_some() {
+        // SAFETY: called at the start of `main`, while this process has a single thread.
+        unsafe { std::env::remove_var("NO_COLOR") };
+    }
+}
+
 /// The usual per-user install folders on Windows that `PATH` may lack (npm, pnpm, scoop, winget links, bun…).
 #[cfg(windows)]
 pub fn windows_fallback_dirs(home: &str) -> Vec<String> {

@@ -1,3 +1,5 @@
+// A desktop app: no console window on Windows in release builds (`tauri dev` keeps one for its logs).
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod agents;
 mod bots;
 mod antigravity;
@@ -819,6 +821,7 @@ fn menu_accel(accel: &str) -> String {
 
 fn main() {
     bca::platform::ensure_home();
+    bca::platform::scrub_launcher_env();
     let args: Vec<_> = std::env::args_os().collect();
     if args.len() == 2 && args[1] == "--source-version" {
         println!("{}", bca::SOURCE);

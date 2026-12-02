@@ -120,6 +120,7 @@ impl Ptys {
         // A GUI app launched from Finder has no locale; without UTF-8 tmux mangles Chinese.
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
+        cmd.env_remove("NO_COLOR");
         cmd.env("LANG", "en_US.UTF-8");
         // tmux refuses to nest when TMUX is set (the app may be started from inside tmux).
         cmd.env_remove("TMUX");

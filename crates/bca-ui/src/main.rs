@@ -1,3 +1,5 @@
+// A desktop app: no console window on Windows in release builds.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! BC Agents, native: one gpui UI for Windows and macOS.
 
 mod assets;
@@ -16,6 +18,7 @@ fn main() {
     // The app core reads the home and socket overrides, exports BCA_HOME / BCA_SOCKET for the shared library, settles
     // the permission choice and starts its watchers (as the Tauri app's main did).
     bca::platform::ensure_home();
+    bca::platform::scrub_launcher_env();
     let core = std::sync::Arc::new(bca_app_core::AppCore::init());
     let events = core.subscribe();
     core.start();
