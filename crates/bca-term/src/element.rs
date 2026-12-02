@@ -2,16 +2,17 @@
 //! the cursor, IME composition, and the mouse wiring. It sizes the grid from its own bounds (not the window), so it
 //! works inside split panes.
 
-use crate::layout::{FrameLayout, UnderlineKind, layout_frame};
+use crate::layout::{FrameLayout, TextChunk, UnderlineKind, layout_frame};
 use crate::session::GridSize;
 use crate::view::{CellMetrics, Geometry, TerminalView};
 use alacritty_terminal::vte::ansi::{CursorShape, Rgb};
 use gpui::{
-    App, Bounds, BorderStyle, ContentMask, CursorStyle, DispatchPhase, Element, ElementId, ElementInputHandler, Entity,
+    App, Bounds, BorderStyle, ContentMask, CursorStyle, DecorationRun, DispatchPhase, Element, LineLayout, ElementId, ElementInputHandler, Entity,
     Font, FontStyle, FontWeight, GlobalElementId, Hitbox, HitboxBehavior, Hsla, InspectorElementId, LayoutId,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollEvent, ShapedLine, StrikethroughStyle, Style,
     TextAlign, TextRun, UnderlineStyle, Window, fill, outline, point, px, relative, size,
 };
+use std::sync::Arc;
 use std::time::Instant;
 
 pub(crate) fn hsla(c: Rgb) -> Hsla {
@@ -32,7 +33,7 @@ pub struct PrepaintState {
     frame: FrameLayout,
     geometry: Geometry,
     background: Hsla,
-    lines: Vec<(Point<Pixels>, ShapedLine)>,
+    lines: Vec<PaintLine>,
     cursor_text: Option<(Point<Pixels>, ShapedLine)>,
     marked: Option<(Point<Pixels>, ShapedLine)>,
     focused: bool,
@@ -118,33 +119,25 @@ impl Element for TerminalElement {
         let geometry = Geometry { origin, cell, rows: frame.rows, cols: frame.cols, bounds };
         let shape_start = Instant::now();
         let text_system = window.text_system().clone();
-        let mut lines = Vec::with_capacity(frame.chunks.len());
-        for chunk in &frame.chunks {
-            let fg = hsla(chunk.style.fg);
-            let underline = chunk.style.underline.map(|kind| UnderlineStyle {
-                thickness: if kind == UnderlineKind::Double { px(2.) } else { px(1.) },
-                color: Some(chunk.style.underline_color.map(hsla).unwrap_or(fg)),
-                wavy: kind == UnderlineKind::Curly,
-            });
-            let run = TextRun {
-                len: chunk.text.len(),
-                font: styled_font(&font, chunk.style.bold, chunk.style.italic),
-                color: fg,
-                background_color: None,
-                underline,
-                strikethrough: chunk.style.strikethrough.then_some(StrikethroughStyle { thickness: px(1.), color: Some(fg) }),
-            };
+        let fonts = [
+            styled_font(&font, false, false),
+            styled_font(&font, true, false),
+            styled_font(&font, false, true),
+            styled_font(&font, true, true),
+        ];
+        let mut lines = Vec::with_capacity(frame.rows * 2);
+        for piece in merge_chunks(&frame, &fonts) {
             // Narrow text advances exactly one cell per character; a wide character is centred on its two cells.
-            let force = (!chunk.wide).then_some(cell.width);
-            let shaped = text_system.shape_line(chunk.text.clone().into(), font_size, &[run], force);
-            let mut at = geometry.cell_bounds(chunk.row, chunk.col, chunk.cells).origin;
-            if chunk.wide {
-                let slack = cell.width * 2. - shaped.width;
+            let force = (!piece.wide).then_some(cell.width);
+            let layout = text_system.layout_line(piece.text.as_str(), font_size, &piece.runs, force);
+            let mut at = geometry.cell_bounds(piece.row, piece.col, 1).origin;
+            if piece.wide {
+                let slack = cell.width * 2. - layout.width;
                 if slack > px(0.) {
                     at.x += slack / 2.;
                 }
             }
-            lines.push((at, shaped));
+            lines.push(PaintLine { origin: at, layout, decorations: piece.decorations });
         }
 
         let cursor_text = frame.cursor.as_ref().filter(|c| focused && c.shape == CursorShape::Block && !c.text.is_empty()).map(|c| {
@@ -229,8 +222,8 @@ impl Element for TerminalElement {
             for bg in &state.frame.backgrounds {
                 window.paint_quad(fill(geometry.cell_bounds(bg.row, bg.col, bg.cols), hsla(bg.color)));
             }
-            for (at, line) in &state.lines {
-                let _ = line.paint(*at, line_height, TextAlign::Left, None, window, cx);
+            for line in &state.lines {
+                let _ = line.layout.paint(line.origin, line_height, TextAlign::Left, None, &line.decorations, window, cx);
             }
 
             if let Some(cursor) = &state.frame.cursor {
@@ -280,6 +273,107 @@ impl Element for TerminalElement {
     }
 }
 
+/// A shaped line ready to paint, with its colours and decorations kept apart from shaping.
+pub struct PaintLine {
+    origin: Point<Pixels>,
+    layout: Arc<LineLayout>,
+    decorations: Vec<DecorationRun>,
+}
+
+/// One line to shape: consecutive narrow chunks of a row joined (gaps filled with blanks), or one wide character.
+struct Piece {
+    row: usize,
+    col: usize,
+    cells: usize,
+    wide: bool,
+    text: String,
+    /// Shaping runs: font changes only. Colour doesn't change glyphs, and splitting shaping on every colour change
+    /// would cost a font run per cell on a screen of per-cell colours.
+    runs: Vec<TextRun>,
+    /// Paint runs: colour, underline, strikethrough.
+    decorations: Vec<DecorationRun>,
+}
+
+impl Piece {
+    fn push(&mut self, len: usize, font: &Font, decoration: DecorationRun) {
+        match self.runs.last_mut() {
+            Some(last) if last.font == *font => last.len += len,
+            _ => self.runs.push(TextRun {
+                len,
+                font: font.clone(),
+                color: gpui::black(),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            }),
+        }
+        match self.decorations.last_mut() {
+            Some(last)
+                if last.color == decoration.color
+                    && last.underline == decoration.underline
+                    && last.strikethrough == decoration.strikethrough =>
+            {
+                last.len += decoration.len
+            }
+            _ => self.decorations.push(decoration),
+        }
+    }
+}
+
+fn chunk_decoration(chunk: &TextChunk) -> DecorationRun {
+    let fg = hsla(chunk.style.fg);
+    DecorationRun {
+        len: chunk.text.len() as u32,
+        color: fg,
+        background_color: None,
+        underline: chunk.style.underline.map(|kind| UnderlineStyle {
+            thickness: if kind == UnderlineKind::Double { px(2.) } else { px(1.) },
+            color: Some(chunk.style.underline_color.map(hsla).unwrap_or(fg)),
+            wavy: kind == UnderlineKind::Curly,
+        }),
+        strikethrough: chunk.style.strikethrough.then_some(StrikethroughStyle { thickness: px(1.), color: Some(fg) }),
+    }
+}
+
+/// Joins a row's narrow chunks into one line to shape (shaping and its cache work per line, so a screen of per-cell
+/// colours costs ~rows lines instead of ~cells).
+fn merge_chunks(frame: &FrameLayout, fonts: &[Font; 4]) -> Vec<Piece> {
+    let mut pieces: Vec<Piece> = Vec::with_capacity(frame.rows * 2);
+    for chunk in &frame.chunks {
+        let font = &fonts[chunk.style.bold as usize + 2 * chunk.style.italic as usize];
+        let decoration = chunk_decoration(chunk);
+        if !chunk.wide
+            && let Some(p) = pieces.last_mut()
+            && !p.wide
+            && p.row == chunk.row
+            && chunk.col >= p.col + p.cells
+        {
+            let gap = chunk.col - (p.col + p.cells);
+            if gap > 0 {
+                p.text.extend(std::iter::repeat_n(' ', gap));
+                let blank = DecorationRun { len: gap as u32, underline: None, strikethrough: None, ..decoration.clone() };
+                p.push(gap, font, blank);
+            }
+            p.text.push_str(&chunk.text);
+            p.push(chunk.text.len(), font, decoration);
+            p.cells = chunk.col + chunk.cells - p.col;
+            continue;
+        }
+        let mut piece = Piece {
+            row: chunk.row,
+            col: chunk.col,
+            cells: chunk.cells,
+            wide: chunk.wide,
+            text: chunk.text.clone(),
+            runs: Vec::new(),
+            decorations: Vec::new(),
+        };
+        piece.push(chunk.text.len(), font, decoration);
+        pieces.push(piece);
+    }
+    pieces
+}
+
 impl TerminalElement {
     fn register_mouse(&self, hitbox: &Hitbox, window: &mut Window) {
         let view = self.view.clone();
@@ -310,5 +404,59 @@ impl TerminalElement {
                 view.update(cx, |view, cx| view.scroll(event, cx));
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::GridSize;
+    use crate::theme::TermTheme;
+    use alacritty_terminal::event::VoidListener;
+    use alacritty_terminal::term::{Config, Term};
+    use alacritty_terminal::vte::ansi::Processor;
+
+    fn shaping_runs(input: &str) -> Vec<Vec<usize>> {
+        let mut t = Term::new(Config::default(), &GridSize { cols: 30, rows: 3 }, VoidListener);
+        let mut p: Processor = Processor::new();
+        p.advance(&mut t, input.as_bytes());
+        let frame = layout_frame(&t, &TermTheme::default(), None);
+        let f = gpui::font("Mono");
+        let fonts = [f.clone(), styled_font(&f, true, false), styled_font(&f, false, true), styled_font(&f, true, true)];
+        merge_chunks(&frame, &fonts).into_iter().map(|p| p.runs.iter().map(|r| r.len).collect()).collect()
+    }
+
+    #[test]
+    fn shaping_runs_split_on_font_only() {
+        assert_eq!(shaping_runs("\x1b[31ma\x1b[32mb\x1b[0m  \x1b[1mc\x1b[0md"), vec![vec![2, 3, 1]]);
+    }
+
+    fn pieces(input: &str) -> Vec<(usize, usize, bool, String, Vec<usize>)> {
+        let mut t = Term::new(Config::default(), &GridSize { cols: 30, rows: 3 }, VoidListener);
+        let mut p: Processor = Processor::new();
+        p.advance(&mut t, input.as_bytes());
+        let frame = layout_frame(&t, &TermTheme::default(), None);
+        let f = gpui::font("Mono");
+        let fonts = [f.clone(), f.clone(), f.clone(), f];
+        merge_chunks(&frame, &fonts).into_iter().map(|p| (p.row, p.col, p.wide, p.text, p.decorations.iter().map(|r| r.len as usize).collect())).collect()
+    }
+
+    #[test]
+    fn colours_share_a_shaped_line_and_wide_characters_stand_alone() {
+        assert_eq!(
+            pieces("\x1b[31ma\x1b[32mb\x1b[0m  \x1b[1mc\x1b[0m中d"),
+            vec![
+                (0, 0, false, "ab  c".to_string(), vec![1, 1, 3]),
+                (0, 5, true, "中".to_string(), vec![3]),
+                (0, 7, false, "d".to_string(), vec![1]),
+            ]
+        );
+    }
+
+    #[test]
+    fn rows_are_separate_lines() {
+        let p = pieces("one\r\ntwo");
+        assert_eq!(p.len(), 2);
+        assert_eq!((p[0].0, p[1].0), (0, 1));
     }
 }
