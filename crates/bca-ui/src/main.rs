@@ -4,8 +4,13 @@
 
 mod assets;
 mod attention;
+mod bots;
 mod model;
 mod newtask;
+mod page;
+mod preview;
+mod progress;
+mod remote;
 mod settings;
 mod statusbar;
 mod theme;
@@ -36,6 +41,7 @@ fn main() {
             gpui::KeyBinding::new(switcher, workspace::ToggleSwitcher, None),
             gpui::KeyBinding::new(new_task, workspace::NewTask, None),
             gpui::KeyBinding::new(if cfg!(target_os = "macos") { "cmd-j" } else { "ctrl-shift-j" }, workspace::JumpWaiting, None),
+            gpui::KeyBinding::new(if cfg!(target_os = "macos") { "cmd-o" } else { "ctrl-shift-o" }, workspace::PreviewFile, None),
         ]);
         let bounds = Bounds::centered(None, size(px(1280.), px(820.)), cx);
         let options = WindowOptions {
@@ -49,11 +55,20 @@ fn main() {
             let ws = cx.new(|cx| workspace::Workspace::new(core.clone(), events, window, cx));
             let focus = ws.read(cx).focus_handle();
             window.focus(&focus, cx);
-            // Development: open a screen at start for visual checks (`BCA_UI_DEMO=new-task|switcher`).
-            match std::env::var("BCA_UI_DEMO").as_deref() {
-                Ok("new-task") => window.dispatch_action(Box::new(workspace::NewTask), cx),
-                Ok("switcher") => window.dispatch_action(Box::new(workspace::ToggleSwitcher), cx),
-                _ => {}
+            // Development: open a screen at start for visual checks
+            // (`BCA_UI_DEMO=new-task|switcher|progress|bots|remote|file:<path>`).
+            let demo = std::env::var("BCA_UI_DEMO").unwrap_or_default();
+            match demo.as_str() {
+                "new-task" => window.dispatch_action(Box::new(workspace::NewTask), cx),
+                "switcher" => window.dispatch_action(Box::new(workspace::ToggleSwitcher), cx),
+                "progress" => ws.update(cx, |ws, cx| ws.open_page(workspace::PageKind::Progress, window, cx)),
+                "bots" => ws.update(cx, |ws, cx| ws.open_page(workspace::PageKind::Bots, window, cx)),
+                "remote" => ws.update(cx, |ws, cx| ws.open_page(workspace::PageKind::Remote, window, cx)),
+                other => {
+                    if let Some(path) = other.strip_prefix("file:") {
+                        ws.update(cx, |ws, cx| ws.open_file(path, None, window, cx));
+                    }
+                }
             }
             cx.new(|cx| Root::new(ws, window, cx))
         })
