@@ -42,6 +42,8 @@ pub struct Workspace {
     limits: bca_app_core::limits::Limits,
     resources: Option<bca_app_core::resources::Resources>,
     power: Option<bca_app_core::power::Status>,
+    /// Conversations whose messages match the switcher's query (searched in the background).
+    search_hits: Vec<bca_app_core::search::Hit>,
     /// The New Task sheet while it is open.
     new_task: Option<Entity<crate::newtask::NewTaskSheet>>,
     focus: FocusHandle,
@@ -128,6 +130,7 @@ impl Workspace {
             limits,
             resources: None,
             power,
+            search_hits: Vec::new(),
             new_task: None,
             focus: cx.focus_handle(),
         }
@@ -305,6 +308,7 @@ impl Workspace {
     // ---- Quick switcher ------------------------------------------------------------------------------------------
 
     fn toggle_switcher(&mut self, _: &ToggleSwitcher, window: &mut Window, cx: &mut Context<Self>) {
+        self.search_hits.clear();
         if self.switcher.take().is_none() {
             let state = cx.new(|cx| CommandState::new(window, cx));
             state.update(cx, |st, cx| st.focus(window, cx));
@@ -329,23 +333,58 @@ impl Workspace {
         let conversation_items = conversations
             .iter()
             .map(|(project, c)| CommandItem::new().label(format!("{} — {project}", c.title)).keywords([c.kind.clone()]));
+        let hits = self.search_hits.clone();
+        let titles: std::collections::HashMap<String, String> = conversations.iter().map(|(p, c)| (c.agent.clone(), format!("{} — {p}", c.title))).collect();
+        let hit_items = hits.iter().map(|h| {
+            let title = titles.get(&h.agent).cloned().unwrap_or_else(|| h.agent.clone());
+            let count = if h.count == 1 { "1 message".to_string() } else { format!("{} messages", h.count) };
+            CommandItem::new().label(format!("{title} · {count}: {}", h.snippet)).icon(IconName::Search)
+        });
         let this = cx.entity().downgrade();
         let close = this.clone();
-        let palette = Command::new(state)
+        let searcher = this.clone();
+        let mut palette = Command::new(state)
             .group(CommandGroup::new().label("Projects").items(project_items))
-            .group(CommandGroup::new().label("Conversations").items(conversation_items))
+            .group(CommandGroup::new().label("Conversations").items(conversation_items));
+        if !hits.is_empty() {
+            palette = palette.group(CommandGroup::new().label("In Messages").items(hit_items));
+        }
+        let palette = palette
+            .on_query(move |query, _, cx| {
+                let query = query.trim().to_string();
+                let _ = searcher.update(cx, |ws, cx| {
+                    if query.chars().count() < 2 {
+                        ws.search_hits.clear();
+                        cx.notify();
+                        return;
+                    }
+                    let core = ws.core.clone();
+                    cx.spawn(async move |this, cx| {
+                        let q = query.clone();
+                        let found = cx.background_executor().spawn(async move { core.search_conversations(&q) }).await;
+                        let Some(this) = this.upgrade() else { return };
+                        this.update(cx, |ws, cx| {
+                            ws.search_hits = found;
+                            cx.notify();
+                        });
+                    })
+                    .detach();
+                });
+            })
             .placeholder("Go to a project or conversation")
             .highlight_matches(true)
             .max_h(px(420.))
             .on_confirm(move |path, window, cx| {
                 let target = match path.section {
-                    0 => projects.get(path.row).and_then(|p| p.conversations.first().cloned()),
-                    _ => conversations.get(path.row).map(|(_, c)| c.clone()),
+                    0 => projects.get(path.row).and_then(|p| p.conversations.first()).map(|c| c.agent.clone()),
+                    1 => conversations.get(path.row).map(|(_, c)| c.agent.clone()),
+                    _ => hits.get(path.row).map(|h| h.agent.clone()),
                 };
                 let _ = this.update(cx, |ws, cx| {
                     ws.switcher = None;
-                    if let Some(conv) = target {
-                        ws.open(&conv, window, cx);
+                    ws.search_hits.clear();
+                    if let Some(agent) = target {
+                        ws.open_agent(&agent, window, cx);
                     }
                     cx.notify();
                 });

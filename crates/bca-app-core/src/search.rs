@@ -121,7 +121,7 @@ pub struct SearchCache {
     paths: Mutex<HashMap<String, PathBuf>>,
 }
 
-#[derive(Serialize, Debug, PartialEq)]
+#[derive(Clone, Serialize, Debug, PartialEq)]
 pub struct Hit {
     pub agent: String,
     /// Messages that contain the query.
