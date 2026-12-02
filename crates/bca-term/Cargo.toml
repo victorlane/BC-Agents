@@ -7,7 +7,10 @@ description = "BC Agents native terminal view: alacritty_terminal state, a PTY a
 
 [dependencies]
 gpui = { package = "gpui-pre", version = "=0.3.15" }
-gpui_platform = { package = "gpui-pre-platform", version = "=0.3.15" }
 alacritty_terminal = "0.26"
 portable-pty = "0.9"
 anyhow = "1"
+futures = "0.3"
+
+[dev-dependencies]
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.15" }
