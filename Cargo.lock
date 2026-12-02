@@ -537,6 +537,7 @@ version = "0.1.0"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
+ "futures",
  "gpui-pre",
  "gpui-pre-platform",
  "portable-pty",
