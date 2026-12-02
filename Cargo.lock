@@ -551,8 +551,11 @@ dependencies = [
  "bca-app-core",
  "bca-term",
  "gpui-component",
+ "gpui-kit-assets",
  "gpui-pre",
  "gpui-pre-platform",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
