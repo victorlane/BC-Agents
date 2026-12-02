@@ -69,8 +69,8 @@ export class RemoteButton {
     const pair = button(tr("配对设备", "Pair Device"));
     const qr = Object.assign(document.createElement("div"), {className: "remote-qr", hidden: true});
     const devices = Object.assign(document.createElement("div"), {className: "remote-devices"});
-    const note = Object.assign(document.createElement("p"), {className: "remote-note", textContent: tr("授权设备可操作本机全部Shifu会话。保持Shifu打开，并在杯子菜单选择「保持运行」。",
-      "Authorized devices can control every Shifu conversation on this Mac. Keep Shifu open and choose \"Stay Awake\" in the cup menu.")});
+    const note = Object.assign(document.createElement("p"), {className: "remote-note", textContent: tr("授权设备可操作本机全部BC Agents会话。保持BC Agents打开，并在杯子菜单选择「保持运行」。",
+      "Authorized devices can control every BC Agents conversation on this Mac. Keep BC Agents open and choose \"Stay Awake\" in the cup menu.")});
     pop.append(head, state, update, error, form, login, pair, qr, devices, note);
     if (!present(this.element, "remote-host", pop, {suspended: true})) return;
 
@@ -182,8 +182,8 @@ export class RemoteButton {
       qr.append(Object.assign(document.createElement("img"), {className: "remote-qr-code", src: qrUrl, alt: tr("配对二维码", "Pairing QR code")}));
       const address = Object.assign(document.createElement("input"), {type: "text", value: pairing.url, readOnly: true});
       address.setAttribute("aria-label", tr("配对地址", "Pairing address")); address.className = "remote-pair-address";
-      qr.append(address, Object.assign(document.createElement("p"), {className: "remote-note", textContent: tr("在控制端 Shifu 粘贴配对地址，或用手机扫码。十分钟内在这里批准。",
-        "Paste the pairing address into Shifu on the controlling device, or scan the code with a phone. Approve it here within ten minutes.")}));
+      qr.append(address, Object.assign(document.createElement("p"), {className: "remote-note", textContent: tr("在控制端 BC Agents 粘贴配对地址，或用手机扫码。十分钟内在这里批准。",
+        "Paste the pairing address into BC Agents on the controlling device, or scan the code with a phone. Approve it here within ten minutes.")}));
     }));
     paint(); place();
     void refresh().catch(showError);

@@ -52,14 +52,14 @@ pub fn person_idle_at(now: f64, raw_idle: f64, own: Option<OwnInput>) -> f64 {
 fn unix_now() -> f64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64()) }
 
 impl Gate {
-    /// Env (`SHIFU_COMPUTER_FOREGROUND`, `SHIFU_COMPUTER_IDLE_SECONDS`) over `<SHIFU_HOME>/settings.json`
+    /// Env (`BCA_COMPUTER_FOREGROUND`, `BCA_COMPUTER_IDLE_SECONDS`) over `<BCA_HOME>/settings.json`
     /// (`computer_foreground`, `computer_idle_seconds`) over the defaults (when idle, 10 s).
     pub fn from_environment(computer_home: PathBuf) -> Result<Gate, String> {
-        let settings = std::fs::read_to_string(crate::agent::shifu_home().join("settings.json")).ok()
+        let settings = std::fs::read_to_string(crate::agent::bca_home().join("settings.json")).ok()
             .and_then(|text| serde_json::from_str::<Value>(&text).ok()).unwrap_or(Value::Null);
         let (mode, idle_seconds) = policy(
-            std::env::var("SHIFU_COMPUTER_FOREGROUND").ok().as_deref(),
-            std::env::var("SHIFU_COMPUTER_IDLE_SECONDS").ok().as_deref(),
+            std::env::var("BCA_COMPUTER_FOREGROUND").ok().as_deref(),
+            std::env::var("BCA_COMPUTER_IDLE_SECONDS").ok().as_deref(),
             &settings,
         )?;
         Ok(Gate { mode, idle_seconds, person_idle: Box::new(seconds_since_person_input), sleep: Box::new(std::thread::sleep),
@@ -89,10 +89,10 @@ pub fn policy(mode: Option<&str>, idle: Option<&str>, settings: &Value) -> Resul
     let mode = match mode_text.as_deref().map(str::trim) {
         None | Some("" | "idle" | "when-idle" | "when_idle") => Mode::WhenIdle,
         Some("never" | "off" | "0" | "false") => Mode::Never,
-        Some(other) => return Err(crate::trf!("SHIFU_COMPUTER_FOREGROUND / computer_foreground 只接受 idle 或 never，不认识 {other}", "SHIFU_COMPUTER_FOREGROUND / computer_foreground only takes idle or never, not {other}")),
+        Some(other) => return Err(crate::trf!("BCA_COMPUTER_FOREGROUND / computer_foreground 只接受 idle 或 never，不认识 {other}", "BCA_COMPUTER_FOREGROUND / computer_foreground only takes idle or never, not {other}")),
     };
     let idle_seconds = match idle {
-        Some(text) => text.trim().parse::<f64>().map_err(|_| crate::lang::tr("SHIFU_COMPUTER_IDLE_SECONDS 需要秒数", "SHIFU_COMPUTER_IDLE_SECONDS needs a number of seconds").to_string())?,
+        Some(text) => text.trim().parse::<f64>().map_err(|_| crate::lang::tr("BCA_COMPUTER_IDLE_SECONDS 需要秒数", "BCA_COMPUTER_IDLE_SECONDS needs a number of seconds").to_string())?,
         None => settings["computer_idle_seconds"].as_f64().unwrap_or(DEFAULT_IDLE_SECONDS),
     };
     if !idle_seconds.is_finite() || !(0.0..=86_400.0).contains(&idle_seconds) {
@@ -113,7 +113,7 @@ pub fn admit(gate: &Gate, reason: &str, budget: Duration) -> Result<Value, Value
     let required = gate.idle_seconds;
     if gate.mode == Mode::Never {
         return Err(refusal("foreground_disabled", reason, None, required, 0,
-            crate::lang::tr("本机设置禁止 Agent 使用前台或剪贴板（SHIFU_COMPUTER_FOREGROUND / settings.json 的 computer_foreground 为 never）；请改用后台读取、后台点击或 set-value，不要绕过设置", "This Mac's settings forbid agents from using the foreground or the clipboard (SHIFU_COMPUTER_FOREGROUND / computer_foreground in settings.json is never); use background reads, background clicks or set-value instead, and do not get around the setting")));
+            crate::lang::tr("本机设置禁止 Agent 使用前台或剪贴板（BCA_COMPUTER_FOREGROUND / settings.json 的 computer_foreground 为 never）；请改用后台读取、后台点击或 set-value，不要绕过设置", "This Mac's settings forbid agents from using the foreground or the clipboard (BCA_COMPUTER_FOREGROUND / computer_foreground in settings.json is never); use background reads, background clicks or set-value instead, and do not get around the setting")));
     }
     let start = Instant::now();
     loop {

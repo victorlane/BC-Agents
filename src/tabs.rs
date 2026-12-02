@@ -10,11 +10,11 @@ pub fn page_name(names: &[String]) -> String {
     }
 }
 
-/// 一个 agent 窗格的圆点。`#{@shifu_status}` 是 `shifu hook` 写在窗格上的选项；
+/// 一个 agent 窗格的圆点。`#{@bca_status}` 是 `bca hook` 写在窗格上的选项；
 /// 没有这个选项的窗格（侧栏、home 的 shell）什么都不画。
 /// 格式里的逗号只能是 `#{?}` 的分隔符，所以颜色一次只写一个属性。
 fn status_dots() -> String {
-    let by_status = |status: &str, mark: &str, otherwise: &str| format!("#{{?#{{==:#{{@shifu_status}},{status}}},{mark},{otherwise}}}");
+    let by_status = |status: &str, mark: &str, otherwise: &str| format!("#{{?#{{==:#{{@bca_status}},{status}}},{mark},{otherwise}}}");
     let dot = by_status(
         "needs_approval",
         "#[fg=yellow]●",
@@ -24,7 +24,7 @@ fn status_dots() -> String {
             &by_status("running", "#[fg=green]●", &by_status("exited", "#[fg=colour240]×", "#[fg=colour245]○")),
         ),
     );
-    format!("#{{P:#{{?#{{@shifu_status}},#{{?pane_dead,#[fg=colour240]×,{dot}}},}}}}")
+    format!("#{{P:#{{?#{{@bca_status}},#{{?pane_dead,#[fg=colour240]×,{dot}}},}}}}")
 }
 
 /// `window-status-format`：这一页每个 agent 窗格一个圆点，后面是页名。
@@ -37,7 +37,7 @@ pub fn window_status_current_format() -> String {
     format!("{}#[fg=colour255,bold] #W", status_dots())
 }
 
-/// `shifu tally` 的输出：等批准和等回复各自的数量，带 tmux 颜色标记；都没有就是空。
+/// `bca tally` 的输出：等批准和等回复各自的数量，带 tmux 颜色标记；都没有就是空。
 pub fn tally_text(approval: usize, reply: usize) -> String {
     let parts: Vec<String> = [
         (approval, "yellow", crate::lang::tr("等你批准", "Needs approval")),
@@ -71,9 +71,9 @@ mod tests {
         assert_eq!(page_name(&[]), "home");
     }
 
-    /// 在格式串里找 `#{==:#{@shifu_status},<状态>},<分支>` 的分支文字。
+    /// 在格式串里找 `#{==:#{@bca_status},<状态>},<分支>` 的分支文字。
     fn branch_after<'a>(format: &'a str, status: &str) -> &'a str {
-        let marker = format!("#{{==:#{{@shifu_status}},{status}}},");
+        let marker = format!("#{{==:#{{@bca_status}},{status}}},");
         let start = format.find(&marker).unwrap_or_else(|| panic!("格式里没有 {status} 分支")) + marker.len();
         format[start..].split(',').next().unwrap()
     }

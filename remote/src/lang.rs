@@ -1,14 +1,14 @@
-//! The gateway speaks the language the `shifu` CLI chose (`shifu::lang`, which writes down the precedence): the
-//! choice made in the app (Shifu → Language), else the Mac's language, else Chinese. `run` calls
-//! `shifu::bridge::default_to_app` before anything is said, so with SHIFU_HOME unset the app's home decides, as it
-//! does for `shifu` itself. The language is decided when the gateway starts: a running one keeps it until it restarts.
+//! The gateway speaks the language the `bca` CLI chose (`bca::lang`, which writes down the precedence): the
+//! choice made in the app (BC Agents → Language), else the Mac's language, else Chinese. `run` calls
+//! `bca::bridge::default_to_app` before anything is said, so with BCA_HOME unset the app's home decides, as it
+//! does for `bca` itself. The language is decided when the gateway starts: a running one keeps it until it restarts.
 //!
 //! Only what people read is translated; JSON keys, status codes and protocol values stay as they are. Unit tests
-//! here always get Chinese, the language their expectations are written in: `cfg!(test)` in `shifu::lang` covers
+//! here always get Chinese, the language their expectations are written in: `cfg!(test)` in `bca::lang` covers
 //! that crate's own tests only, not this one's.
 
 pub fn english() -> bool {
-    !cfg!(test) && shifu::lang::english()
+    !cfg!(test) && bca::lang::english()
 }
 
 /// A fixed text in the chosen language.

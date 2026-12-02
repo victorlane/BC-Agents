@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Opt-in macOS check: creates disposable Finder files and two local Safari pages.
 
-Usage: python3 native/computer-use-macos/verify-real-tasks.py /tmp/shifu-cu-check-UNIQUE
-Honors SHIFU_COMPUTER_HOME/HELPER; does not close existing windows or delete evidence.
+Usage: python3 native/computer-use-macos/verify-real-tasks.py /tmp/bca-cu-check-UNIQUE
+Honors BCA_COMPUTER_HOME/HELPER; does not close existing windows or delete evidence.
 """
 import http.server
 import json
@@ -19,7 +19,7 @@ from task_pages import cleanup_pages
 
 root = Path(sys.argv[1]).resolve()
 root.mkdir(parents=True, exist_ok=False)
-cli = os.environ.get('SHIFU_CLI', 'shifu')
+cli = os.environ.get('BCA_CLI', 'bca')
 owned = []
 owned_pages = []
 page_token = uuid.uuid4().hex
@@ -73,7 +73,7 @@ def await_window(app, title, track_window=True):
 class Page(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         label = 'A' if self.path.endswith('/a') else 'B'
-        title = f'Shifu computer check {label} {root.name}'
+        title = f'BC Agents computer check {label} {root.name}'
         html = f'<!doctype html><html><meta charset="utf-8"><title>{title}</title><body><main><h1>{title}</h1><p>Local test page {label} is ready.</p></main></body></html>'.encode()
         self.send_response(200)
         self.send_header('Content-Type', 'text/html; charset=utf-8')
@@ -92,7 +92,7 @@ def finder_task():
     folder.mkdir()
     old = folder / '改名前.txt'
     new = folder / '改名完成.txt'
-    old.write_text('Shifu real Finder task\n')
+    old.write_text('BC Agents real Finder task\n')
     subprocess.run(['open', '-R', str(old)], check=True, timeout=10)
     main = await_window('com.apple.finder', folder.name)
     call('finder-main', 'com.apple.finder', 'get-app-state', '--window-id', main, '--restore-window')
@@ -110,7 +110,7 @@ def finder_task():
     committed = call('finder-commit', 'com.apple.finder', 'press-key', '--window-id', editor_id, '--key', 'Return', '--restore-window', '--expect-path', new, '--expect-missing-path', old, '--timeout-ms', 2500)
     assert committed['result']['postcondition']['state'] == 'met'
     assert committed['result']['action']['targetWindowId'] == editor_id
-    assert not old.exists() and new.read_text() == 'Shifu real Finder task\n'
+    assert not old.exists() and new.read_text() == 'BC Agents real Finder task\n'
     results['finder_rename'] = True
 
 
@@ -129,7 +129,7 @@ def browser_task():
         if label == 'A':
             script += 'activate\n'
         subprocess.run(['osascript', '-e', script + 'end tell'], check=True, capture_output=True, timeout=10)
-        browser_ids.append(await_window(safari, f'Shifu computer check {label} {root.name}', track_window=False))
+        browser_ids.append(await_window(safari, f'BC Agents computer check {label} {root.name}', track_window=False))
     a, b = browser_ids
     call('browser-a', safari, 'get-app-state', '--window-id', a, '--restore-window')
     call('browser-select-b', safari, 'get-app-state', '--window-id', b, '--restore-window')

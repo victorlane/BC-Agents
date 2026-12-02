@@ -15,8 +15,8 @@ def load():
 class CompareTests(unittest.TestCase):
     def test_provider_order_alternates(self):
         m = load()
-        self.assertEqual(m.provider_order(0), ['shifu', 'orca'])
-        self.assertEqual(m.provider_order(1), ['orca', 'shifu'])
+        self.assertEqual(m.provider_order(0), ['bca', 'orca'])
+        self.assertEqual(m.provider_order(1), ['orca', 'bca'])
 
     def test_nonzero_response_preserves_json_and_tree_bytes(self):
         m = load()
@@ -45,13 +45,13 @@ class CompareTests(unittest.TestCase):
             calls.append(command)
             method = command[2]
             if method == 'list-windows':
-                response = {'ok':True,'result':{'windows':[{'id':42,'title':'Shifu Computer Use 测试窗口'}]}}
+                response = {'ok':True,'result':{'windows':[{'id':42,'title':'BC Agents Computer Use 测试窗口'}]}}
             else:
                 text = '0 window\n1 button 增加计数\n2 text field (settable) 测试输入框\n3 text 点击次数：' + ('0' if name == 'observe-before' else '1')
                 if name == 'observe-value': text += '\n4 text 中文对照'
                 response = {'ok':True,'result':{'snapshot':{'treeText':text,'window':{'id':42}}}}
             return {'response':response,'exitCode':0,'timedOut':False,'treeBytes':1,'elapsedMs':1}
-        for provider in ['shifu','orca']:
+        for provider in ['bca','orca']:
             calls.clear()
             result = m.run_sequence(provider, '/absolute/cli', 123, Path('/unused'), {}, 'session', fake)
             self.assertEqual(result['status'], 'passed')

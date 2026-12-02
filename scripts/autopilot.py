@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A deadline-bound controller for an explicit list of existing Shifu agents.
+"""A deadline-bound controller for an explicit list of existing BC Agents agents.
 
 Python 3.9+, standard library only. No application installation or model override.
 See docs/AUTOPILOT.md for the run-specific configuration and recovery procedure.
@@ -191,7 +191,7 @@ class Scope(Contact):
 
 def pinned_contact(item):
     if not isinstance(item["name"], str) or not re.fullmatch(r"[A-Za-z0-9_.-]+", item["name"]):
-        raise InputError("use an exact Shifu internal agent name")
+        raise InputError("use an exact BC Agents internal agent name")
     if not isinstance(item["session_id"], str) or not re.fullmatch(r"[A-Za-z0-9-]+", item["session_id"]):
         raise InputError("pin the current session_id")
     anchor = item["authorized_user"]
@@ -202,8 +202,8 @@ def pinned_contact(item):
 
 class Config:
     def __init__(self, raw):
-        required = {"run_id", "deadline", "shifu_home", "shifu_socket", "state_path", "log_path", "stop_path", "agents"}
-        optional = {"shifu_bin", "codex_bin", "transcripts_dir", "poll_seconds", "judge_timeout_seconds", "command_timeout_seconds", "recent_messages", "max_transcript_bytes", "max_artifact_bytes", "max_context_bytes", "supervisor", "queue_supervisor"}
+        required = {"run_id", "deadline", "bca_home", "bca_socket", "state_path", "log_path", "stop_path", "agents"}
+        optional = {"bca_bin", "codex_bin", "transcripts_dir", "poll_seconds", "judge_timeout_seconds", "command_timeout_seconds", "recent_messages", "max_transcript_bytes", "max_artifact_bytes", "max_context_bytes", "supervisor", "queue_supervisor"}
         if not isinstance(raw, dict) or not required <= raw.keys() or raw.keys() - required - optional:
             raise InputError("invalid configuration keys; see docs/AUTOPILOT.md")
         self.run_id = raw["run_id"]
@@ -217,16 +217,16 @@ class Config:
         except (AttributeError, TypeError, ValueError) as error:
             raise InputError("deadline must be an ISO timestamp with timezone") from error
         self.deadline_text = end.isoformat()
-        self.home = absolute(raw["shifu_home"])
-        self.socket = raw["shifu_socket"]
+        self.home = absolute(raw["bca_home"])
+        self.socket = raw["bca_socket"]
         if not isinstance(self.socket, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+", self.socket):
-            raise InputError("invalid shifu_socket")
+            raise InputError("invalid bca_socket")
         self.state_path, self.log_path, self.stop_path = [absolute(raw[key]) for key in ("state_path", "log_path", "stop_path")]
         if len({self.state_path, self.log_path, self.stop_path}) != 3:
             raise InputError("state, log and stop paths must be different")
-        self.shifu = raw.get("shifu_bin", "shifu")
+        self.bca = raw.get("bca_bin", "bca")
         self.codex = raw.get("codex_bin", "codex")
-        if any(not isinstance(x, str) or not x for x in (self.shifu, self.codex)):
+        if any(not isinstance(x, str) or not x for x in (self.bca, self.codex)):
             raise InputError("CLI binaries must be nonempty strings")
         self.transcripts = absolute(raw.get("transcripts_dir", str(Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "sessions")))
         defaults = {"poll_seconds": 60, "judge_timeout_seconds": 90, "command_timeout_seconds": 15, "recent_messages": 6, "max_transcript_bytes": 8 * 1024 * 1024, "max_artifact_bytes": 65536, "max_context_bytes": 160000}
@@ -512,8 +512,8 @@ class Autopilot:
         self.executor = None
         self.supervisor_probe = 0
         self.config_path = None
-        self.env = dict(os.environ, SHIFU_HOME=str(config.home), SHIFU_SOCKET=config.socket)
-        self.env.pop("SHIFU_ID", None)  # A judge must not rewrite the hosting agent's hook identity.
+        self.env = dict(os.environ, BCA_HOME=str(config.home), BCA_SOCKET=config.socket)
+        self.env.pop("BCA_ID", None)  # A judge must not rewrite the hosting agent's hook identity.
         self.state = {"version": 2, "run_id": config.run_id, "config_hash": config.identity, "agents": {}, "metrics": {"judgment_attempts": 0, "judgment_seconds": 0.0, "dispatch_attempts": 0, "dispatch_seconds": 0.0, "context_reads": 0, "context_cache_hits": 0, "context_bytes": 0, "artifact_reads": 0, "artifact_cache_hits": 0, "artifact_bytes_read": 0}}
 
     def stopped(self):
@@ -591,13 +591,13 @@ class Autopilot:
                         child.wait()
 
     def snapshot(self, scope):
-        code, out, _ = self.command([self.config.shifu, "status", "--json"], self.config.command_timeout_seconds)
+        code, out, _ = self.command([self.config.bca, "status", "--json"], self.config.command_timeout_seconds)
         if code:
-            raise InputError("shifu status failed (%s)" % code)
+            raise InputError("bca status failed (%s)" % code)
         try:
             rows = json.loads(out)
         except ValueError as error:
-            raise InputError("invalid shifu status JSON") from error
+            raise InputError("invalid bca status JSON") from error
         matches = [row for row in rows if row.get("name") == scope.name]
         if len(matches) != 1:
             raise InputError("whitelisted agent missing or ambiguous")
@@ -755,7 +755,7 @@ class Autopilot:
         if code:
             raise InputError("cannot inventory Codex MCP servers for the bounded judge")
         servers = json.loads(out)
-        with tempfile.TemporaryDirectory(prefix="shifu-judge-", dir=self.state_path.parent) as work:
+        with tempfile.TemporaryDirectory(prefix="bca-judge-", dir=self.state_path.parent) as work:
             work = Path(work)
             schema, answer = work / "schema.json", work / "decision.json"
             write_json(schema, decision_schema(context["sources"]))
@@ -970,7 +970,7 @@ class Autopilot:
                 agent_state.pop("uncertain_send", None)
                 self.state["metrics"]["dispatch_attempts"] -= 1
                 self.save()
-        future = self.executor.submit(self.command, [self.config.shifu, "tell", scope.name, "--from", self.config.run_id, message], self.config.command_timeout_seconds)
+        future = self.executor.submit(self.command, [self.config.bca, "tell", scope.name, "--from", self.config.run_id, message], self.config.command_timeout_seconds)
         self.pending[scope.name] = {"kind": "tell", "future": future, "context": context, "started": time.monotonic()}
         return None
 
@@ -1002,7 +1002,7 @@ class Autopilot:
             return halted or event
         entry["phase"] = "unknown"
         self.save()
-        return self.emit(scope.name, "needs_user", "shifu tell did not confirm delivery; no automatic resend", reply_id=key, send_state="unknown", receipt=receipt)
+        return self.emit(scope.name, "needs_user", "bca tell did not confirm delivery; no automatic resend", reply_id=key, send_state="unknown", receipt=receipt)
 
     def observe_progress(self, scope):
         if scope.progress is None:
@@ -1287,7 +1287,7 @@ class Autopilot:
             state["uncertain_send"] = key
             self.save()
             try:
-                code, out, err = self.command([self.config.shifu, "tell", supervisor.name, "--queue", "--id", input_id,
+                code, out, err = self.command([self.config.bca, "tell", supervisor.name, "--queue", "--id", input_id,
                     "--expires-at", str(int(self.config.deadline)), "--stop-file", str(self.state_path) + ".input-stop", "--from", self.config.run_id, message],
                     self.config.command_timeout_seconds, guard=lambda: self.supervisor_guard(entry))
                 receipt = json.loads(out) if code == 0 else {}
@@ -1306,7 +1306,7 @@ class Autopilot:
         state["uncertain_send"] = key
         self.save()
         try:
-            code, out, err = self.command([self.config.shifu, "tell", supervisor.name, "--from", self.config.run_id, message], self.config.command_timeout_seconds,
+            code, out, err = self.command([self.config.bca, "tell", supervisor.name, "--from", self.config.run_id, message], self.config.command_timeout_seconds,
                                           guard=lambda: self.supervisor_guard(entry))
         except (InputError, OSError, Stopped) as error:
             entry.update(phase="unknown", error=str(error))
@@ -1412,7 +1412,7 @@ class Autopilot:
                 for notice in self.state.get("supervisor", {}).get("replies", {}).values():
                     if notice.get("phase") == "input_queued":
                         try:
-                            subprocess.run([self.config.shifu, "inbox", self.config.supervisor.name, notice["input_id"], "--cancel"],
+                            subprocess.run([self.config.bca, "inbox", self.config.supervisor.name, notice["input_id"], "--cancel"],
                                 env=self.env, capture_output=True, timeout=self.config.command_timeout_seconds, check=False)
                         except (OSError, subprocess.TimeoutExpired):
                             pass  # The durable receipt remains inspectable; expiry also prevents a late send.

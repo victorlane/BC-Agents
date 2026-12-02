@@ -11,9 +11,9 @@ import uuid
 
 root = Path(sys.argv[1]).resolve()
 root.mkdir(parents=True, exist_ok=False)
-cli = os.environ.get('SHIFU_CLI', 'shifu')
-assert Path(os.environ['SHIFU_COMPUTER_HOME']).resolve() != Path.home() / '.shifu/computer'
-env = {k: v for k, v in os.environ.items() if k not in ('SHIFU_FIXTURE_OBSERVATION', 'SHIFU_FIXTURE_COUNTER_PATH')}
+cli = os.environ.get('BCA_CLI', 'bca')
+assert Path(os.environ['BCA_COMPUTER_HOME']).resolve() != Path.home() / '.bca/computer'
+env = {k: v for k, v in os.environ.items() if k not in ('BCA_FIXTURE_OBSERVATION', 'BCA_FIXTURE_COUNTER_PATH')}
 session = 'diff-' + uuid.uuid4().hex
 results = {}
 log = (root / 'fixture.log').open('w')

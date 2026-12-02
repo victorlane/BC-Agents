@@ -1,5 +1,5 @@
 //! Qwen Code usage for the sidebar footer: the tokens its own session records spent, and the Bailian Token Plan
-//! quota through the installed `bl` client. Read-only: Shifu never refreshes the Bailian login and never reads the
+//! quota through the installed `bl` client. Read-only: BC Agents never refreshes the Bailian login and never reads the
 //! key; a quota it cannot get keeps the last numbers (as Kimi's does).
 
 use crate::limits::{secs, utc_seconds, VendorLimits, Window};
@@ -28,7 +28,7 @@ impl Tokens {
     }
 }
 
-/// What Qwen spent in the sessions Shifu started: today since local midnight, and over the last seven days.
+/// What Qwen spent in the sessions BC Agents started: today since local midnight, and over the last seven days.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct QwenUse {
     pub today: Tokens,
@@ -37,10 +37,10 @@ pub struct QwenUse {
     pub updated_at: u64,
 }
 
-/// Shifu's Qwen home, the same directory `shifu qwen` sets as `QWEN_HOME` (src/qwen.rs). The user's own `~/.qwen`
+/// BC Agents' Qwen home, the same directory `bca qwen` sets as `QWEN_HOME` (src/qwen.rs). The user's own `~/.qwen`
 /// holds other sessions, which this footer is not about.
 pub fn home() -> PathBuf {
-    shifu::agent::shifu_home().join("qwen")
+    bca::agent::bca_home().join("qwen")
 }
 
 /// Unix seconds of the local midnight that starts the day `now` falls in; `offset` is the local UTC offset.
@@ -51,7 +51,7 @@ pub fn midnight(now: u64, offset: i64) -> u64 {
 
 /// The local UTC offset now, in seconds: the day should end when the user's calendar day does, not at UTC midnight.
 fn local_offset() -> i64 {
-    shifu::platform::local_utc_offset()
+    bca::platform::local_utc_offset()
 }
 
 /// One assistant record of a Qwen transcript as (Unix seconds, tokens); `None` when the line is not one.
@@ -224,9 +224,9 @@ const OUTPUT_LIMIT: usize = 1024 * 1024;
 /// the end, and on timeout the client's whole process group is killed and reaped.
 fn ask(program: &Path, timeout: Duration) -> Result<std::process::Output, String> {
     let mut command = Command::new(program);
-    command.args(["usage", "token-plan", "--output", "json"]).env_remove("SHIFU_ID").stdin(Stdio::null());
-    let limits = shifu::subprocess::Limits { timeout, max_bytes: OUTPUT_LIMIT, own_group: true };
-    let out = shifu::subprocess::run(&mut command, &limits).map_err(|e| match e.kind() {
+    command.args(["usage", "token-plan", "--output", "json"]).env_remove("BCA_ID").stdin(Stdio::null());
+    let limits = bca::subprocess::Limits { timeout, max_bytes: OUTPUT_LIMIT, own_group: true };
+    let out = bca::subprocess::run(&mut command, &limits).map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied => not_found(),
         _ => crate::tr("无法读取 bl 进程状态", "Could not read the bl process status").to_string(),
     })?;
@@ -256,7 +256,7 @@ mod tests {
 
     #[test]
     fn a_transcript_line_gives_its_call_and_tokens() {
-        // Shaped like a real session file in ~/.shifu/app/qwen/projects.
+        // Shaped like a real session file in ~/.bca/app/qwen/projects.
         let text = [
             line("2026-11-17T01:00:00.000Z", 26933, 221, 127, 0, 27154),
             line("2026-11-17T01:00:06.000Z", 27210, 114, 18, 26927, 27324),
@@ -282,7 +282,7 @@ mod tests {
         // The cuts have to be on the same clock as the records, or every 2026 record lands in "today".
         let week_from = utc_seconds("2026-11-10T00:00:00Z").unwrap();
         let today_from = utc_seconds("2026-11-17T00:00:00Z").unwrap();
-        let root = std::env::temp_dir().join(format!("shifu-qwen-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("bca-qwen-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let chats = root.join("projects").join("-w").join("chats");
         fs::create_dir_all(&chats).unwrap();
@@ -351,7 +351,7 @@ mod tests {
 
     #[test]
     fn asks_the_installed_client_for_the_report_only() {
-        let root = std::env::temp_dir().join(format!("shifu-qwen-bl-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("bca-qwen-bl-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
         let script = root.join("bl");
@@ -372,7 +372,7 @@ mod tests {
     /// A client that answers with an error rather than a report must not pass as a plan without limits.
     #[test]
     fn a_failed_call_is_reported_as_the_reason_it_failed() {
-        let root = std::env::temp_dir().join(format!("shifu-qwen-bl-fail-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("bca-qwen-bl-fail-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
         let script = root.join("bl");
@@ -389,7 +389,7 @@ mod tests {
 
     #[test]
     fn a_report_printed_just_before_exit_is_read_in_full() {
-        let root = std::env::temp_dir().join(format!("shifu-qwen-bl-big-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("bca-qwen-bl-big-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
         let script = root.join("bl");
@@ -405,7 +405,7 @@ mod tests {
 
     #[test]
     fn a_stalled_client_is_killed_and_reaped_with_its_children() {
-        let root = std::env::temp_dir().join(format!("shifu-qwen-bl-stall-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("bca-qwen-bl-stall-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
         let script = root.join("bl");

@@ -1,12 +1,12 @@
 //! `serve` and `relay` stop cleanly on SIGTERM (how launchd and Docker stop them), not only on Ctrl-C.
-//! Each run uses its own temporary home and a free local port; nothing touches ~/.shifu.
+//! Each run uses its own temporary home and a free local port; nothing touches ~/.bca.
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 fn temporary_home(name: &str) -> PathBuf {
-    let home = std::env::temp_dir().join(format!("shifu-remote-{name}-{}", std::process::id()));
+    let home = std::env::temp_dir().join(format!("bca-remote-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(home.join("web")).unwrap();
     std::fs::write(home.join("web/index.html"), "<!doctype html>").unwrap();
@@ -14,9 +14,9 @@ fn temporary_home(name: &str) -> PathBuf {
 }
 
 fn start(home: &Path, args: &[&str]) -> Child {
-    Command::new(env!("CARGO_BIN_EXE_shifu-remote"))
+    Command::new(env!("CARGO_BIN_EXE_bca-remote"))
         .args(args)
-        .env("SHIFU_REMOTE_HOME", home.join("remote"))
+        .env("BCA_REMOTE_HOME", home.join("remote"))
         .env("HOME", home)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

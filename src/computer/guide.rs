@@ -1,26 +1,26 @@
 use serde_json::json;
 
-pub const GUIDE: &str = r#"Shifu computer 使用指南
+pub const GUIDE: &str = r#"BC Agents computer 使用指南
 
-Shifu 自带独立的 macOS 后台窗口工具，不依赖 Orca。可读取和截图指定窗口，并执行后台点击、输入、滚动和拖拽；先用 capabilities 核对本机实际支持。
+BC Agents 自带独立的 macOS 后台窗口工具，不依赖 Orca。可读取和截图指定窗口，并执行后台点击、输入、滚动和拖拽；先用 capabilities 核对本机实际支持。
 本人和 Agent 共用这台 Mac：首选不打断本人的后台路径。普通后台读取、点击、set-value、type-text、按键和滚动通过辅助功能或目标进程／窗口派发，不切前台、不移动真实鼠标、不碰剪贴板；部分路径会临时借用目标应用内的窗口焦点，应用也可能自行弹窗。
 会打断本人的只有 --restore-window、--foreground-fallback 和 paste-text（剪贴板）。它们只在本人已有 10 秒没碰键盘鼠标时执行（默认最多等 90 秒，--idle-wait-ms 可改），否则返回 user_active，请求不会发出；结束后还原原应用、聚焦窗口和鼠标位置，result.foregroundRestore 给出结果。user_active 时改用后台路径或稍后再试，不要去掉门槛、换工具或反复重试；foreground_disabled 表示本人禁止了前台，只能用后台路径。
 多步前台流程（如 Finder 改名、文件选择框）中间一步可加 --keep-foreground 暂不还原前台（鼠标仍还原），最后一步不加，以便交还前台。
 只需补截图时，使用 get-app-state --app <应用> --window-id <ID> --background-only，并打开返回的截图路径；不需要点击或恢复前台。
 
 优先使用应用已有的 API/CLI；必须操作界面时才使用本工具。先运行 capabilities、list-apps，再用 list-windows --app <应用> 列出窗口。
-网页有 DOM 控制入口：先读 shifu browser guide；浏览器内容优先用它处理，系统窗口仍用本指南。辅助程序缺失或权限不明时先运行 shifu computer doctor；诊断不会打开授权框。
-以下子命令均通过 shifu computer 调用，例如：
-  shifu computer capabilities --json
-  shifu computer list-windows --app com.apple.TextEdit --json
-  shifu computer get-app-state --app com.apple.TextEdit --window-id <刚返回的ID> --json
+网页有 DOM 控制入口：先读 bca browser guide；浏览器内容优先用它处理，系统窗口仍用本指南。辅助程序缺失或权限不明时先运行 bca computer doctor；诊断不会打开授权框。
+以下子命令均通过 bca computer 调用，例如：
+  bca computer capabilities --json
+  bca computer list-windows --app com.apple.TextEdit --json
+  bca computer get-app-state --app com.apple.TextEdit --window-id <刚返回的ID> --json
 用 get-app-state --app <应用> --window-id <ID> 明确选择应用和窗口；多窗口时不要依赖默认窗口，也可按返回顺序使用 --window-index。
 list-windows 会返回窗口 visibility。可用窗口 ID 后台读取最小化、随应用隐藏或其他辅助功能可访问的离屏窗口。离屏截图单独报告失败，坐标等合成输入要求窗口在屏。
 先读取目标窗口，之后使用动作返回的新观察选择下一步；延迟、导航、切窗或目标不确定时重新 get-app-state。不要猜索引或使用其他对话的索引。
 用 type-text --element-index N 向刚读到的可写文字控件输入。它只写指定控件，回执给出 targetElementIndex 和回读状态。控件已变化、不可写或辅助程序太旧时，命令返回错误。
 动作回读的 snapshot.treeDiff:true 表示差量：~ 是变化行，- 是删除行，No change 表示控件树未变化；未列出的控件沿用 baselineSnapshotId 对应状态，索引不重排。没有 treeDiff 时按完整树读取。
 需要完整树时使用 get-app-state 或动作 --full-tree；新增、移动、结构变化或缺少可靠基线时自动返回完整树。--match/--limit/--role/--within 筛选之后的下一动作也返回完整树。文字/文件条件始终用完整观察判断，不拿差量中的缺失判消失。
-默认由 SHIFU_ID 隔离操作上下文；外部终端或并发调用应各自指定 --session <名字>。
+默认由 BCA_ID 隔离操作上下文；外部终端或并发调用应各自指定 --session <名字>。
 
 每次只执行一个改变界面的动作，等待它的 JSON 回执和新观察后再决定下一步；不要批量盲目操作或自动重试。
 用 --wait-for / --wait-for-gone 和 --timeout-ms 明确界面后置条件；它们只重复观察，不会重做动作。
@@ -45,31 +45,31 @@ snapshot.foreground 记录回读采样时的前台：target_app、other_app 或 
 默认后台操作。只有后台路径确实不行、本人允许接管前台时才使用 --restore-window，并在任务授权范围内操作；paste-text 先考虑 type-text --element-index 或 set-value。
 本人要求严格不打断时，显式加 --background-only。该模式先核辅助程序确实支持，只允许读取及文本框／文本区域的字符串 set-value；前台恢复、点击、次要动作、按键、输入／粘贴、滚动和拖拽在执行前拒绝。不会使用系统剪贴板或合成输入兜底；后续等待仍保留相同限制。旧辅助程序不认识该模式时不发送目标请求。
 这些拒绝来自严格模式的保守白名单，不表示普通后台没有对应能力：点击可能打开原生对话框，部分输入／拖拽依赖临时窗口焦点，粘贴可能占用剪贴板；滚动也被首版白名单整类排除，并非每次滚动都会打断。严格模式拒绝后，不得自行去掉参数、改用其他工具或前台路径绕过本人的不打断要求。
-严格后台模式仅约束 Shifu 的输入路径，应用响应文本变化仍可能自行显示界面；它不提供最小化窗口 DOM 能力，也不恢复失效的 Chrome 宿主连接。真实网页提交与上传优先使用已授权的浏览器页接口。
+严格后台模式仅约束 BC Agents 的输入路径，应用响应文本变化仍可能自行显示界面；它不提供最小化窗口 DOM 能力，也不恢复失效的 Chrome 宿主连接。真实网页提交与上传优先使用已授权的浏览器页接口。
 --foreground-fallback 只用于带等待条件的 get-app-state，也只应在前台切换已获明确授权时使用；它只补充读取，不重做动作。本人在用电脑时跳过，postcondition.foregroundFallbackSkipped 记为 user_active。
 提交表单、发送消息、购买、删除及处理敏感授权须在当前任务已有的明确授权范围内；结果不确定时先观察，不盲目重试。"#;
 
-pub const GUIDE_EN: &str = r#"Shifu computer guide
+pub const GUIDE_EN: &str = r#"BC Agents computer guide
 
-Shifu ships its own macOS background window tool and does not need Orca. It can read and screenshot a chosen window, and click, type, scroll and drag in the background; run capabilities first to check what this Mac actually supports.
+BC Agents ships its own macOS background window tool and does not need Orca. It can read and screenshot a chosen window, and click, type, scroll and drag in the background; run capabilities first to check what this Mac actually supports.
 The person and the agent share this Mac: prefer background routes that do not interrupt the person. Ordinary background reads, clicks, set-value, type-text, key presses and scrolling go through accessibility or are delivered to the target process/window: they do not switch apps, move the real mouse or touch the clipboard; some routes briefly borrow window focus inside the target app, and the app may open windows on its own.
 Only --restore-window, --foreground-fallback and paste-text (clipboard) interrupt the person. They run only once the person has not touched keyboard or mouse for 10 seconds (by default wait up to 90 seconds; --idle-wait-ms changes it); otherwise they return user_active and the request is not sent. Afterwards the previous app, focused window and mouse position are restored, and result.foregroundRestore reports how it went. On user_active, use a background route or try again later; do not remove the gate, switch tools or retry over and over. foreground_disabled means the person has forbidden the foreground: only background routes are allowed.
 In a multi-step foreground flow (such as renaming in Finder or a file chooser), a middle step may add --keep-foreground to keep the foreground for now (the mouse is still restored); leave it off the last step so the foreground is handed back.
 To get just a screenshot, use get-app-state --app <app> --window-id <ID> --background-only and open the returned screenshot path; no click or foreground restore is needed.
 
 Prefer the app's own API/CLI; use this tool only when the interface must be operated. Run capabilities and list-apps first, then list-windows --app <app> to list windows.
-Web pages have a DOM route: read shifu browser guide first and handle browser content with it; system windows still follow this guide. If the helper is missing or permissions are unclear, run shifu computer doctor first; the check does not open a permission prompt.
-Every subcommand below is called through shifu computer, for example:
-  shifu computer capabilities --json
-  shifu computer list-windows --app com.apple.TextEdit --json
-  shifu computer get-app-state --app com.apple.TextEdit --window-id <the ID just returned> --json
+Web pages have a DOM route: read bca browser guide first and handle browser content with it; system windows still follow this guide. If the helper is missing or permissions are unclear, run bca computer doctor first; the check does not open a permission prompt.
+Every subcommand below is called through bca computer, for example:
+  bca computer capabilities --json
+  bca computer list-windows --app com.apple.TextEdit --json
+  bca computer get-app-state --app com.apple.TextEdit --window-id <the ID just returned> --json
 Choose the app and window explicitly with get-app-state --app <app> --window-id <ID>; with several windows do not rely on the default window, or use --window-index in the returned order.
 list-windows returns each window's visibility. With a window ID you can read minimized windows, windows hidden with their app, or other offscreen windows that accessibility can reach in the background. A failed offscreen screenshot is reported separately; synthetic input such as coordinates needs the window on screen.
 Read the target window first, then choose the next step from the new observation each action returns; after delays, navigation, window switches or when the target is unclear, run get-app-state again. Do not guess indexes or use indexes from another conversation.
 Use type-text --element-index N to type into a writable text element you just read. It writes only that element, and the receipt gives targetElementIndex and the read-back state. If the element changed, is not writable or the helper is too old, the command returns an error.
 snapshot.treeDiff:true on an action's read-back means a diff: ~ marks changed lines, - marks removed lines, and No change means the element tree did not change; elements not listed keep their state from baselineSnapshotId, and indexes are not renumbered. Without treeDiff, read it as the full tree.
 When you need the full tree, use get-app-state or --full-tree on an action; additions, moves, structural changes or a missing reliable baseline return the full tree automatically. The action after a --match/--limit/--role/--within filter also returns the full tree. Text and file conditions are always judged on a full observation; absence from a diff never counts as gone.
-SHIFU_ID separates operation contexts by default; external terminals or concurrent calls should each pass --session <name>.
+BCA_ID separates operation contexts by default; external terminals or concurrent calls should each pass --session <name>.
 
 Run one interface-changing action at a time, and wait for its JSON receipt and the new observation before deciding the next step; do not batch blind actions or retry automatically.
 State the interface postcondition with --wait-for / --wait-for-gone and --timeout-ms; they only repeat the observation and never redo the action.
@@ -94,7 +94,7 @@ On permission errors run permissions first and ask the person to grant access in
 Background is the default. Use --restore-window only when the background route really does not work and the person allows taking the foreground, and stay within the task's permission; for paste-text, consider type-text --element-index or set-value first.
 When the person asks not to be interrupted at all, add --background-only explicitly. This mode first checks that the helper supports it, and allows only reads and string set-value on text fields/text areas; foreground restore, clicks, secondary actions, key presses, typing/pasting, scrolling and dragging are refused before they run. It never falls back to the system clipboard or synthetic input, and later waits keep the same limits. An old helper that does not know this mode is not sent the target request.
 These refusals come from the strict mode's conservative allowlist and do not mean ordinary background lacks the ability: a click may open a native dialog, some typing/dragging depends on temporary window focus, and pasting may take the clipboard; scrolling is left out of the first allowlist as a whole, not because every scroll interrupts. After a strict-mode refusal, do not drop the flag, switch to another tool or take a foreground route to get around the person's request not to be interrupted.
-Strict background mode only limits Shifu's input routes; the app may still show interface on its own in response to text changes. It gives no DOM access to minimized windows and does not restore a broken Chrome host connection. For real web submissions and uploads, prefer an authorized browser page interface.
+Strict background mode only limits BC Agents' input routes; the app may still show interface on its own in response to text changes. It gives no DOM access to minimized windows and does not restore a broken Chrome host connection. For real web submissions and uploads, prefer an authorized browser page interface.
 --foreground-fallback is only for get-app-state with a wait condition, and only when switching the foreground has been explicitly allowed; it only adds a read and never redoes an action. It is skipped while the person is using the computer, and postcondition.foregroundFallbackSkipped records user_active.
 Submitting forms, sending messages, buying, deleting and handling sensitive authorization must stay within the explicit permission the current task already has; when the result is uncertain, observe first and do not retry blindly."#;
 

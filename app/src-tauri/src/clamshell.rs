@@ -47,7 +47,7 @@ impl Waker {
         let result = wake();
         // One line per attempt, so a lid test can be checked afterwards.
         let line = format!("{now} wake external screen: {}\n", result.as_ref().map_or_else(|e| format!("failed: {e}"), |_| "requested".into()));
-        let path = shifu::agent::shifu_home().join("clamshell.log");
+        let path = bca::agent::bca_home().join("clamshell.log");
         if let Err(e) = std::fs::OpenOptions::new().create(true).append(true).open(&path).and_then(|mut f| std::io::Write::write_all(&mut f, line.as_bytes())) {
             eprintln!("Steamcup: write {} failed: {e}", path.display());
         }
@@ -115,7 +115,7 @@ fn read() -> Option<Screens> {
 #[cfg(target_os = "macos")]
 fn wake() -> Result<(), String> {
     unsafe {
-        let name = CFStringCreateWithCString(std::ptr::null(), c"Shifu wakes the external screen with the lid closed".as_ptr(), 0x08000100);
+        let name = CFStringCreateWithCString(std::ptr::null(), c"BC Agents wakes the external screen with the lid closed".as_ptr(), 0x08000100);
         if name.is_null() {
             return Err(crate::tr("无法创建唤醒请求", "Could not create the wake request").into());
         }

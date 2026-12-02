@@ -65,11 +65,11 @@ fn supports_report(version: &str) -> bool {
 // The report must neither hang the watcher nor leave its child processes running.
 fn run_command(mut command: Command, timeout: Duration) -> Result<Vec<u8>, String> {
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
-    shifu::platform::own_process_group(&mut command);
+    bca::platform::own_process_group(&mut command);
     let mut child = command.spawn().map_err(|e| if e.kind() == std::io::ErrorKind::NotFound {
             crate::tr("未找到 agy，请先安装 Antigravity CLI", "agy not found; install the Antigravity CLI first").to_string()
         } else { crate::tr("无法启动 Antigravity 读取", "Could not start reading Antigravity").to_string() })?;
-    let mut pipe = shifu::platform::nonblocking(child.stdout.take().unwrap());
+    let mut pipe = bca::platform::nonblocking(child.stdout.take().unwrap());
     let result = (|| {
         let start = Instant::now();
         let mut bytes = Vec::new();
@@ -98,7 +98,7 @@ fn run_command(mut command: Command, timeout: Duration) -> Result<Vec<u8>, Strin
         }
     })();
     // The child leads a dedicated process group: only this quota probe and its children, not user sessions.
-    shifu::platform::kill_group_pid(child.id());
+    bca::platform::kill_group_pid(child.id());
     let _ = child.wait();
     result
 }
@@ -110,14 +110,14 @@ impl Drop for ProbeDirectory {
 
 fn probe_directory() -> Result<ProbeDirectory, String> {
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|_| crate::tr("系统时间无效", "Invalid system time"))?.as_nanos();
-    let directory = std::env::temp_dir().join(format!("shifu-agy-{}-{stamp}",std::process::id()));
-    fs::create_dir(&directory).and_then(|_| shifu::platform::set_mode(&directory, 0o700)).map_err(|_| crate::tr("无法创建额度读取临时目录", "Could not create a temporary folder for the limits check"))?;
+    let directory = std::env::temp_dir().join(format!("bca-agy-{}-{stamp}",std::process::id()));
+    fs::create_dir(&directory).and_then(|_| bca::platform::set_mode(&directory, 0o700)).map_err(|_| crate::tr("无法创建额度读取临时目录", "Could not create a temporary folder for the limits check"))?;
     let directory = ProbeDirectory(directory);
     // agy can open OAuth in a browser when its login expires. Passive polling must
     // report that failure instead of repeatedly opening login windows.
     for name in ["open","xdg-open"] {
         let path = directory.0.join(name);
-        fs::write(&path,"#!/bin/sh\nexit 1\n").and_then(|_| shifu::platform::set_mode(&path, 0o700))
+        fs::write(&path,"#!/bin/sh\nexit 1\n").and_then(|_| bca::platform::set_mode(&path, 0o700))
             .map_err(|_| crate::tr("无法准备额度读取", "Could not prepare the limits check"))?;
     }
     Ok(directory)
@@ -229,7 +229,7 @@ mod tests {
     #[test]
     fn invokes_only_the_usage_report_and_preserves_failed_exit() {
         let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let dir = ProbeDirectory(std::env::temp_dir().join(format!("shifu-agy-test-{stamp}")));
+        let dir = ProbeDirectory(std::env::temp_dir().join(format!("bca-agy-test-{stamp}")));
         fs::create_dir(&dir.0).unwrap();
         let cli = dir.0.join("agy");
         let script = format!("#!/bin/sh\n[ \"$AGY_CLI_DISABLE_AUTO_UPDATE\" = true ] || exit 2\n[ \"$1\" = --version ] && {{ echo 1.5.2; exit 0; }}\n[ \"$*\" = '-p /usage --output-format json --print-timeout 30s' ] || exit 3\ncat <<'REPORT'\n{}\nREPORT\n",report());

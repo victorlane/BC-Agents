@@ -15,8 +15,8 @@ import sys
 import time
 
 
-MARKER = '.shifu-cache.json'
-TAG = 'Signature: 8a477f597d28d172789f06886806bc55\n# Shifu managed compiler cache. No source, reports, or handoffs.\n'
+MARKER = '.bca-cache.json'
+TAG = 'Signature: 8a477f597d28d172789f06886806bc55\n# BC Agents managed compiler cache. No source, reports, or handoffs.\n'
 KINDS = ('cli', 'desktop', 'remote')
 DEFAULT_BUDGET_GIB = 8
 DEFAULT_IDLE_DAYS = 3
@@ -30,7 +30,7 @@ def context():
     source = Path(git('rev-parse', '--show-toplevel')).resolve()
     common = Path(git('rev-parse', '--path-format=absolute', '--git-common-dir')).resolve()
     gitdir = Path(git('rev-parse', '--absolute-git-dir')).resolve()
-    base = common.parent / 'target/shifu-build-cache.noindex'
+    base = common.parent / 'target/bca-build-cache.noindex'
     return source, common, gitdir, base
 
 
@@ -206,12 +206,12 @@ def run(args, ctx):
         data.update(last_used=time.time(), status='building')
         write_json(path / MARKER, data)
         env = dict(os.environ, CARGO_TARGET_DIR=str(path),
-                   SHIFU_REMOTE_BUILD_DIR=str(path / 'remote'), SHIFU_CRYPTO_BUILD_DIR=str(path / 'crypto'),
-                   SHIFU_REMOTE_TOOLS_DIR=str(path / 'tools'), SHIFU_BUILD_STAGE_ROOT=str(path / 'staging'))
+                   BCA_REMOTE_BUILD_DIR=str(path / 'remote'), BCA_CRYPTO_BUILD_DIR=str(path / 'crypto'),
+                   BCA_REMOTE_TOOLS_DIR=str(path / 'tools'), BCA_BUILD_STAGE_ROOT=str(path / 'staging'))
         print(f'复用编译目录：{path}', file=sys.stderr)
         child = None
         result = 1
-        # Builds often run from an agent inside the Shifu the user is typing in; on all ten cores at normal
+        # Builds often run from an agent inside the BC Agents the user is typing in; on all ten cores at normal
         # priority they starved it (load ~26). A utility QoS clamp, inherited by cargo/rustc/linker, lets the
         # build use idle cores but yield to the apps in front.
         if sys.platform == 'darwin' and shutil.which('taskpolicy'):

@@ -71,10 +71,10 @@ export class TaskDock {
       if (json !== null) {
         try {
           const saved = JSON.parse(json);
-          const moves = Object.entries(saved.shifuPendingMoves ?? {});
-          const owners = saved.shifuAgentOwners ?? {};
-          delete saved.shifuPendingMoves;
-          delete saved.shifuAgentOwners;
+          const moves = Object.entries(saved.bcaPendingMoves ?? {});
+          const owners = saved.bcaAgentOwners ?? {};
+          delete saved.bcaPendingMoves;
+          delete saved.bcaAgentOwners;
           this.dock.fromJSON(JSON.stringify(saved));
           // An old layout can outlive a task move, including one made before pending moves existed.
           // Keep a foreign tab only when it was explicitly saved with that same foreign owner.
@@ -126,8 +126,8 @@ export class TaskDock {
         const json = await this.store.load(id);
         if (json === null) continue; // no saved layout: show() already opens the task's own agents
         const saved = JSON.parse(json);
-        if (id !== toId && !(name in (saved.panels ?? {})) && !(name in (saved.shifuPendingMoves ?? {}))) continue;
-        saved.shifuPendingMoves = { ...saved.shifuPendingMoves, [name]: id === toId };
+        if (id !== toId && !(name in (saved.panels ?? {})) && !(name in (saved.bcaPendingMoves ?? {}))) continue;
+        saved.bcaPendingMoves = { ...saved.bcaPendingMoves, [name]: id === toId };
         await this.store.save(id, JSON.stringify(saved));
       }
     });
@@ -162,7 +162,7 @@ export class TaskDock {
     const saved = JSON.parse(json);
     // Record ownership at capture time, not when the asynchronous write eventually runs.
     // This distinguishes a deliberate cross-task view from a tab whose agent has since moved away.
-    saved.shifuAgentOwners = Object.fromEntries(Object.keys(saved.panels ?? {}).flatMap((name) => {
+    saved.bcaAgentOwners = Object.fromEntries(Object.keys(saved.panels ?? {}).flatMap((name) => {
       const owner = this.ownerOfAgent(name);
       return owner === undefined ? [] : [[name, owner]];
     }));

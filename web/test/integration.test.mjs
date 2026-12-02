@@ -14,9 +14,9 @@ import { MAX_REQUEST } from '../broker.mjs';
 import { fixture } from './fixture.mjs';
 import { machineCapacity, readCapacity } from '../capacity.mjs';
 
-const connector = process.env.SHIFU_TEST_CONNECTOR;
+const connector = process.env.BCA_TEST_CONNECTOR;
 const connect = connector ? createRequire(import.meta.url)(connector).connect : null;
-const required = { skip: !connect && '需要SHIFU_TEST_CONNECTOR指向共用无界面浏览器连接器；未执行真实浏览器测试。', timeout: 30000 };
+const required = { skip: !connect && '需要BCA_TEST_CONNECTOR指向共用无界面浏览器连接器；未执行真实浏览器测试。', timeout: 30000 };
 const control = (service, request) => ({ ...request, controlToken: service.controlToken });
 const ok = response => { assert.equal(response.ok, true, JSON.stringify(response)); return response.result; };
 
@@ -70,11 +70,11 @@ test('真实页：排队、原页和模拟登录交接、旧实例拒绝、重�
     const record = await readFile(join(s.home, 'state.json'), 'utf8');
     assert(!record.includes('ALPHA-PRIVATE-FIXTURE') && !record.includes('BETA-PRIVATE-FIXTURE'));
     assert(!record.includes('snapshot') && !record.includes('http:'));
-    if (process.env.SHIFU_TEST_ARTIFACT_DIR) {
-      await mkdir(process.env.SHIFU_TEST_ARTIFACT_DIR, { recursive: true });
+    if (process.env.BCA_TEST_ARTIFACT_DIR) {
+      await mkdir(process.env.BCA_TEST_ARTIFACT_DIR, { recursive: true });
       await page.getByText('已保存 1 次', { exact: true }).waitFor();
-      await page.screenshot({ path: join(process.env.SHIFU_TEST_ARTIFACT_DIR, 'handoff.png') });
-      await writeFile(join(process.env.SHIFU_TEST_ARTIFACT_DIR, 'handoff.json'), JSON.stringify({ samePage: true, sameSyntheticLogin: true, saveCount: s.web.saves.length, oldActorRejected: true, privateValuesAbsentFromJournal: true }));
+      await page.screenshot({ path: join(process.env.BCA_TEST_ARTIFACT_DIR, 'handoff.png') });
+      await writeFile(join(process.env.BCA_TEST_ARTIFACT_DIR, 'handoff.json'), JSON.stringify({ samePage: true, sameSyntheticLogin: true, saveCount: s.web.saves.length, oldActorRejected: true, privateValuesAbsentFromJournal: true }));
     }
     assert.equal((await s.request({ method: 'close', task: 'shared', discard: true })).error.code, 'ACTOR_INVALID');
     assert.equal((await s.request(control(s.service, { method: 'stop' }))).error.code, 'TASKS_RETAINED');
@@ -448,7 +448,7 @@ test('大观察按需分页且UTF-8完整；回执轮转后旧顺序号仍不重
 
 async function startWorker(home, allowLocal) {
   const child = spawn(process.execPath, [fileURLToPath(new URL('./worker.mjs', import.meta.url))], {
-    env: { ...process.env, SHIFU_WEB_HOME: home, SHIFU_WEB_ALLOW_LOCAL: allowLocal }, stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, BCA_WEB_HOME: home, BCA_WEB_ALLOW_LOCAL: allowLocal }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   let stderr = '';
   child.stderr.on('data', chunk => { stderr += chunk.toString(); });
@@ -523,8 +523,8 @@ test('机器容量：按可用内存和核数算上限，环境变量可覆盖',
   assert.equal(machineCapacity({ available: 22 * GiB, cpus: 10 }).limit, 10);
   assert.equal(machineCapacity({ available: 3 * GiB, cpus: 10 }).limit, 3);
   assert.equal(machineCapacity({ available: 0.1 * GiB, cpus: 10 }).limit, 1);
-  assert.deepEqual(readCapacity({ SHIFU_WEB_MAX_TASKS: '5' }).limit, 5);
-  assert.throws(() => readCapacity({ SHIFU_WEB_MAX_TASKS: 'abc' }));
+  assert.deepEqual(readCapacity({ BCA_WEB_MAX_TASKS: '5' }).limit, 5);
+  assert.throws(() => readCapacity({ BCA_WEB_MAX_TASKS: 'abc' }));
 });
 
 test('并行查资料：满额时open排队，执行者查完自己释放，排队任务接着打开', required, async () => {

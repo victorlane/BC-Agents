@@ -1,9 +1,9 @@
 import type { LanguageChoice } from "./api";
 import { isChinese, tr } from "./i18n";
 
-/** Shifu → Language and the Appearance panel: Follow the Mac, English or 中文, stored once in the app's home
- *  (`shifu::lang` holds the precedence). The window, its menu bar and its notifications take a new language when
- *  Shifu restarts: the page's text is drawn in many places and kept, so it is not redrawn in place. The CLI and new
+/** BC Agents → Language and the Appearance panel: Follow the Mac, English or 中文, stored once in the app's home
+ *  (`bca::lang` holds the precedence). The window, its menu bar and its notifications take a new language when
+ *  BC Agents restarts: the page's text is drawn in many places and kept, so it is not redrawn in place. The CLI and new
  *  conversations follow the choice at once. */
 
 /** The native menu's items (app/src-tauri/src/language.rs `ITEMS`). */
@@ -48,7 +48,7 @@ export async function chooseLanguage(choice: LanguageChoice, save: (choice: Lang
   return restartPending();
 }
 
-/** Shifu → Language: stores the choice whatever is in front; `restart` runs when the window needs a restart to show
+/** BC Agents → Language: stores the choice whatever is in front; `restart` runs when the window needs a restart to show
  *  it, `failed` gets a failed save (the old choice stays, and the backend puts the menu's checkmark back). Whether
  *  `payload` was a Language item. */
 export function handleLanguageMenu(
@@ -64,5 +64,5 @@ export function handleLanguageMenu(
 
 /** What the panel says while a restart is pending. */
 export const restartHint = (): string =>
-  tr("新语言在 Shifu 重启后用于窗口、菜单和通知；Agent 对话在 tmux 里继续运行，重启后照常接上。命令行和新开的对话已经用上了。",
-    "The window, menus and notifications switch when Shifu restarts; agent conversations keep running in tmux and reconnect after it. The CLI and new conversations already use it.");
+  tr("新语言在 BC Agents 重启后用于窗口、菜单和通知；Agent 对话在 tmux 里继续运行，重启后照常接上。命令行和新开的对话已经用上了。",
+    "The window, menus and notifications switch when BC Agents restarts; agent conversations keep running in tmux and reconnect after it. The CLI and new conversations already use it.");

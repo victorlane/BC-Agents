@@ -1,7 +1,7 @@
 //! Which agent CLIs are installed on this Mac, the way the user's own terminal finds them.
 //!
 //! A Finder-launched app gets PATH=/usr/bin:/bin:/usr/sbin:/sbin, so a fixed list of folders used to stand in for
-//! the user's PATH and the new-agent picker offered every agent Shifu knows, installed or not. Like Orca, Shifu now
+//! the user's PATH and the new-agent picker offered every agent BC Agents knows, installed or not. Like Orca, BC Agents now
 //! asks the user's login shell for its PATH (cached for the next launch), adds the common install folders a shell
 //! might not list (nvm, volta, asdf, mise, pnpm, bun, …), and looks for each agent's program there: a file check,
 //! nothing is run. Sessions the app starts get the same PATH, so what was found also starts.
@@ -70,7 +70,7 @@ pub fn fallback_dirs(home: &str) -> Vec<String> {
         versions.sort_by_key(|v| std::cmp::Reverse(node_version(v)));
         dirs.extend(versions.into_iter().map(|p| p.to_string_lossy().into_owned()));
     }
-    // Shifu's own Node and the agents installed with it, last: anything the user installed is found first.
+    // BC Agents' own Node and the agents installed with it, last: anything the user installed is found first.
     dirs.extend(crate::node_runtime::bin_dirs(home));
     dirs
 }
@@ -95,8 +95,8 @@ pub fn merge_paths(lists: &[&str]) -> String {
     dirs.join(&crate::platform::PATH_SEP.to_string())
 }
 
-const START: &str = "__SHIFU_PATH_START__";
-const END: &str = "__SHIFU_PATH_END__";
+const START: &str = "__BCA_PATH_START__";
+const END: &str = "__BCA_PATH_END__";
 
 /// The PATH between the markers; a shell's greeting or rc-file output around it is ignored.
 pub fn parse_shell_output(out: &str) -> Option<String> {
@@ -145,25 +145,25 @@ pub fn find_program(path: &str, names: &[&str]) -> Option<PathBuf> {
     })
 }
 
-/// The `shifu` CLI the app's agents, hooks and 项目经理 call, as a path that runs. Tried in order: `explicit`
-/// (`SHIFU_APP_SHIFU`; a bare name is looked up in `path`), `bundled` (the copy inside Shifu.app, or for the CLI
-/// itself its own executable), `~/.cargo/bin/shifu` (where a separately installed CLI goes), then `shifu` in `path`.
+/// The `bca` CLI the app's agents, hooks and 项目经理 call, as a path that runs. Tried in order: `explicit`
+/// (`BCA_APP_BCA`; a bare name is looked up in `path`), `bundled` (the copy inside BC Agents.app, or for the CLI
+/// itself its own executable), `~/.cargo/bin/bca` (where a separately installed CLI goes), then `bca` in `path`.
 /// A candidate that is not an executable file is skipped. `None` when none runs.
-pub fn resolve_shifu(explicit: Option<&str>, bundled: Option<&Path>, user_home: &str, path: &str) -> Option<String> {
+pub fn resolve_bca(explicit: Option<&str>, bundled: Option<&Path>, user_home: &str, path: &str) -> Option<String> {
     let explicit = explicit.filter(|b| !b.is_empty()).and_then(|b| {
         if crate::platform::looks_like_path(b) { Some(PathBuf::from(b)).filter(|p| is_executable(p)) } else { find_program(path, &[b]) }
     });
-    let cargo = (!user_home.is_empty()).then(|| Path::new(user_home).join(".cargo/bin/shifu"));
+    let cargo = (!user_home.is_empty()).then(|| Path::new(user_home).join(".cargo/bin/bca"));
     explicit
         .or_else(|| bundled.filter(|p| is_executable(p)).map(Path::to_path_buf))
         .or_else(|| cargo.filter(|p| is_executable(p)))
-        .or_else(|| find_program(path, &["shifu"]))
+        .or_else(|| find_program(path, &["bca"]))
         .map(|p| p.to_string_lossy().into_owned())
 }
 
-/// `bin` (a `Config::shifu_bin`) can be run: a path that is an executable file, or a bare name found on the agents'
-/// PATH. What gates the 项目经理, whose instructions start with `shifu status`.
-pub fn shifu_usable(bin: &str) -> bool {
+/// `bin` (a `Config::bca_bin`) can be run: a path that is an executable file, or a bare name found on the agents'
+/// PATH. What gates the 项目经理, whose instructions start with `bca status`.
+pub fn bca_usable(bin: &str) -> bool {
     if crate::platform::looks_like_path(bin) {
         return is_executable(Path::new(bin));
     }
@@ -171,10 +171,10 @@ pub fn shifu_usable(bin: &str) -> bool {
     !bin.is_empty() && find_program(&path, &[bin]).is_some()
 }
 
-/// The one-line installer for agent `id`: `SHIFU_INSTALL_<ID>` when set (so the one-click install can be tried with
+/// The one-line installer for agent `id`: `BCA_INSTALL_<ID>` when set (so the one-click install can be tried with
 /// a harmless script), else the table's.
 pub fn install_command(id: &str, table: Option<&str>) -> Option<String> {
-    let key = format!("SHIFU_INSTALL_{}", id.to_ascii_uppercase().replace('-', "_"));
+    let key = format!("BCA_INSTALL_{}", id.to_ascii_uppercase().replace('-', "_"));
     std::env::var(key).ok().filter(|c| !c.trim().is_empty()).or_else(|| table.map(Into::into))
 }
 
@@ -224,15 +224,15 @@ pub fn install_line(command: &str, global_writable: bool) -> String {
     }
 }
 
-/// The install line for the npm found in `path`: the user's own (`install_line`), else Shifu's Node, installed first
-/// by `shifu_bin` when it is not there yet (`node_runtime::install_line`).
-pub fn install_line_here(command: &str, path: &str, home: &str, shifu_bin: &str) -> String {
-    crate::node_runtime::install_line(command, path, home, shifu_bin, crate::node_runtime::platform().is_some())
+/// The install line for the npm found in `path`: the user's own (`install_line`), else BC Agents' Node, installed first
+/// by `bca_bin` when it is not there yet (`node_runtime::install_line`).
+pub fn install_line_here(command: &str, path: &str, home: &str, bca_bin: &str) -> String {
+    crate::node_runtime::install_line(command, path, home, bca_bin, crate::node_runtime::platform().is_some())
 }
 
-/// Every agent in `agents_spec::AGENTS`, then the user's own from `<SHIFU_HOME>/agents.json`, with where each was
-/// found in `path`. StepFun counts as installed when node is there and Shifu's Pi runtime is set up; Qwen honours
-/// `SHIFU_QWEN_BIN` as `shifu qwen` does.
+/// Every agent in `agents_spec::AGENTS`, then the user's own from `<BCA_HOME>/agents.json`, with where each was
+/// found in `path`. StepFun counts as installed when node is there and BC Agents' Pi runtime is set up; Qwen honours
+/// `BCA_QWEN_BIN` as `bca qwen` does.
 pub fn detect(path: &str) -> Vec<Found> {
     detect_with(path, &crate::user_agents::load().0)
 }
@@ -243,7 +243,7 @@ pub fn detect_with(path: &str, users: &[crate::user_agents::UserAgent]) -> Vec<F
         .map(|spec| {
             let found = match spec.id {
                 "stepfun" => find_program(path, spec.detect).filter(|_| crate::stepfun::runtime_path().is_file()),
-                "qwen" => std::env::var_os("SHIFU_QWEN_BIN")
+                "qwen" => std::env::var_os("BCA_QWEN_BIN")
                     .filter(|p| !p.is_empty())
                     .map(PathBuf::from)
                     .filter(|p| p.is_file())
@@ -311,35 +311,35 @@ pub fn signed_in(kind: &str, user_home: &Path, var: impl Fn(&str) -> Option<Stri
     }
 }
 
-pub const AGENTS_USAGE: &str = "用法: shifu agents [--json]
-  列出 Shifu 认识的每个 Agent：在哪里找到（或 not installed）、是否已登录（yes / no / unknown）、
+pub const AGENTS_USAGE: &str = "用法: bca agents [--json]
+  列出 BC Agents 认识的每个 Agent：在哪里找到（或 not installed）、是否已登录（yes / no / unknown）、
   状态怎么回报（hook 类型，或 none = 只看窗格是否在运行）、来源（built-in / plain / agents.json）。
   和桌面应用一样找：登录 shell 的 PATH、当前 PATH、常见安装目录（nvm、volta、bun…）；只看文件，不运行它们。
-  自己的 Agent 写在 <SHIFU_HOME>/agents.json（桌面应用的是 ~/.shifu/app/agents.json）：
+  自己的 Agent 写在 <BCA_HOME>/agents.json（桌面应用的是 ~/.bca/app/agents.json）：
     [{\"id\":\"mybot\",\"label\":\"My Bot\",\"command\":\"mybot\",\"args\":[\"--foo\"],\"install_url\":\"https://…\"}]
   写错的条目会被跳过，并在这里列出原因。";
 
-pub const AGENTS_USAGE_EN: &str = "usage: shifu agents [--json]
-  lists every agent Shifu knows: where it was found (or not installed), whether it is logged in (yes / no / unknown),
+pub const AGENTS_USAGE_EN: &str = "usage: bca agents [--json]
+  lists every agent BC Agents knows: where it was found (or not installed), whether it is logged in (yes / no / unknown),
   how it reports status (hook type, or none = only whether its pane is running), and its source (built-in / plain / agents.json).
   Looks where the desktop app does: the login shell's PATH, the current PATH, common install folders (nvm, volta, bun…);
   it only looks at files and runs nothing.
-  Your own agents go in <SHIFU_HOME>/agents.json (the desktop app's is ~/.shifu/app/agents.json):
+  Your own agents go in <BCA_HOME>/agents.json (the desktop app's is ~/.bca/app/agents.json):
     [{\"id\":\"mybot\",\"label\":\"My Bot\",\"command\":\"mybot\",\"args\":[\"--foo\"],\"install_url\":\"https://…\"}]
   Malformed entries are skipped and listed here with the reason.";
 
-/// The PATH `shifu agents` looks in, as the app builds it: the login shell's (asked now; last saved answer if it
+/// The PATH `bca agents` looks in, as the app builds it: the login shell's (asked now; last saved answer if it
 /// does not reply), the inherited one, then the usual install folders.
 fn cli_path() -> String {
     let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
     let user_home = var("HOME").unwrap_or_default();
     let shell = var("SHELL").unwrap_or_else(|| "/bin/zsh".into());
     let fresh = login_shell_path(&shell, Duration::from_secs(10))
-        .or_else(|| std::fs::read_to_string(crate::agent::shifu_home().join("shell-path")).ok().map(|s| s.trim().to_string()));
+        .or_else(|| std::fs::read_to_string(crate::agent::bca_home().join("shell-path")).ok().map(|s| s.trim().to_string()));
     merge_paths(&[fresh.as_deref().unwrap_or(""), &var("PATH").unwrap_or_default(), &fallback_dirs(&user_home).join(&crate::platform::PATH_SEP.to_string())])
 }
 
-/// `shifu agents [--json]`.
+/// `bca agents [--json]`.
 pub fn cmd_agents(args: &[String]) -> Result<(), String> {
     let json = match args.first().map(String::as_str) {
         None => false,
@@ -348,9 +348,9 @@ pub fn cmd_agents(args: &[String]) -> Result<(), String> {
             println!("{}", crate::lang::tr(AGENTS_USAGE, AGENTS_USAGE_EN));
             return Ok(());
         }
-        Some(other) => return Err(crate::trf!("shifu agents 不认识 {other:?}。{}", "shifu agents does not know {other:?}. {}", crate::lang::tr(AGENTS_USAGE, AGENTS_USAGE_EN))),
+        Some(other) => return Err(crate::trf!("bca agents 不认识 {other:?}。{}", "bca agents does not know {other:?}. {}", crate::lang::tr(AGENTS_USAGE, AGENTS_USAGE_EN))),
     };
-    let file = crate::user_agents::path_in(&crate::agent::shifu_home());
+    let file = crate::user_agents::path_in(&crate::agent::bca_home());
     let (users, warnings) = crate::user_agents::load_from(&file);
     let user_home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
     let mut agents = detect_with(&cli_path(), &users);
@@ -370,7 +370,7 @@ pub fn cmd_agents(args: &[String]) -> Result<(), String> {
     };
     println!("{}", crate::trf!("\n自己的 Agent：{shown}", "\nYour own agents: {shown}"));
     for warning in &warnings {
-        eprintln!("shifu: {warning}");
+        eprintln!("bca: {warning}");
     }
     Ok(())
 }
@@ -436,7 +436,7 @@ mod tests {
 
     #[test]
     fn sign_in_is_read_only_from_the_files_each_cli_keeps() {
-        let home = std::env::temp_dir().join(format!("shifu-signin-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("bca-signin-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(&home).unwrap();
         let none = |_: &str| None;
@@ -482,7 +482,7 @@ mod tests {
 
     #[test]
     fn the_npm_prefix_is_the_variable_then_npmrc_then_the_folder_above_npm() {
-        let home = std::env::temp_dir().join(format!("shifu-npmprefix-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("bca-npmprefix-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(&home).unwrap();
         let h = home.to_string_lossy().into_owned();
@@ -510,7 +510,7 @@ mod tests {
 
     #[test]
     fn detect_carries_the_install_and_sign_in_commands_from_the_table() {
-        let found = detect("/nonexistent-shifu-path");
+        let found = detect("/nonexistent-bca-path");
         let claude = found.iter().find(|f| f.kind == "claude").unwrap();
         assert_eq!(claude.path, None);
         assert_eq!(claude.install_command.as_deref(), Some("curl -fsSL https://claude.ai/install.sh | bash"));
@@ -540,7 +540,7 @@ mod tests {
         assert_eq!(login_shell_path("/nonexistent/shell", Duration::from_secs(1)), None);
 
         use std::os::unix::fs::PermissionsExt;
-        let hung = std::env::temp_dir().join(format!("shifu-hung-shell-{}", std::process::id()));
+        let hung = std::env::temp_dir().join(format!("bca-hung-shell-{}", std::process::id()));
         std::fs::write(&hung, "#!/bin/sh\nsleep 30\n").unwrap();
         std::fs::set_permissions(&hung, std::fs::Permissions::from_mode(0o755)).unwrap();
         let started = Instant::now();
@@ -552,7 +552,7 @@ mod tests {
     #[test]
     fn a_shell_that_prints_more_than_a_pipe_holds_still_answers() {
         use std::os::unix::fs::PermissionsExt;
-        let chatty = std::env::temp_dir().join(format!("shifu-chatty-shell-{}", std::process::id()));
+        let chatty = std::env::temp_dir().join(format!("bca-chatty-shell-{}", std::process::id()));
         // 256 KiB of rc-file noise on each stream before the PATH, far past any pipe buffer.
         std::fs::write(&chatty, format!("#!/bin/sh\nhead -c 262144 /dev/zero | tr '\\0' x >&2\nhead -c 262144 /dev/zero | tr '\\0' x\nprintf '%s' '{START}/chatty/bin{END}'\n")).unwrap();
         std::fs::set_permissions(&chatty, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -565,7 +565,7 @@ mod tests {
     #[test]
     fn programs_are_found_only_as_executable_files_in_order() {
         use std::os::unix::fs::PermissionsExt;
-        let root = std::env::temp_dir().join(format!("shifu-clis-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("bca-clis-{}", std::process::id()));
         let (first, second) = (root.join("first"), root.join("second"));
         for dir in [&first, &second] {
             std::fs::create_dir_all(dir).unwrap();
@@ -597,7 +597,7 @@ mod tests {
 
     #[test]
     fn the_agents_table_has_one_aligned_line_per_agent() {
-        let mut found = detect_with("/nonexistent-shifu-path", &[]);
+        let mut found = detect_with("/nonexistent-bca-path", &[]);
         found[0].path = Some("/bin/claude".into());
         found[0].signed_in = Some(true);
         let table = agents_table_in(&found[..2], true);
@@ -617,7 +617,7 @@ mod tests {
     fn extra_and_user_agents_are_found_the_same_way_and_marked_extra() {
         use crate::user_agents::UserAgent;
         use std::os::unix::fs::PermissionsExt;
-        let root = std::env::temp_dir().join(format!("shifu-clis-extra-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("bca-clis-extra-{}", std::process::id()));
         let bin = root.join("bin");
         std::fs::create_dir_all(&bin).unwrap();
         for name in ["aider", "mybot", "elsewhere"] {
@@ -651,11 +651,11 @@ mod tests {
     }
 
     #[test]
-    fn the_shifu_cli_is_the_override_then_the_bundled_one_then_cargo_then_path() {
+    fn the_bca_cli_is_the_override_then_the_bundled_one_then_cargo_then_path() {
         use std::os::unix::fs::PermissionsExt;
-        let root = std::env::temp_dir().join(format!("shifu-resolve-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("bca-resolve-{}", std::process::id()));
         let home = root.join("home");
-        let (over, bundled, cargo, on_path) = (root.join("over/shifu"), root.join("app/bin/shifu"), home.join(".cargo/bin/shifu"), root.join("path/shifu"));
+        let (over, bundled, cargo, on_path) = (root.join("over/bca"), root.join("app/bin/bca"), home.join(".cargo/bin/bca"), root.join("path/bca"));
         let exe = |p: &Path| {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, "#!/bin/sh\n").unwrap();
@@ -663,11 +663,11 @@ mod tests {
         };
         let (h, path) = (home.to_string_lossy().into_owned(), root.join("path").to_string_lossy().into_owned());
         let s = |p: &Path| Some(p.to_string_lossy().into_owned());
-        let resolve = |explicit: Option<&str>| resolve_shifu(explicit, Some(&bundled), &h, &path);
+        let resolve = |explicit: Option<&str>| resolve_bca(explicit, Some(&bundled), &h, &path);
 
         // Nothing installed anywhere: no CLI, whatever the override names.
         assert_eq!(resolve(None), None);
-        assert_eq!(resolve(Some("/no/such/shifu")), None);
+        assert_eq!(resolve(Some("/no/such/bca")), None);
         exe(&on_path);
         assert_eq!(resolve(None), s(&on_path));
         exe(&cargo);
@@ -679,20 +679,20 @@ mod tests {
         assert_eq!(resolve(Some(&over.to_string_lossy())), s(&bundled));
         exe(&over);
         assert_eq!(resolve(Some(&over.to_string_lossy())), s(&over));
-        assert_eq!(resolve(Some("shifu")), s(&on_path));
+        assert_eq!(resolve(Some("bca")), s(&on_path));
         // A file that is not executable does not count.
         std::fs::set_permissions(&bundled, std::fs::Permissions::from_mode(0o644)).unwrap();
         assert_eq!(resolve(None), s(&cargo));
-        assert!(shifu_usable(&cargo.to_string_lossy()));
-        assert!(!shifu_usable(&bundled.to_string_lossy()));
-        assert!(!shifu_usable("/no/such/shifu"));
-        assert!(!shifu_usable(""));
+        assert!(bca_usable(&cargo.to_string_lossy()));
+        assert!(!bca_usable(&bundled.to_string_lossy()));
+        assert!(!bca_usable("/no/such/bca"));
+        assert!(!bca_usable(""));
         std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
     fn nvm_versions_come_newest_first() {
-        let root = std::env::temp_dir().join(format!("shifu-nvm-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("bca-nvm-{}", std::process::id()));
         for v in ["v9.0.0", "v22.11.0", "v20.18.1"] {
             std::fs::create_dir_all(root.join(".nvm/versions/node").join(v).join("bin")).unwrap();
         }

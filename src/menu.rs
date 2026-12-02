@@ -1,6 +1,6 @@
 //! 侧栏弹出的 tmux 菜单（`display-menu`）：新建 agent、agent 右键菜单，以及「最近用过的目录」。
 
-use crate::agent::{Res, shifu_home};
+use crate::agent::{Res, bca_home};
 use crate::launch::{sh_quote, tmux_dq};
 use crate::tmux::new_prompt_template;
 
@@ -25,7 +25,7 @@ pub fn push_recent(list: &[String], dir: &str) -> Vec<String> {
 }
 
 fn recent_path() -> std::path::PathBuf {
-    shifu_home().join("recent.json")
+    bca_home().join("recent.json")
 }
 
 /// 文件不存在就是空；内容坏了报错，由调用方决定怎么提示。
@@ -38,11 +38,11 @@ pub fn load_recent() -> Res<Vec<String>> {
     }
 }
 
-/// `shifu new` 成功后调用。读、改、写在 recent.json 所在目录的锁里做，两个同时开的对话不会互相吞掉记录；
+/// `bca new` 成功后调用。读、改、写在 recent.json 所在目录的锁里做，两个同时开的对话不会互相吞掉记录；
 /// 写入是原子的，读的人不会读到半个文件。
 pub fn record_recent(dir: &str) -> Res<()> {
     let path = recent_path();
-    let home = shifu_home();
+    let home = bca_home();
     std::fs::create_dir_all(&home).map_err(|e| crate::trf!("创建 {} 失败: {e}", "Creating {} failed: {e}", home.display()))?;
     let _lock = crate::agent::lock_in(&home)?;
     let list = push_recent(&load_recent().unwrap_or_default(), dir);
@@ -68,28 +68,28 @@ fn run_shell(shell_command: &str) -> String {
     format!("run-shell {}", tmux_dq(&no_format(shell_command)))
 }
 
-fn new_in(shifu: &str, kind: &str, dir: &str) -> String {
-    run_shell(&format!("{} new {kind} {} --focus", sh_quote(shifu), sh_quote(dir)))
+fn new_in(bca: &str, kind: &str, dir: &str) -> String {
+    run_shell(&format!("{} new {kind} {} --focus", sh_quote(bca), sh_quote(dir)))
 }
 
 /// 「新建 agent」菜单：当前目录的 Claude、Codex，最近用过的其他目录的 Claude，最后是「其他目录…」。
-pub fn new_menu(shifu: &str, base_dir: &str, recent: &[String]) -> Vec<MenuItem> {
+pub fn new_menu(bca: &str, base_dir: &str, recent: &[String]) -> Vec<MenuItem> {
     let mut items = Vec::new();
     if menu_safe(base_dir) {
         let name = base_name(base_dir);
-        items.push(item(format!("Claude · {name}"), "c", new_in(shifu, "claude", base_dir)));
-        items.push(item(format!("Codex · {name}"), "x", new_in(shifu, "codex", base_dir)));
+        items.push(item(format!("Claude · {name}"), "c", new_in(bca, "claude", base_dir)));
+        items.push(item(format!("Codex · {name}"), "x", new_in(bca, "codex", base_dir)));
     }
     let others = recent.iter().filter(|d| d.as_str() != base_dir && menu_safe(d));
     for (n, dir) in others.enumerate() {
-        items.push(item(format!("Claude · {}", base_name(dir)), &(n + 1).to_string(), new_in(shifu, "claude", dir)));
+        items.push(item(format!("Claude · {}", base_name(dir)), &(n + 1).to_string(), new_in(bca, "claude", dir)));
     }
     let initial = if menu_safe(base_dir) { base_dir } else { "" };
     let prompt = format!(
         "command-prompt -p {} -I {} {}",
         tmux_dq(crate::lang::tr("agent:,目录:", "agent:,folder:")),
         tmux_dq(&format!("claude,{initial}")),
-        tmux_dq(&new_prompt_template(shifu))
+        tmux_dq(&new_prompt_template(bca))
     );
     items.push(item(crate::lang::tr("其他目录…", "Other folder…").to_string(), "o", prompt));
     items
@@ -98,10 +98,10 @@ pub fn new_menu(shifu: &str, base_dir: &str, recent: &[String]) -> Vec<MenuItem>
 /// agent 的右键菜单。恢复会话只对已退出的显示。
 /// `page` 是打开菜单时侧栏所在的页（窗口 id）：菜单项经 run-shell 执行时拿不到可靠的「当前页」，
 /// 实测会落到主页上，所以把页直接写进命令。
-pub fn agent_menu(shifu: &str, name: &str, exited: bool, page: &str) -> Vec<MenuItem> {
-    // 名字和页都来自记录文件和 tmux，加引号；页为空时不传，和以前一样让 `shifu act` 自己去问当前页
+pub fn agent_menu(bca: &str, name: &str, exited: bool, page: &str) -> Vec<MenuItem> {
+    // 名字和页都来自记录文件和 tmux，加引号；页为空时不传，和以前一样让 `bca act` 自己去问当前页
     let page = if page.is_empty() { String::new() } else { format!(" {}", sh_quote(page)) };
-    let act = |action: &str| run_shell(&format!("{} act {action} {}{page}", sh_quote(shifu), sh_quote(name)));
+    let act = |action: &str| run_shell(&format!("{} act {action} {}{page}", sh_quote(bca), sh_quote(name)));
     let mut items = vec![
         item(crate::lang::tr("跳过去", "Jump to").to_string(), "j", act("jump")),
         item(crate::lang::tr("并排到右边", "Split right").to_string(), "v", act("right")),
@@ -166,30 +166,30 @@ mod tests {
     #[test]
     fn new_menu_lists_base_then_recent_then_other() {
         let recent = dirs(&["/w/proj", "/w/other", "/w/third"]);
-        let items = new_menu("/p/shifu", "/w/proj", &recent);
+        let items = new_menu("/p/bca", "/w/proj", &recent);
         assert_eq!(
             names(&items),
             ["Claude · proj", "Codex · proj", "Claude · other", "Claude · third", "其他目录…"]
         );
-        assert_eq!(items[0].command, "run-shell \"'/p/shifu' new claude '/w/proj' --focus\"");
-        assert_eq!(items[1].command, "run-shell \"'/p/shifu' new codex '/w/proj' --focus\"");
-        assert_eq!(items[2].command, "run-shell \"'/p/shifu' new claude '/w/other' --focus\"");
+        assert_eq!(items[0].command, "run-shell \"'/p/bca' new claude '/w/proj' --focus\"");
+        assert_eq!(items[1].command, "run-shell \"'/p/bca' new codex '/w/proj' --focus\"");
+        assert_eq!(items[2].command, "run-shell \"'/p/bca' new claude '/w/other' --focus\"");
     }
 
     #[test]
     fn new_menu_keeps_chinese_and_space_but_drops_dangerous() {
         let recent = dirs(&["/w/中文 目录", "/w/it's", "/w/a$b", "/w/a;b", "/w/q\"r", "/w/ok"]);
-        let items = new_menu("/p/shifu", "/w/base", &recent);
+        let items = new_menu("/p/bca", "/w/base", &recent);
         assert_eq!(
             names(&items),
             ["Claude · base", "Codex · base", "Claude · 中文 目录", "Claude · ok", "其他目录…"]
         );
-        assert_eq!(items[2].command, "run-shell \"'/p/shifu' new claude '/w/中文 目录' --focus\"");
+        assert_eq!(items[2].command, "run-shell \"'/p/bca' new claude '/w/中文 目录' --focus\"");
     }
 
     #[test]
     fn new_menu_with_dangerous_base_has_no_base_rows() {
-        let items = new_menu("/p/shifu", "/w/it's", &dirs(&["/w/ok"]));
+        let items = new_menu("/p/bca", "/w/it's", &dirs(&["/w/ok"]));
         assert_eq!(names(&items), ["Claude · ok", "其他目录…"]);
         // 输入框的初始目录也不带危险的路径
         assert!(items.last().unwrap().command.contains("-I \"claude,\""));
@@ -197,50 +197,50 @@ mod tests {
 
     #[test]
     fn other_directory_row_opens_the_v1_prompt() {
-        let items = new_menu("/p/shifu", "/w/proj", &[]);
+        let items = new_menu("/p/bca", "/w/proj", &[]);
         let last = items.last().unwrap();
         assert_eq!(last.name, "其他目录…");
         assert_eq!(
             last.command,
-            "command-prompt -p \"agent:,目录:\" -I \"claude,/w/proj\" \"set -g @shifu_new_agent \\\"%1%\\\" ; set -g @shifu_new_dir \\\"%2%\\\" ; run-shell \\\"'/p/shifu' new ##{q:@shifu_new_agent} ##{q:@shifu_new_dir} --focus\\\"\""
+            "command-prompt -p \"agent:,目录:\" -I \"claude,/w/proj\" \"set -g @bca_new_agent \\\"%1%\\\" ; set -g @bca_new_dir \\\"%2%\\\" ; run-shell \\\"'/p/bca' new ##{q:@bca_new_agent} ##{q:@bca_new_dir} --focus\\\"\""
         );
     }
 
     #[test]
     fn agent_menu_items_and_actions() {
-        let running = agent_menu("/p/shifu", "claude-a", false, "@7");
+        let running = agent_menu("/p/bca", "claude-a", false, "@7");
         assert_eq!(
             names(&running),
             ["跳过去", "并排到右边", "并排到下面", "单独成页", "平均排列", "在 Finder 打开", "", "关闭"]
         );
-        assert_eq!(running[0].command, "run-shell \"'/p/shifu' act jump 'claude-a' '@7'\"");
-        assert_eq!(running[1].command, "run-shell \"'/p/shifu' act right 'claude-a' '@7'\"");
-        assert_eq!(running[2].command, "run-shell \"'/p/shifu' act below 'claude-a' '@7'\"");
-        assert_eq!(running[3].command, "run-shell \"'/p/shifu' act own 'claude-a' '@7'\"");
-        assert_eq!(running[4].command, "run-shell \"'/p/shifu' act even 'claude-a' '@7'\"");
-        assert_eq!(running[5].command, "run-shell \"'/p/shifu' act finder 'claude-a' '@7'\"");
-        assert_eq!(running.last().unwrap().command, "run-shell \"'/p/shifu' act close 'claude-a' '@7'\"");
+        assert_eq!(running[0].command, "run-shell \"'/p/bca' act jump 'claude-a' '@7'\"");
+        assert_eq!(running[1].command, "run-shell \"'/p/bca' act right 'claude-a' '@7'\"");
+        assert_eq!(running[2].command, "run-shell \"'/p/bca' act below 'claude-a' '@7'\"");
+        assert_eq!(running[3].command, "run-shell \"'/p/bca' act own 'claude-a' '@7'\"");
+        assert_eq!(running[4].command, "run-shell \"'/p/bca' act even 'claude-a' '@7'\"");
+        assert_eq!(running[5].command, "run-shell \"'/p/bca' act finder 'claude-a' '@7'\"");
+        assert_eq!(running.last().unwrap().command, "run-shell \"'/p/bca' act close 'claude-a' '@7'\"");
     }
 
     #[test]
     fn resume_only_shown_for_exited() {
-        let exited = agent_menu("/p/shifu", "claude-a", true, "@7");
+        let exited = agent_menu("/p/bca", "claude-a", true, "@7");
         assert!(names(&exited).contains(&"恢复会话"));
         let item = exited.iter().find(|i| i.name == "恢复会话").unwrap();
-        assert_eq!(item.command, "run-shell \"'/p/shifu' act resume 'claude-a' '@7'\"");
-        assert!(!names(&agent_menu("/p/shifu", "claude-a", false, "@7")).contains(&"恢复会话"));
+        assert_eq!(item.command, "run-shell \"'/p/bca' act resume 'claude-a' '@7'\"");
+        assert!(!names(&agent_menu("/p/bca", "claude-a", false, "@7")).contains(&"恢复会话"));
     }
 
     #[test]
     fn agent_menu_quotes_name_and_page() {
         // 名字和页来自记录文件，含引号、`$`、`;`、空格时也只是一个参数；`#` 要挡住 display-menu 和 run-shell 两次格式展开
-        let items = agent_menu("/p/shifu", "a'b \"c\" $x; #{d}", false, "@1; #(e)");
+        let items = agent_menu("/p/bca", "a'b \"c\" $x; #{d}", false, "@1; #(e)");
         assert_eq!(
             items[0].command,
-            r#"run-shell "'/p/shifu' act jump 'a'\\''b \"c\" \$x; ####{d}' '@1; ####(e)'""#
+            r#"run-shell "'/p/bca' act jump 'a'\\''b \"c\" \$x; ####{d}' '@1; ####(e)'""#
         );
-        // 没有页时不传，`shifu act` 自己去问当前页
-        assert_eq!(agent_menu("/p/shifu", "claude-a", false, "")[0].command, "run-shell \"'/p/shifu' act jump 'claude-a'\"");
+        // 没有页时不传，`bca act` 自己去问当前页
+        assert_eq!(agent_menu("/p/bca", "claude-a", false, "")[0].command, "run-shell \"'/p/bca' act jump 'claude-a'\"");
     }
 
     #[test]

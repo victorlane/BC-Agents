@@ -11,7 +11,7 @@ describe("file kinds", () => {
     for (const p of ["/a/b.pdf", "/a/b.md", "/a/doc", "/a/.rtf", "/a.docx/b"]) expect(wordFormat(p)).toBeNull();
   });
 
-  it("names spreadsheets, slides and iWork files Shifu cannot show", () => {
+  it("names spreadsheets, slides and iWork files BC Agents cannot show", () => {
     for (const p of ["/a/表.xlsx", "/a/B.XLS", "/a/c.pptx", "/a/d.ppt", "/a/e.key", "/a/f.pages", "/a/g.numbers"]) {
       expect(cannotShow(p)).toBe(true);
     }

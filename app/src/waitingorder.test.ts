@@ -65,7 +65,7 @@ describe("one line on what happened", () => {
     expect(approvalSummary("Skill")).toBe("要用 Skill");
     // Already a sentence (Kimi, opencode's own words, older records): kept as it is.
     expect(approvalSummary("运行检查")).toBe("运行检查");
-    expect(approvalSummary("bash：echo shifu-mock")).toBe("要运行：echo shifu-mock");
+    expect(approvalSummary("bash：echo bca-mock")).toBe("要运行：echo bca-mock");
   });
 
   it("clips to one short line: commands keep their start, sentences their end", () => {

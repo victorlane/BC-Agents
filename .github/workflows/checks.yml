@@ -45,7 +45,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y tmux
       - run: cargo test --locked
 
-  # The same suite on macOS, the platform Shifu ships on, including the macOS-only tests. Not run for pull requests
+  # The same suite on macOS, the platform BC Agents ships on, including the macOS-only tests. Not run for pull requests
   # and not a required check: it runs after each merge to main, weekly, and on demand (Actions > checks > Run workflow).
   cli-macos:
     name: CLI on macOS (cargo test)
@@ -57,6 +57,25 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: brew install tmux
       - run: cargo test --locked
+
+  # Windows: the CLI's platform layer and the desktop app's Rust side. Session tests that drive tmux with fake sh
+  # agents are Unix-only (`cfg(unix)`); on Windows sessions run on psmux.
+  windows:
+    name: Windows (cargo test + app check)
+    if: github.event_name != 'schedule'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            .
+            app/src-tauri
+      - run: cargo test --locked --lib platform
+      - run: cargo check --locked --all-targets
+      - run: cargo check --locked
+        working-directory: app/src-tauri
 
   app:
     name: Desktop frontend (test + build)
@@ -88,7 +107,7 @@ jobs:
       - run: npm run build
 
   web:
-    name: shifu web runtime (real headless Chromium)
+    name: bca web runtime (real headless Chromium)
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     defaults:
@@ -108,7 +127,7 @@ jobs:
           for i in $(seq 1 30); do nc -z 127.0.0.1 9339 && break; sleep 1; done
       - run: npm test
         env:
-          SHIFU_TEST_CONNECTOR: ${{ github.workspace }}/web/test/ci-connector.cjs
+          BCA_TEST_CONNECTOR: ${{ github.workspace }}/web/test/ci-connector.cjs
       - name: Exercise the desktop update card in the shared browser
         working-directory: app
         run: |
@@ -116,4 +135,4 @@ jobs:
           # One file at a time: both start Vite in app/ and share its dependency cache.
           npm test -- --no-file-parallelism tests/update-card.test.mjs tests/sidebar-resize.test.mjs tests/preview-sandbox.test.mjs
         env:
-          SHIFU_TEST_CONNECTOR: ${{ github.workspace }}/web/test/ci-connector.cjs
+          BCA_TEST_CONNECTOR: ${{ github.workspace }}/web/test/ci-connector.cjs

@@ -12,7 +12,7 @@ import uuid
 
 
 def provider_order(index):
-    return ['shifu', 'orca'] if index % 2 == 0 else ['orca', 'shifu']
+    return ['bca', 'orca'] if index % 2 == 0 else ['orca', 'bca']
 
 
 def run_command(command, root, name, env, timeout=45):
@@ -74,7 +74,7 @@ def run_sequence(provider, cli, pid, root, env, session, call=run_command):
         return int(match[1])
     try:
         windows = invoke('windows', 'list-windows')['windows']
-        window = next(w['id'] for w in windows if w['title'] == 'Shifu Computer Use 测试窗口')
+        window = next(w['id'] for w in windows if w['title'] == 'BC Agents Computer Use 测试窗口')
         before = invoke('observe-before', 'get-app-state', '--window-id', window)['snapshot']['treeText']
         assert '点击次数：0' in before, 'fixture did not start at zero'
         invoke('increment', 'click', '--window-id', window, '--element-index', element(before, 'button', '增加计数'))
@@ -98,18 +98,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--fixture', required=True, type=Path)
-    parser.add_argument('--shifu', required=True, type=Path)
+    parser.add_argument('--bca', required=True, type=Path)
     parser.add_argument('--orca', required=True, type=Path)
     parser.add_argument('--runs', type=int, choices=range(1,6), default=1)
     args = parser.parse_args()
-    for path in (args.fixture,args.shifu,args.orca):
+    for path in (args.fixture,args.bca,args.orca):
         if not path.is_absolute() or not path.is_file(): parser.error('fixture and CLI paths must be existing absolute files')
     root = args.output.resolve()
     root.mkdir(parents=True, exist_ok=False)
-    base_env = {k:v for k,v in os.environ.items() if not k.startswith('ORCA_') and k not in ('SHIFU_ID','TMUX','TMUX_PANE')}
+    base_env = {k:v for k,v in os.environ.items() if not k.startswith('ORCA_') and k not in ('BCA_ID','TMUX','TMUX_PANE')}
     report = {'evaluationKind':'scripted_fixture_tasks', 'sequence':['observe','increment_once','observe_count','set_Chinese_value','observe_value'],
               'notes':'Same explicit full observations for both providers. All-response bytes include native action delta/full differences and measure repeated readback volume, not complete-tree coverage or model tokens. No screenshots or foreground restoration requested.', 'runs':[]}
-    for provider in ['shifu','orca']:
+    for provider in ['bca','orca']:
         cli = str(getattr(args,provider))
         version = run_command([cli,'--version'],root,provider+'-version',base_env,10)
         report[provider+'Version'] = (root/(provider+'-version.stdout')).read_text().strip()
@@ -120,8 +120,8 @@ def main():
             directory.mkdir()
             cli = str(getattr(args,provider))
             with tempfile.TemporaryDirectory(prefix='scmp-',dir='/tmp') as home:
-                env = dict(base_env, SHIFU_COMPUTER_HOME=home)
-                fixture_env = {k:v for k,v in env.items() if k not in ('SHIFU_FIXTURE_OBSERVATION','SHIFU_FIXTURE_COUNTER_PATH')}
+                env = dict(base_env, BCA_COMPUTER_HOME=home)
+                fixture_env = {k:v for k,v in env.items() if k not in ('BCA_FIXTURE_OBSERVATION','BCA_FIXTURE_COUNTER_PATH')}
                 with (directory/'fixture.log').open('w') as log:
                     fixture = subprocess.Popen([str(args.fixture)],env=fixture_env,stdout=log,stderr=log)
                     try:
@@ -134,7 +134,7 @@ def main():
                             fixture.kill();fixture.wait(timeout=5)
                 result['fixtureStopped'] = fixture.poll() is not None
                 result['round'] = index+1
-                if provider == 'shifu':
+                if provider == 'bca':
                     result['brokerCleanup'] = run_command([cli,'computer','stop'],directory,'stop-own-broker',env,15)
                 report['runs'].append(result)
                 (root/'report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))

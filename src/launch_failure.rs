@@ -110,10 +110,10 @@ pub fn classify_with(agent: &Agent, status: Option<i32>, screen: &str, users: &[
     let install_url = spec.map(|s| s.install_url.to_string()).or_else(|| user.and_then(|u| u.install_url.clone()));
     let output = tail(screen);
     let text = screen.to_lowercase();
-    // 127 is the shell's "command not found"; Shifu's own launchers (StepFun, Qwen) report the exec error instead.
+    // 127 is the shell's "command not found"; BC Agents' own launchers (StepFun, Qwen) report the exec error instead.
     let not_found = status == Some(127)
         || text.contains("command not found")
-        || (spec.is_some_and(|s| s.launch == Launch::Shifu) && text.contains("(os error 2)"));
+        || (spec.is_some_and(|s| s.launch == Launch::Bca) && text.contains("(os error 2)"));
     if not_found {
         let command = spec.and_then(|s| s.install_command).map(str::to_string);
         let how = if command.is_some() {

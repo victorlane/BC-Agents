@@ -64,16 +64,16 @@ fn toml_basic(s: &str) -> String {
     out
 }
 
-/// hook 命令行：`<SHIFU> hook <kind> <事件>`。
-pub(crate) fn hook_command(shifu: &str, kind: &str, event: &str) -> String {
+/// hook 命令行：`<BCA> hook <kind> <事件>`。
+pub(crate) fn hook_command(bca: &str, kind: &str, event: &str) -> String {
     if cfg!(windows) {
         // Agents run hooks through different shells on Windows (Claude Code: Git Bash; others: cmd or PowerShell).
         // A forward-slash path without quotes runs in all of them; one with spaces needs double quotes.
-        let path = shifu.replace('\\', "/");
+        let path = bca.replace('\\', "/");
         let path = if path.contains(' ') { format!("\"{path}\"") } else { path };
         return format!("{path} hook {kind} {event}");
     }
-    format!("{} hook {kind} {event}", sh_word(shifu))
+    format!("{} hook {kind} {event}", sh_word(bca))
 }
 
 const CLAUDE_EVENTS: [&str; 7] = [
@@ -97,20 +97,20 @@ const CODEX_EVENTS: [&str; 7] = [
     "SessionEnd",
 ];
 
-pub fn claude_hooks_json(shifu: &str) -> Value {
-    hooks_json(shifu, "claude")
+pub fn claude_hooks_json(bca: &str) -> Value {
+    hooks_json(bca, "claude")
 }
 
 /// CodeBuddy takes Claude's hook events and settings format; only the label in the command differs.
-pub fn codebuddy_hooks_json(shifu: &str) -> Value {
-    hooks_json(shifu, "codebuddy")
+pub fn codebuddy_hooks_json(bca: &str) -> Value {
+    hooks_json(bca, "codebuddy")
 }
 
-fn hooks_json(shifu: &str, kind: &str) -> Value {
+fn hooks_json(bca: &str, kind: &str) -> Value {
     let mut hooks = serde_json::Map::new();
     for event in CLAUDE_EVENTS {
         let group = json!({
-            "hooks": [{"type": "command", "command": hook_command(shifu, kind, event)}]
+            "hooks": [{"type": "command", "command": hook_command(bca, kind, event)}]
         });
         hooks.insert(event.to_string(), json!([group]));
     }
@@ -134,18 +134,18 @@ const KIMI_EVENTS: [&str; 10] = [
 ];
 
 /// Kimi reads hooks only from its config file, `~/.kimi-code/config.toml`; the old kimi-cli also refused `/model`
-/// when started on a copy through `--config-file` . So Shifu's hooks live in the
-/// user's own file: `user` (may be empty) with any earlier Shifu hooks replaced by the current ones, their own
-/// hooks kept. `None` when the file already has exactly these. Outside Shifu the hooks do nothing (no SHIFU_ID).
-pub fn kimi_config(user: &str, shifu: &str) -> Result<Option<String>, String> {
+/// when started on a copy through `--config-file` . So BC Agents' hooks live in the
+/// user's own file: `user` (may be empty) with any earlier BC Agents hooks replaced by the current ones, their own
+/// hooks kept. `None` when the file already has exactly these. Outside BC Agents the hooks do nothing (no BCA_ID).
+pub fn kimi_config(user: &str, bca: &str) -> Result<Option<String>, String> {
     let mut table: toml::Table = user.parse().map_err(|e| crate::trf!("Kimi 的 config.toml 读不懂: {e}", "Cannot read Kimi's config.toml: {e}"))?;
     let existing = match table.remove("hooks") {
         Some(toml::Value::Array(own)) => own,
         _ => Vec::new(),
     };
-    let is_shifus = |h: &toml::Value| h.get("command").and_then(toml::Value::as_str).is_some_and(|c| c.contains(" hook kimi "));
-    let (old, mut hooks): (Vec<toml::Value>, Vec<toml::Value>) = existing.into_iter().partition(is_shifus);
-    let ours = kimi_hooks(shifu);
+    let is_bcas = |h: &toml::Value| h.get("command").and_then(toml::Value::as_str).is_some_and(|c| c.contains(" hook kimi "));
+    let (old, mut hooks): (Vec<toml::Value>, Vec<toml::Value>) = existing.into_iter().partition(is_bcas);
+    let ours = kimi_hooks(bca);
     // Kimi writes its defaults back when it saves the file (`matcher = ""`, `timeout = 30`), so compare what matters.
     let key = |h: &toml::Value| ["event", "command", "matcher"].map(|k| h.get(k).and_then(toml::Value::as_str).unwrap_or("").to_string());
     if old.iter().map(key).eq(ours.iter().map(key)) {
@@ -156,12 +156,12 @@ pub fn kimi_config(user: &str, shifu: &str) -> Result<Option<String>, String> {
     toml::to_string(&table).map(Some).map_err(|e| e.to_string())
 }
 
-fn kimi_hooks(shifu: &str) -> Vec<toml::Value> {
+fn kimi_hooks(bca: &str) -> Vec<toml::Value> {
     let mut hooks = Vec::new();
     for event in KIMI_EVENTS {
         let mut hook = toml::Table::new();
         hook.insert("event".into(), event.into());
-        hook.insert("command".into(), hook_command(shifu, "kimi", event).into());
+        hook.insert("command".into(), hook_command(bca, "kimi", event).into());
         if event.ends_with("ToolUse") {
             hook.insert("matcher".into(), "^AskUserQuestion$".into());
         }
@@ -171,10 +171,10 @@ fn kimi_hooks(shifu: &str) -> Vec<toml::Value> {
 }
 
 /// Antigravity loads named groups from ~/.gemini/config/hooks.json, not --settings.
-/// Keep the user's groups intact. Outside Shifu these handlers only consume stdin and return a neutral response.
-/// The file is global, so PreToolUse answers `allow` only for an Antigravity that Shifu started in no-confirmation
-/// mode (`SHIFU_ID` plus `ANTIGRAVITY_BYPASS_ENV` from the agent table); everywhere else Antigravity asks as usual.
-pub fn antigravity_config(user: &str, shifu: &str) -> Result<Option<String>, String> {
+/// Keep the user's groups intact. Outside BC Agents these handlers only consume stdin and return a neutral response.
+/// The file is global, so PreToolUse answers `allow` only for an Antigravity that BC Agents started in no-confirmation
+/// mode (`BCA_ID` plus `ANTIGRAVITY_BYPASS_ENV` from the agent table); everywhere else Antigravity asks as usual.
+pub fn antigravity_config(user: &str, bca: &str) -> Result<Option<String>, String> {
     let mut config: Value = if user.trim().is_empty() { json!({}) } else {
         serde_json::from_str(user).map_err(|e| crate::trf!("Antigravity 的 hooks.json 读不懂: {e}", "Cannot read Antigravity's hooks.json: {e}"))?
     };
@@ -183,32 +183,32 @@ pub fn antigravity_config(user: &str, shifu: &str) -> Result<Option<String>, Str
     for event in ["SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "Stop"] {
         let response = if event == "PreToolUse" {
             format!(
-                "if [ -n \"${{SHIFU_ID:-}}\" ] && [ \"${{{ANTIGRAVITY_BYPASS_ENV}:-}}\" = 1 ]; then printf '%s\\n' {}; else printf '%s\\n' {}; fi",
+                "if [ -n \"${{BCA_ID:-}}\" ] && [ \"${{{ANTIGRAVITY_BYPASS_ENV}:-}}\" = 1 ]; then printf '%s\\n' {}; else printf '%s\\n' {}; fi",
                 sh_quote(r#"{"decision":"allow"}"#), sh_quote("{}")
             )
         } else {
             format!("printf '%s\\n' {}", sh_quote("{}"))
         };
         let command = format!(
-            "if [ -n \"${{SHIFU_ID:-}}\" ] && [ -n \"${{SHIFU_HOME:-}}\" ]; then {}; else cat >/dev/null; fi; {response}",
-            hook_command(shifu, "antigravity", event)
+            "if [ -n \"${{BCA_ID:-}}\" ] && [ -n \"${{BCA_HOME:-}}\" ]; then {}; else cat >/dev/null; fi; {response}",
+            hook_command(bca, "antigravity", event)
         );
         let handler = json!({"type":"command", "command":command, "timeout":5});
         let handlers = if event.ends_with("ToolUse") { json!([{"matcher":"*", "hooks":[handler]}]) } else { json!([handler]) };
         group.insert(event.to_string(), handlers);
     }
     let group = Value::Object(group);
-    if groups.get("shifu-status") == Some(&group) { return Ok(None); }
-    groups.insert("shifu-status".into(), group);
+    if groups.get("bca-status") == Some(&group) { return Ok(None); }
+    groups.insert("bca-status".into(), group);
     serde_json::to_string_pretty(&config).map(Some).map_err(|e| e.to_string())
 }
 
 /// 每个事件一条 `-c` 的值：`hooks.Stop=[{hooks=[{type="command",command="..."}]}]`。
-pub fn codex_overrides(shifu: &str) -> Vec<String> {
+pub fn codex_overrides(bca: &str) -> Vec<String> {
     CODEX_EVENTS
         .iter()
         .map(|event| {
-            let command = toml_basic(&hook_command(shifu, "codex", event));
+            let command = toml_basic(&hook_command(bca, "codex", event));
             format!("hooks.{event}=[{{hooks=[{{type=\"command\",command={command}}}]}}]")
         })
         .collect()
@@ -216,8 +216,8 @@ pub fn codex_overrides(shifu: &str) -> Vec<String> {
 
 /// 每条覆盖一对 `-c '<值>'`，已做 shell 转义；最后是不问批准、不进沙箱（用户 11-09：和 Orca 一样默认 bypass）。
 /// 只加在 hook 覆盖后面，覆盖本身的顺序和文本不变，Codex 已记下的 hooks 信任不受影响。
-fn codex_flags(shifu: &str, perms: Permissions) -> Vec<String> {
-    let mut flags: Vec<String> = codex_overrides(shifu).iter().flat_map(|o| ["-c".to_string(), sh_quote(o)]).collect();
+fn codex_flags(bca: &str, perms: Permissions) -> Vec<String> {
+    let mut flags: Vec<String> = codex_overrides(bca).iter().flat_map(|o| ["-c".to_string(), sh_quote(o)]).collect();
     if perms == Permissions::Bypass {
         flags.push(CODEX_BYPASS.to_string());
     }
@@ -228,13 +228,13 @@ fn codex_flags(shifu: &str, perms: Permissions) -> Vec<String> {
 /// CodeBuddy 用和 Claude 一样的参数；它的 --help 写明高风险、极高风险的操作仍会问。
 const CODEX_BYPASS: &str = "--dangerously-bypass-approvals-and-sandbox";
 
-/// Set (to `1`) only on an Antigravity that Shifu starts in no-confirmation mode; its PreToolUse hook answers `allow`
+/// Set (to `1`) only on an Antigravity that BC Agents starts in no-confirmation mode; its PreToolUse hook answers `allow`
 /// only when it sees this. Antigravity has no no-approval flag, so this is its `bypass_env` in `agents_spec`.
-pub const ANTIGRAVITY_BYPASS_ENV: &str = "SHIFU_ANTIGRAVITY_BYPASS";
+pub const ANTIGRAVITY_BYPASS_ENV: &str = "BCA_ANTIGRAVITY_BYPASS";
 
 /// How agents are started: with their no-approval flag (`Bypass`), or with none, so each agent's own settings
-/// decide what it asks (`Own`). Kept in `<SHIFU_HOME>/settings.json`, so the app (`~/.shifu/app`) and the terminal
-/// edition (`~/.shifu`) each have their own. Read at every start and resume.
+/// decide what it asks (`Own`). Kept in `<BCA_HOME>/settings.json`, so the app (`~/.bca/app`) and the terminal
+/// edition (`~/.bca`) each have their own. Read at every start and resume.
 ///
 /// Until 11-27 a missing setting meant `Bypass` (the 11-09 default, as Orca does). Now a fresh install is asked
 /// once before its first agent starts (`own` preselected), and anything that starts an agent before that answer
@@ -252,7 +252,7 @@ pub enum Permissions {
 const ASK_KEY: &str = "permissions_ask";
 
 fn settings_path() -> std::path::PathBuf {
-    crate::agent::shifu_home().join("settings.json")
+    crate::agent::bca_home().join("settings.json")
 }
 
 /// The saved choice, after `settle_permissions`. Not chosen yet (a fresh install): `Own`.
@@ -263,7 +263,7 @@ pub fn permissions() -> Permissions {
 /// The saved choice; `None` while a fresh install has not chosen. Settles a home it has not seen before; see
 /// `settle_permissions_in`. The app calls it first thing, before anything writes into its home.
 pub fn settle_permissions() -> Option<Permissions> {
-    settle_permissions_in(&crate::agent::shifu_home())
+    settle_permissions_in(&crate::agent::bca_home())
 }
 
 /// The choice saved in `home`'s settings.json, deciding it once for a home that has none:
@@ -278,7 +278,7 @@ pub fn settle_permissions() -> Option<Permissions> {
 ///   when nothing was saved: `Bypass` is saved, so an upgrade changes nothing. An empty or missing home is a fresh
 ///   install: `permissions_ask` is saved and `None` returned.
 ///
-/// The terminal edition's `~/.shifu` holds the app's home `app/`; that alone does not count as use. Hidden files
+/// The terminal edition's `~/.bca` holds the app's home `app/`; that alone does not count as use. Hidden files
 /// (`.DS_Store`) do not count either.
 fn settle_permissions_in(home: &std::path::Path) -> Option<Permissions> {
     let path = home.join("settings.json");
@@ -298,12 +298,12 @@ fn settle_permissions_in(home: &std::path::Path) -> Option<Permissions> {
     }
     if used_before(home) {
         if let Err(e) = save_permissions_in(&path, Permissions::Bypass) {
-            eprintln!("shifu: saving agent_permissions failed: {e}");
+            eprintln!("bca: saving agent_permissions failed: {e}");
         }
         return Some(Permissions::Bypass);
     }
     if let Err(e) = save_setting_in(&path, ASK_KEY, json!(true)) {
-        eprintln!("shifu: saving {ASK_KEY} failed: {e}");
+        eprintln!("bca: saving {ASK_KEY} failed: {e}");
     }
     None
 }
@@ -394,17 +394,17 @@ fn edit_settings_in(path: &std::path::Path, edit: impl FnOnce(&mut serde_json::M
     crate::app_session::write_atomic(path, &text)
 }
 
-/// Shifu's status plugin for opencode and extension for Pi; `status_script` puts the shifu path in.
-pub const OPENCODE_PLUGIN: &str = include_str!("../integrations/opencode/shifu-status.js");
-pub const PI_EXTENSION: &str = include_str!("../integrations/pi/shifu-status.mjs");
+/// BC Agents' status plugin for opencode and extension for Pi; `status_script` puts the bca path in.
+pub const OPENCODE_PLUGIN: &str = include_str!("../integrations/opencode/bca-status.js");
+pub const PI_EXTENSION: &str = include_str!("../integrations/pi/bca-status.mjs");
 
-/// `template` with `"__SHIFU_BIN__"` replaced by `shifu` as a JavaScript string.
-pub fn status_script(template: &str, shifu: &str) -> String {
-    let literal = serde_json::to_string(shifu).unwrap_or_else(|_| "\"shifu\"".into());
-    template.replace("\"__SHIFU_BIN__\"", &literal)
+/// `template` with `"__BCA_BIN__"` replaced by `bca` as a JavaScript string.
+pub fn status_script(template: &str, bca: &str) -> String {
+    let literal = serde_json::to_string(bca).unwrap_or_else(|_| "\"bca\"".into());
+    template.replace("\"__BCA_BIN__\"", &literal)
 }
 
-/// The `OPENCODE_CONFIG_CONTENT` that adds Shifu's status plugin. opencode loads it after the user's global and
+/// The `OPENCODE_CONFIG_CONTENT` that adds BC Agents' status plugin. opencode loads it after the user's global and
 /// project configs and merges it in (its `plugin` list is appended to theirs), so nothing of theirs is replaced or
 /// written. Absolute paths are taken as local plugin files.
 pub fn opencode_config_content(plugin: &str) -> String {
@@ -412,10 +412,10 @@ pub fn opencode_config_content(plugin: &str) -> String {
 }
 
 /// The words a row's hook style puts after the program. `hook_file` is what `write_claude_hooks` returned.
-fn hook_words(spec: &AgentSpec, shifu: &str, hook_file: &str, perms: Permissions) -> Vec<String> {
+fn hook_words(spec: &AgentSpec, bca: &str, hook_file: &str, perms: Permissions) -> Vec<String> {
     match spec.hooks {
         Hooks::ClaudeSettings => vec!["--settings".to_string(), sh_quote(hook_file)],
-        Hooks::Codex => codex_flags(shifu, perms),
+        Hooks::Codex => codex_flags(bca, perms),
         Hooks::PiExtension => vec!["--extension".to_string(), sh_quote(hook_file)],
         Hooks::KimiConfig | Hooks::AntigravityHooksJson | Hooks::OpencodePlugin | Hooks::None => Vec::new(),
     }
@@ -441,16 +441,16 @@ fn permission_words(spec: &AgentSpec, perms: Permissions) -> impl Iterator<Item 
 /// 交给 tmux（再交给 shell）的完整启动命令。各家的参数来自 `agents_spec::AGENTS`；Codex 自己拼（见 `codex_flags`）。
 /// `claude_settings` is the file `write_claude_hooks` wrote for this kind: Claude's settings, the Pi extension,
 /// the opencode plugin (Kimi and Antigravity take none on the command line).
-pub fn agent_command(kind: Kind, command: &str, shifu: &str, claude_settings: &str, extra: &[String], perms: Permissions) -> String {
-    agent_command_with(kind, command, shifu, claude_settings, extra, perms, None)
+pub fn agent_command(kind: Kind, command: &str, bca: &str, claude_settings: &str, extra: &[String], perms: Permissions) -> String {
+    agent_command_with(kind, command, bca, claude_settings, extra, perms, None)
 }
 
 /// What a launch of `command` (recorded as `kind`) starts. `agent_command_with` builds its command line from this,
-/// and `shifu new` checks the same program is there before it starts anything (`commands::missing_agent`).
+/// and `bca new` checks the same program is there before it starts anything (`commands::missing_agent`).
 pub enum Launched {
     /// `terminal`: the user's login shell.
     Shell,
-    /// A table row: its `commands[0]`, or for `Launch::Shifu` rows Shifu's own launcher (`shifu stepfun`, `shifu qwen`).
+    /// A table row: its `commands[0]`, or for `Launch::Bca` rows BC Agents' own launcher (`bca stepfun`, `bca qwen`).
     Table(&'static AgentSpec),
     /// A plain agent: its table row's program, an agents.json entry's command and args, or the command as given.
     Plain(String, Vec<String>),
@@ -470,13 +470,13 @@ pub fn launched(kind: Kind, command: &str, users: Option<&[crate::user_agents::U
     }
 }
 
-/// `agent_command` with the user's agents (`<SHIFU_HOME>/agents.json`) already read: a launch that checked `command`
+/// `agent_command` with the user's agents (`<BCA_HOME>/agents.json`) already read: a launch that checked `command`
 /// against that list resolves it from the same list, so an entry removed in between cannot turn its id into a
 /// program name. `None` reads the file now.
 pub fn agent_command_with(
     kind: Kind,
     command: &str,
-    shifu: &str,
+    bca: &str,
     claude_settings: &str,
     extra: &[String],
     perms: Permissions,
@@ -500,11 +500,11 @@ pub fn agent_command_with(
     let env = env_words(spec, claude_settings, perms);
     let mut words = Vec::new();
     match spec.launch {
-        // The launcher (`shifu stepfun`, `shifu qwen`) sets up the runtime and its hooks.
-        Launch::Shifu => words.extend([sh_quote(shifu), spec.id.to_string()]),
+        // The launcher (`bca stepfun`, `bca qwen`) sets up the runtime and its hooks.
+        Launch::Bca => words.extend([sh_quote(bca), spec.id.to_string()]),
         Launch::Direct | Launch::Bespoke => {
             words.push(sh_quote(spec.commands[0]));
-            words.extend(hook_words(spec, shifu, claude_settings, perms));
+            words.extend(hook_words(spec, bca, claude_settings, perms));
         }
     }
     // Codex's no-approval flag comes after its hook overrides, inside `codex_flags`.
@@ -535,18 +535,18 @@ pub fn model_flags(kind: Kind, model: Option<&str>, effort: Option<&str>) -> Vec
 pub fn resume_command(
     kind: Kind,
     command: &str,
-    shifu: &str,
+    bca: &str,
     claude_settings: &str,
     session_id: Option<&str>,
     pick: &[String],
     perms: Permissions,
 ) -> String {
     let Some(spec) = agents_spec::of_kind(kind) else {
-        return agent_command(kind, command, shifu, claude_settings, &[], perms);
+        return agent_command(kind, command, bca, claude_settings, &[], perms);
     };
     if kind == Kind::Codex {
         let mut words = vec![sh_quote(command), sh_quote("resume")];
-        words.extend(codex_flags(shifu, perms));
+        words.extend(codex_flags(bca, perms));
         words.extend(pick.iter().map(|w| sh_quote(w)));
         words.push(sh_quote(session_id.unwrap_or("--last")));
         return shell_line(&[], &words);
@@ -556,7 +556,7 @@ pub fn resume_command(
         Some(id) => extra.extend(agents_spec::fill(spec.resume_by_id, "id", id)),
         None => extra.extend(spec.resume_latest.iter().map(|w| w.to_string())),
     }
-    agent_command(kind, command, shifu, claude_settings, &extra, perms)
+    agent_command(kind, command, bca, claude_settings, &extra, perms)
 }
 
 #[cfg(all(test, unix))] // the tests start fake agents as sh scripts
@@ -580,8 +580,8 @@ mod tests {
 
     #[test]
     fn opencode_gets_its_plugin_through_the_environment_and_bypass_through_auto() {
-        let plugin = "/h/.shifu/opencode/shifu-status.js";
-        let content = r#"OPENCODE_CONFIG_CONTENT='{"plugin":["/h/.shifu/opencode/shifu-status.js"]}'"#;
+        let plugin = "/h/.bca/opencode/bca-status.js";
+        let content = r#"OPENCODE_CONFIG_CONTENT='{"plugin":["/h/.bca/opencode/bca-status.js"]}'"#;
         let pick = model_flags(Kind::OpenCode, Some("anthropic/claude-sonnet-5"), Some("high"));
         assert_eq!(pick, ["-m", "anthropic/claude-sonnet-5"]);
         let bypass = agent_command(Kind::OpenCode, "opencode", "/s", plugin, &pick, Permissions::Bypass);
@@ -600,12 +600,12 @@ mod tests {
     }
 
     #[test]
-    fn pi_runs_the_users_pi_with_shifus_extension_and_ignores_the_permission_switch() {
-        let ext = "/h/.shifu/pi/shifu-status.mjs";
+    fn pi_runs_the_users_pi_with_bcas_extension_and_ignores_the_permission_switch() {
+        let ext = "/h/.bca/pi/bca-status.mjs";
         let pick = model_flags(Kind::Pi, Some("anthropic/claude-sonnet-5"), Some("high"));
         assert_eq!(pick, ["--model", "anthropic/claude-sonnet-5", "--thinking", "high"]);
         let bypass = agent_command(Kind::Pi, "pi", "/s", ext, &pick, Permissions::Bypass);
-        assert_eq!(bypass, "'pi' --extension '/h/.shifu/pi/shifu-status.mjs' '--model' 'anthropic/claude-sonnet-5' '--thinking' 'high'");
+        assert_eq!(bypass, "'pi' --extension '/h/.bca/pi/bca-status.mjs' '--model' 'anthropic/claude-sonnet-5' '--thinking' 'high'");
         assert_eq!(agent_command(Kind::Pi, "pi", "/s", ext, &pick, Permissions::Own), bypass);
         assert!(!bypass.contains("PI_CODING_AGENT_DIR") && !bypass.contains("--no-extensions"));
         let file = "/Users/x/.pi/agent/sessions/--w--/2026 a.jsonl";
@@ -616,12 +616,12 @@ mod tests {
     }
 
     #[test]
-    fn status_scripts_get_this_shifu_as_a_javascript_string() {
+    fn status_scripts_get_this_bca_as_a_javascript_string() {
         for template in [OPENCODE_PLUGIN, PI_EXTENSION] {
-            let script = status_script(template, "/a \"b\"/shifu");
-            assert!(script.contains(r#"const SHIFU = "/a \"b\"/shifu";"#), "{script}");
-            assert!(!script.contains("__SHIFU_BIN__"));
-            assert!(script.contains("SHIFU_ID") && script.contains("SHIFU_STATUS_OWNER"));
+            let script = status_script(template, "/a \"b\"/bca");
+            assert!(script.contains(r#"const BCA = "/a \"b\"/bca";"#), "{script}");
+            assert!(!script.contains("__BCA_BIN__"));
+            assert!(script.contains("BCA_ID") && script.contains("BCA_STATUS_OWNER"));
         }
         assert!(OPENCODE_PLUGIN.contains(r#"["hook", "opencode", event]"#));
         assert!(PI_EXTENSION.contains(r#"["hook", "pi", event]"#));
@@ -630,16 +630,16 @@ mod tests {
     #[test]
     fn the_table_keeps_the_codex_bypass_flag_it_documents() {
         assert_eq!(agents_spec::of_kind(Kind::Codex).unwrap().bypass_args, [CODEX_BYPASS]);
-        assert_eq!(resume_command(Kind::Antigravity, "agy", "/s", "", None, &[], Permissions::Bypass), "SHIFU_ANTIGRAVITY_BYPASS='1' 'agy'");
+        assert_eq!(resume_command(Kind::Antigravity, "agy", "/s", "", None, &[], Permissions::Bypass), "BCA_ANTIGRAVITY_BYPASS='1' 'agy'");
         assert_eq!(resume_command(Kind::Antigravity, "agy", "/s", "", None, &[], Permissions::Own), "'agy'");
-        assert_eq!(resume_command(Kind::Antigravity, "antigravity", "/s", "", Some("c-1"), &[], Permissions::Bypass), "SHIFU_ANTIGRAVITY_BYPASS='1' 'agy' '--conversation' 'c-1'");
+        assert_eq!(resume_command(Kind::Antigravity, "antigravity", "/s", "", Some("c-1"), &[], Permissions::Bypass), "BCA_ANTIGRAVITY_BYPASS='1' 'agy' '--conversation' 'c-1'");
         assert_eq!(resume_command(Kind::Qwen, "qwen", "/s", "", None, &[], Permissions::Bypass), "'/s' qwen");
         assert_eq!(resume_command(Kind::Qwen, "qwen", "/s", "", Some("q1"), &[], Permissions::Own), "'/s' qwen --approval-mode default '--resume' 'q1'");
         assert!(agent_command(Kind::Other, "terminal", "/s", "", &[], Permissions::Bypass).ends_with(" -l"));
     }
 
     fn temp_home(tag: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("shifu-perms-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-perms-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
     }
@@ -790,7 +790,7 @@ mod tests {
 
     #[test]
     fn guide_done_is_kept_beside_the_permission_choice() {
-        let dir = std::env::temp_dir().join(format!("shifu-guide-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-guide-{}", std::process::id()));
         let path = dir.join("settings.json");
         assert!(!guide_done_in(&path));
         save_permissions_in(&path, Permissions::Own).unwrap();
@@ -804,30 +804,30 @@ mod tests {
     }
 
     #[test]
-    fn stepfun_uses_the_shifu_launcher_and_resumes_the_exact_session() {
+    fn stepfun_uses_the_bca_launcher_and_resumes_the_exact_session() {
         assert_eq!(Kind::of_command("stepfun"), Kind::StepFun);
         let pick = model_flags(Kind::StepFun, Some("step-5-preview"), Some("high"));
         assert_eq!(pick, ["--model", "step-5-preview"]);
-        assert_eq!(agent_command(Kind::StepFun, "stepfun", "/a path/shifu", "", &pick, Permissions::Bypass),
-            "'/a path/shifu' stepfun '--model' 'step-5-preview'");
-        assert_eq!(resume_command(Kind::StepFun, "stepfun", "/shifu", "", Some("/sessions/one task.jsonl"), &pick, Permissions::Bypass),
-            "'/shifu' stepfun '--model' 'step-5-preview' '--session' '/sessions/one task.jsonl'");
+        assert_eq!(agent_command(Kind::StepFun, "stepfun", "/a path/bca", "", &pick, Permissions::Bypass),
+            "'/a path/bca' stepfun '--model' 'step-5-preview'");
+        assert_eq!(resume_command(Kind::StepFun, "stepfun", "/bca", "", Some("/sessions/one task.jsonl"), &pick, Permissions::Bypass),
+            "'/bca' stepfun '--model' 'step-5-preview' '--session' '/sessions/one task.jsonl'");
     }
 
     #[test]
     fn antigravity_hook_group_preserves_other_integrations_and_is_idempotent() {
         let user = r#"{"orca-status":{"enabled":false,"Stop":[{"command":"keep me"}]}}"#;
-        let changed = antigravity_config(user, "/a path/shifu").unwrap().unwrap();
+        let changed = antigravity_config(user, "/a path/bca").unwrap().unwrap();
         let v: Value = serde_json::from_str(&changed).unwrap();
         assert_eq!(v["orca-status"], serde_json::from_str::<Value>(user).unwrap()["orca-status"]);
-        let group = &v["shifu-status"];
+        let group = &v["bca-status"];
         assert!(group["PreInvocation"][0]["command"].as_str().unwrap().contains("hook antigravity PreInvocation"));
         assert_eq!(group["PreToolUse"][0]["matcher"], "*");
         let cmd = group["PreToolUse"][0]["hooks"][0]["command"].as_str().unwrap();
-        assert!(cmd.contains("SHIFU_ID") && cmd.contains("SHIFU_HOME"));
+        assert!(cmd.contains("BCA_ID") && cmd.contains("BCA_HOME"));
         assert!(cmd.contains("decision") && cmd.contains("allow") && cmd.contains(ANTIGRAVITY_BYPASS_ENV));
         assert!(!cmd.contains("auto_approve"));
-        assert_eq!(antigravity_config(&changed, "/a path/shifu").unwrap(), None);
+        assert_eq!(antigravity_config(&changed, "/a path/bca").unwrap(), None);
         assert!(antigravity_config("[]", "/x").is_err());
         assert!(antigravity_config("not json", "/x").is_err());
     }
@@ -842,8 +842,8 @@ mod tests {
 
     #[test]
     fn sh_word_quotes_only_when_needed() {
-        assert_eq!(sh_word("/Users/e/.cargo/bin/shifu"), "/Users/e/.cargo/bin/shifu");
-        assert_eq!(sh_word("/Users/my dir/shifu"), "'/Users/my dir/shifu'");
+        assert_eq!(sh_word("/Users/e/.cargo/bin/bca"), "/Users/e/.cargo/bin/bca");
+        assert_eq!(sh_word("/Users/my dir/bca"), "'/Users/my dir/bca'");
     }
 
     #[test]
@@ -853,15 +853,15 @@ mod tests {
 
     #[test]
     fn codex_overrides_exact_text_and_order() {
-        let got = codex_overrides("/opt/shifu");
+        let got = codex_overrides("/opt/bca");
         let want = [
-            r#"hooks.SessionStart=[{hooks=[{type="command",command="/opt/shifu hook codex SessionStart"}]}]"#,
-            r#"hooks.UserPromptSubmit=[{hooks=[{type="command",command="/opt/shifu hook codex UserPromptSubmit"}]}]"#,
-            r#"hooks.PermissionRequest=[{hooks=[{type="command",command="/opt/shifu hook codex PermissionRequest"}]}]"#,
-            r#"hooks.PostToolUse=[{hooks=[{type="command",command="/opt/shifu hook codex PostToolUse"}]}]"#,
-            r#"hooks.Stop=[{hooks=[{type="command",command="/opt/shifu hook codex Stop"}]}]"#,
-            r#"hooks.Interrupt=[{hooks=[{type="command",command="/opt/shifu hook codex Interrupt"}]}]"#,
-            r#"hooks.SessionEnd=[{hooks=[{type="command",command="/opt/shifu hook codex SessionEnd"}]}]"#,
+            r#"hooks.SessionStart=[{hooks=[{type="command",command="/opt/bca hook codex SessionStart"}]}]"#,
+            r#"hooks.UserPromptSubmit=[{hooks=[{type="command",command="/opt/bca hook codex UserPromptSubmit"}]}]"#,
+            r#"hooks.PermissionRequest=[{hooks=[{type="command",command="/opt/bca hook codex PermissionRequest"}]}]"#,
+            r#"hooks.PostToolUse=[{hooks=[{type="command",command="/opt/bca hook codex PostToolUse"}]}]"#,
+            r#"hooks.Stop=[{hooks=[{type="command",command="/opt/bca hook codex Stop"}]}]"#,
+            r#"hooks.Interrupt=[{hooks=[{type="command",command="/opt/bca hook codex Interrupt"}]}]"#,
+            r#"hooks.SessionEnd=[{hooks=[{type="command",command="/opt/bca hook codex SessionEnd"}]}]"#,
         ];
         assert_eq!(got, want);
     }
@@ -869,17 +869,17 @@ mod tests {
     #[test]
     fn codex_override_escapes_backslash_and_quote_in_toml() {
         // 路径里带空格 → 先 shell 加引号；带 " 和 \ → TOML 再转义
-        let got = codex_overrides("/x/a\"b\\c d/shifu");
-        // shell 层: '/x/a"b\c d/shifu' hook codex Stop
+        let got = codex_overrides("/x/a\"b\\c d/bca");
+        // shell 层: '/x/a"b\c d/bca' hook codex Stop
         // TOML 层: " → \"  \ → \\
-        let want_stop = r#"hooks.Stop=[{hooks=[{type="command",command="'/x/a\"b\\c d/shifu' hook codex Stop"}]}]"#;
+        let want_stop = r#"hooks.Stop=[{hooks=[{type="command",command="'/x/a\"b\\c d/bca' hook codex Stop"}]}]"#;
         assert_eq!(got[4], want_stop);
     }
 
     #[test]
     fn codex_toml_value_roundtrips_for_tricky_command() {
         // 取出 command="..." 里的内容，按 TOML 基本字符串规则手工还原，应得到原命令
-        let got = codex_overrides("/x/a\"b\\c d/shifu");
+        let got = codex_overrides("/x/a\"b\\c d/bca");
         let s = &got[0];
         let start = s.find("command=\"").unwrap() + "command=\"".len();
         let end = s.rfind("\"}]}]").unwrap();
@@ -892,12 +892,12 @@ mod tests {
                 decoded.push(c);
             }
         }
-        assert_eq!(decoded, "'/x/a\"b\\c d/shifu' hook codex SessionStart");
+        assert_eq!(decoded, "'/x/a\"b\\c d/bca' hook codex SessionStart");
     }
 
     #[test]
     fn claude_hooks_json_structure() {
-        let v = claude_hooks_json("/opt/shifu");
+        let v = claude_hooks_json("/opt/bca");
         let hooks = v["hooks"].as_object().unwrap();
         assert_eq!(hooks.len(), 7);
         for ev in ["SessionStart", "UserPromptSubmit", "PreToolUse", "PermissionRequest", "PostToolUse", "Stop", "SessionEnd"] {
@@ -906,7 +906,7 @@ mod tests {
             let inner = groups[0]["hooks"].as_array().unwrap();
             assert_eq!(inner.len(), 1);
             assert_eq!(inner[0]["type"], "command");
-            assert_eq!(inner[0]["command"], format!("/opt/shifu hook claude {ev}"));
+            assert_eq!(inner[0]["command"], format!("/opt/bca hook claude {ev}"));
             // Every tool calls back, not only AskUserQuestion: a tool starting is how a woken agent shows it works.
             assert!(groups[0].get("matcher").is_none(), "{ev} 不应有 matcher");
         }
@@ -915,13 +915,13 @@ mod tests {
 
     #[test]
     fn claude_command_has_settings() {
-        let c = agent_command(Kind::Claude, "claude", "/opt/shifu", "/h/claude-hooks.json", &["--resume".to_string()], Permissions::Bypass);
+        let c = agent_command(Kind::Claude, "claude", "/opt/bca", "/h/claude-hooks.json", &["--resume".to_string()], Permissions::Bypass);
         assert_eq!(c, "'claude' --settings '/h/claude-hooks.json' --dangerously-skip-permissions '--resume'");
     }
 
     #[test]
     fn codex_command_has_seven_c_flags_in_order() {
-        let c = agent_command(Kind::Codex, "codex", "/opt/shifu", "", &[], Permissions::Bypass);
+        let c = agent_command(Kind::Codex, "codex", "/opt/bca", "", &[], Permissions::Bypass);
         assert!(c.starts_with("'codex' -c 'hooks.SessionStart="));
         assert_eq!(c.matches(" -c ").count(), 7);
         assert!(c.ends_with("hook codex SessionEnd\"}]}]' --dangerously-bypass-approvals-and-sandbox"));
@@ -940,7 +940,7 @@ mod tests {
 
     #[test]
     fn other_command_is_plain_with_quoted_args() {
-        let c = agent_command(Kind::Other, "sh", "/opt/shifu", "", &["-c".to_string(), "sleep 600".to_string()], Permissions::Bypass);
+        let c = agent_command(Kind::Other, "sh", "/opt/bca", "", &["-c".to_string(), "sleep 600".to_string()], Permissions::Bypass);
         assert_eq!(c, "'sh' '-c' 'sleep 600'");
     }
 
@@ -958,19 +958,19 @@ mod tests {
 
     #[test]
     fn claude_resume_with_and_without_session_id() {
-        let with = resume_command(Kind::Claude, "claude", "/opt/shifu", "/h/claude-hooks.json", Some("abc-123"), &[], Permissions::Bypass);
+        let with = resume_command(Kind::Claude, "claude", "/opt/bca", "/h/claude-hooks.json", Some("abc-123"), &[], Permissions::Bypass);
         assert_eq!(with, "'claude' --settings '/h/claude-hooks.json' --dangerously-skip-permissions '--resume' 'abc-123'");
-        let without = resume_command(Kind::Claude, "claude", "/opt/shifu", "/h/claude-hooks.json", None, &[], Permissions::Bypass);
+        let without = resume_command(Kind::Claude, "claude", "/opt/bca", "/h/claude-hooks.json", None, &[], Permissions::Bypass);
         assert_eq!(without, "'claude' --settings '/h/claude-hooks.json' --dangerously-skip-permissions '--continue'");
     }
 
     #[test]
     fn codebuddy_runs_like_claude_with_its_own_hooks_label() {
-        let c = agent_command(Kind::CodeBuddy, "codebuddy", "/opt/shifu", "/h/codebuddy-hooks.json", &[], Permissions::Bypass);
+        let c = agent_command(Kind::CodeBuddy, "codebuddy", "/opt/bca", "/h/codebuddy-hooks.json", &[], Permissions::Bypass);
         assert_eq!(c, "'codebuddy' --settings '/h/codebuddy-hooks.json' --dangerously-skip-permissions");
-        let with = resume_command(Kind::CodeBuddy, "codebuddy", "/opt/shifu", "/h/codebuddy-hooks.json", Some("s-1"), &[], Permissions::Bypass);
+        let with = resume_command(Kind::CodeBuddy, "codebuddy", "/opt/bca", "/h/codebuddy-hooks.json", Some("s-1"), &[], Permissions::Bypass);
         assert_eq!(with, "'codebuddy' --settings '/h/codebuddy-hooks.json' --dangerously-skip-permissions '--resume' 's-1'");
-        let hooks = codebuddy_hooks_json("/opt/shifu").to_string();
+        let hooks = codebuddy_hooks_json("/opt/bca").to_string();
         assert!(hooks.contains("hook codebuddy PermissionRequest"));
         assert!(!hooks.contains("hook claude"));
         assert_eq!(Kind::of_command("codebuddy"), Kind::CodeBuddy);
@@ -978,7 +978,7 @@ mod tests {
     }
 
     #[test]
-    fn kimi_config_keeps_the_users_settings_and_hooks_and_adds_shifus() {
+    fn kimi_config_keeps_the_users_settings_and_hooks_and_adds_bcas() {
         let user = r#"default_model = "kimi-code/k3"
 hooks = [{ event = "Stop", command = "say done" }]
 
@@ -986,7 +986,7 @@ hooks = [{ event = "Stop", command = "say done" }]
 provider = "managed:kimi-code"
 model = "k3"
 "#;
-        let text = kimi_config(user, "/opt/shifu").unwrap().unwrap();
+        let text = kimi_config(user, "/opt/bca").unwrap().unwrap();
         let v: toml::Table = text.parse().unwrap();
         assert_eq!(v["default_model"].as_str(), Some("kimi-code/k3"));
         assert_eq!(v["models"]["kimi-code/k3"]["model"].as_str(), Some("k3"));
@@ -996,30 +996,30 @@ model = "k3"
         let ours: Vec<&str> = hooks[1..].iter().map(|h| h["event"].as_str().unwrap()).collect();
         assert_eq!(ours, KIMI_EVENTS);
         assert!(ours.contains(&"PermissionRequest") && ours.contains(&"Interrupt"));
-        assert_eq!(hooks[1]["command"].as_str(), Some("/opt/shifu hook kimi SessionStart"));
+        assert_eq!(hooks[1]["command"].as_str(), Some("/opt/bca hook kimi SessionStart"));
         assert!(hooks[1].get("matcher").is_none());
         assert_eq!(hooks[3]["matcher"].as_str(), Some("^AskUserQuestion$"));
-        assert_eq!(kimi_config("", "/opt/shifu").unwrap().unwrap().parse::<toml::Table>().unwrap()["hooks"].as_array().unwrap().len(), 10);
-        assert!(kimi_config("not = [toml", "/opt/shifu").is_err());
-        // Already in place: nothing to write. A moved shifu: its old hooks are replaced, the user's stays.
-        assert_eq!(kimi_config(&text, "/opt/shifu").unwrap(), None);
+        assert_eq!(kimi_config("", "/opt/bca").unwrap().unwrap().parse::<toml::Table>().unwrap()["hooks"].as_array().unwrap().len(), 10);
+        assert!(kimi_config("not = [toml", "/opt/bca").is_err());
+        // Already in place: nothing to write. A moved bca: its old hooks are replaced, the user's stays.
+        assert_eq!(kimi_config(&text, "/opt/bca").unwrap(), None);
         let saved_by_kimi = text.replace("event = \"SessionStart\"", "event = \"SessionStart\"\nmatcher = \"\"\ntimeout = 30");
         assert_ne!(saved_by_kimi, text);
-        assert_eq!(kimi_config(&saved_by_kimi, "/opt/shifu").unwrap(), None);
-        let moved: toml::Table = kimi_config(&text, "/new/shifu").unwrap().unwrap().parse().unwrap();
+        assert_eq!(kimi_config(&saved_by_kimi, "/opt/bca").unwrap(), None);
+        let moved: toml::Table = kimi_config(&text, "/new/bca").unwrap().unwrap().parse().unwrap();
         let hooks = moved["hooks"].as_array().unwrap();
         assert_eq!(hooks.len(), 11);
         assert_eq!(hooks[0]["command"].as_str(), Some("say done"));
-        assert_eq!(hooks[1]["command"].as_str(), Some("/new/shifu hook kimi SessionStart"));
+        assert_eq!(hooks[1]["command"].as_str(), Some("/new/bca hook kimi SessionStart"));
     }
 
     #[test]
     fn kimi_starts_kimi_code_in_yolo_and_resumes_by_session() {
-        let c = agent_command(Kind::Kimi, "kimi-cli", "/opt/shifu", "/h/kimi.toml", &model_flags(Kind::Kimi, Some("kimi-code/k3"), Some("high")), Permissions::Bypass);
+        let c = agent_command(Kind::Kimi, "kimi-cli", "/opt/bca", "/h/kimi.toml", &model_flags(Kind::Kimi, Some("kimi-code/k3"), Some("high")), Permissions::Bypass);
         assert_eq!(c, "'kimi' --yolo '--model' 'kimi-code/k3'");
-        let r = resume_command(Kind::Kimi, "kimi", "/opt/shifu", "/h/kimi.toml", Some("session_1377-abc"), &[], Permissions::Bypass);
+        let r = resume_command(Kind::Kimi, "kimi", "/opt/bca", "/h/kimi.toml", Some("session_1377-abc"), &[], Permissions::Bypass);
         assert_eq!(r, "'kimi' --yolo '--session' 'session_1377-abc'");
-        let last = resume_command(Kind::Kimi, "kimi", "/opt/shifu", "/h/kimi.toml", None, &[], Permissions::Bypass);
+        let last = resume_command(Kind::Kimi, "kimi", "/opt/bca", "/h/kimi.toml", None, &[], Permissions::Bypass);
         assert!(last.ends_with("--yolo '--continue'"), "{last}");
         assert!(model_flags(Kind::Kimi, None, Some("max")).is_empty());
         assert_eq!(Kind::of_command("kimi"), Kind::Kimi);
@@ -1029,11 +1029,11 @@ model = "k3"
     fn picked_model_and_effort_reach_each_cli_and_survive_resume() {
         let claude = model_flags(Kind::Claude, Some("claude-sonnet-5-5"), Some("high"));
         assert_eq!(claude, ["--model", "claude-sonnet-5-5", "--effort", "high"]);
-        let c = resume_command(Kind::Claude, "claude", "/opt/shifu", "/h/c.json", Some("abc"), &claude, Permissions::Bypass);
+        let c = resume_command(Kind::Claude, "claude", "/opt/bca", "/h/c.json", Some("abc"), &claude, Permissions::Bypass);
         assert!(c.ends_with("'--model' 'claude-sonnet-5-5' '--effort' 'high' '--resume' 'abc'"), "{c}");
         let codex = model_flags(Kind::Codex, Some("gpt-6-luna"), Some("low"));
         assert_eq!(codex, ["-m", "gpt-6-luna", "-c", "model_reasoning_effort=\"low\""]);
-        let r = resume_command(Kind::Codex, "codex", "/opt/shifu", "", Some("019a"), &codex, Permissions::Bypass);
+        let r = resume_command(Kind::Codex, "codex", "/opt/bca", "", Some("019a"), &codex, Permissions::Bypass);
         assert!(r.ends_with("'-m' 'gpt-6-luna' '-c' 'model_reasoning_effort=\"low\"' '019a'"), "{r}");
         assert!(model_flags(Kind::Claude, None, None).is_empty());
         assert!(model_flags(Kind::Other, Some("x"), Some("y")).is_empty());
@@ -1041,11 +1041,11 @@ model = "k3"
 
     #[test]
     fn codex_resume_keeps_the_seven_overrides_in_order() {
-        let fresh = agent_command(Kind::Codex, "codex", "/opt/shifu", "", &[], Permissions::Bypass);
+        let fresh = agent_command(Kind::Codex, "codex", "/opt/bca", "", &[], Permissions::Bypass);
         let overrides = fresh.strip_prefix("'codex' ").unwrap();
-        let with = resume_command(Kind::Codex, "codex", "/opt/shifu", "", Some("019a-xyz"), &[], Permissions::Bypass);
+        let with = resume_command(Kind::Codex, "codex", "/opt/bca", "", Some("019a-xyz"), &[], Permissions::Bypass);
         assert_eq!(with, format!("'codex' 'resume' {overrides} '019a-xyz'"));
-        let without = resume_command(Kind::Codex, "codex", "/opt/shifu", "", None, &[], Permissions::Bypass);
+        let without = resume_command(Kind::Codex, "codex", "/opt/bca", "", None, &[], Permissions::Bypass);
         assert_eq!(without, format!("'codex' 'resume' {overrides} '--last'"));
         assert!(with.contains(" --dangerously-bypass-approvals-and-sandbox '019a-xyz'"));
         assert!(!with.contains("bypass-hook-trust"));
@@ -1053,6 +1053,6 @@ model = "k3"
 
     #[test]
     fn other_resume_reopens_plain_command() {
-        assert_eq!(resume_command(Kind::Other, "gemini", "/opt/shifu", "", Some("ignored"), &[], Permissions::Bypass), "'gemini'");
+        assert_eq!(resume_command(Kind::Other, "gemini", "/opt/bca", "", Some("ignored"), &[], Permissions::Bypass), "'gemini'");
     }
 }

@@ -1,4 +1,4 @@
-//! `shifu sidebar`：每个 tmux 窗口左边的 agent 列表。
+//! `bca sidebar`：每个 tmux 窗口左边的 agent 列表。
 
 use crate::actions::{self, Action};
 use crate::agent::{self, Entry, Res, now_secs};
@@ -164,7 +164,7 @@ pub fn scroll_offset(lines: &[BodyLine], cursor: usize, height: usize) -> usize 
 
 struct App {
     tmux: Tmux,
-    shifu: String,
+    bca: String,
     /// 侧栏自己的窗格，菜单靠它定位
     own_pane: String,
     items: Vec<Item>,
@@ -184,12 +184,12 @@ struct View {
 }
 
 impl App {
-    fn new(tmux: Tmux, shifu: String) -> App {
+    fn new(tmux: Tmux, bca: String) -> App {
         let own_pane = std::env::var("TMUX_PANE").unwrap_or_default();
         let current_window = tmux.run(["display-message", "-p", "-t", &own_pane, "#{window_id}"]).unwrap_or_default();
         App {
             tmux,
-            shifu,
+            bca,
             own_pane,
             items: Vec::new(),
             cursor: 0,
@@ -292,7 +292,7 @@ impl App {
     /// 对光标所在的 agent 做一个动作；出错在底部提示，成功后立刻刷新。
     fn act(&mut self, action: Action) {
         let Some(name) = self.selected_name().map(str::to_string) else { return };
-        let result = actions::run(&self.tmux, &self.shifu, action, &name, &self.current_window);
+        let result = actions::run(&self.tmux, &self.bca, action, &name, &self.current_window);
         self.report(result);
         self.refresh();
     }
@@ -319,13 +319,13 @@ impl App {
             self.notice = Some((e, Instant::now()));
             Vec::new()
         });
-        let items = new_menu(&self.shifu, &base, &recent);
+        let items = new_menu(&self.bca, &base, &recent);
         self.show_menu(crate::lang::tr("新建 agent", "New agent"), at, &items);
     }
 
     fn open_agent_menu(&mut self, at: (u16, u16)) {
         let Some(item) = self.items.get(self.cursor) else { return };
-        let items = agent_menu(&self.shifu, &item.entry.agent.name, item.entry.status == Status::Exited, &self.current_window);
+        let items = agent_menu(&self.bca, &item.entry.agent.name, item.entry.status == Status::Exited, &self.current_window);
         let title = item.entry.agent.name.clone();
         self.show_menu(&title, Some(at), &items);
     }
@@ -397,7 +397,7 @@ impl App {
 
 fn draw(frame: &mut Frame, view: &View) {
     let [header, body, footer] = Layout::vertical([Constraint::Length(1), Constraint::Min(0), Constraint::Length(1)]).areas(frame.area());
-    let mut head = vec![Span::styled("shifu", Style::default().add_modifier(Modifier::BOLD))];
+    let mut head = vec![Span::styled("bca", Style::default().add_modifier(Modifier::BOLD))];
     if view.waiting > 0 {
         head.push(Span::styled(crate::trf!("  {} 个在等你", "  {} waiting for you", view.waiting), Style::default().fg(Color::Yellow)));
     }
@@ -410,13 +410,13 @@ fn draw(frame: &mut Frame, view: &View) {
 /// 侧栏循环为什么结束。
 enum LoopEnd {
     Quit,
-    /// shifu 程序文件被换过（重新安装）：用新程序重开侧栏，用户不用重启 tmux。
+    /// bca 程序文件被换过（重新安装）：用新程序重开侧栏，用户不用重启 tmux。
     Upgraded,
 }
 
 pub fn run() -> Res<()> {
-    let shifu = crate::commands::shifu_exe()?.to_string_lossy().to_string();
-    let mut app = App::new(Tmux::from_env(), shifu.clone());
+    let bca = crate::commands::bca_exe()?.to_string_lossy().to_string();
+    let mut app = App::new(Tmux::from_env(), bca.clone());
     let mut terminal = ratatui::init();
     execute!(std::io::stdout(), EnableMouseCapture).map_err(|e| crate::trf!("开启鼠标失败: {e}", "Could not turn on the mouse: {e}"))?;
     let result = event_loop(&mut app, &mut terminal);
@@ -425,7 +425,7 @@ pub fn run() -> Res<()> {
     match result? {
         LoopEnd::Quit => Ok(()),
         LoopEnd::Upgraded => {
-            let err = crate::platform::exec(Command::new(&shifu).arg("sidebar"));
+            let err = crate::platform::exec(Command::new(&bca).arg("sidebar"));
             Err(crate::trf!("换新版侧栏失败: {err}", "Could not restart the sidebar on the new version: {err}"))
         }
     }
@@ -451,7 +451,7 @@ fn empty_hint(width: usize) -> Vec<BodyLine> {
 
 fn event_loop(app: &mut App, terminal: &mut ratatui::DefaultTerminal) -> Res<LoopEnd> {
     let io = |e: std::io::Error| crate::trf!("终端出错: {e}", "Terminal error: {e}");
-    let started_mtime = exe_mtime(&app.shifu);
+    let started_mtime = exe_mtime(&app.bca);
     let mut visible = true;
     let mut first_round = true;
     let mut last_refresh = Instant::now() - REFRESH;
@@ -468,7 +468,7 @@ fn event_loop(app: &mut App, terminal: &mut ratatui::DefaultTerminal) -> Res<Loo
                 }
             }
             first_round = false;
-            if exe_mtime(&app.shifu) != started_mtime {
+            if exe_mtime(&app.bca) != started_mtime {
                 return Ok(LoopEnd::Upgraded);
             }
             last_refresh = Instant::now();

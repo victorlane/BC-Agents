@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Count what a person at this Mac would notice while a command or scenario runs.
 
-    python3 scripts/measure_interruptions.py NEW_DIR -- shifu browser open http://127.0.0.1:8000
+    python3 scripts/measure_interruptions.py NEW_DIR -- bca browser open http://127.0.0.1:8000
 
 As a module: `with Monitor(work_dir, 'name') as m: ...` then read `m.report`.
 Counts app activations, frontmost-window owner changes, Space switches, pointer movements and

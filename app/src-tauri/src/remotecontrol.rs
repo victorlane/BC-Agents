@@ -53,7 +53,7 @@ fn load(path: &Path) -> Result<Vec<RemoteMac>, String> {
 /// Whole or not at all, and readable only by this user from the first byte (it holds the pairing keys).
 fn write(path: &Path, macs: &[RemoteMac]) -> Result<(), String> {
     let text = serde_json::to_string(macs).map_err(|e| e.to_string())?;
-    shifu::app_session::write_atomic_private(path, &text)
+    bca::app_session::write_atomic_private(path, &text)
         .map_err(|e| crate::trf!("无法保存远端连接：{e}", "Could not save the remote connections: {e}"))
 }
 
@@ -100,7 +100,7 @@ mod tests {
 
     #[test]
     fn saves_private_credentials_and_forgets_only_the_selected_host() {
-        let folder = std::env::temp_dir().join(format!("shifu-control-store-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("bca-control-store-{}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
         let path = folder.join("remote-macs.json");
         assert!(load(&path).unwrap().is_empty());
@@ -120,7 +120,7 @@ mod tests {
         let mut bad = mac(); bad.relay = "http://public.example".into(); assert!(validate(&bad).is_err());
         bad = mac(); bad.credential.key = "bad-key".into(); assert!(validate(&bad).is_err());
         bad = mac(); bad.relay = "https://relay.example/path#secret".into(); assert!(validate(&bad).is_err());
-        let path = std::env::temp_dir().join(format!("shifu-control-corrupt-{}.json", std::process::id()));
+        let path = std::env::temp_dir().join(format!("bca-control-corrupt-{}.json", std::process::id()));
         fs::write(&path, b"broken").unwrap(); assert!(save(&path, mac()).is_err());
         assert_eq!(fs::read(&path).unwrap(), b"broken"); fs::remove_file(path).unwrap();
     }

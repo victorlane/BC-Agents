@@ -110,7 +110,7 @@ import {
 import { type TaskFile, projectsOf, taskOfAgent, withPickedFolders } from "./tasks";
 import { loadWaitingSeen, WAITING_SEEN_KEY } from "./waitingseen";
 
-const PINNED_TASKS_KEY = "shifu.pinnedTasks";
+const PINNED_TASKS_KEY = "bca.pinnedTasks";
 /** Saved by an older or interrupted write, or absent: then nothing is pinned. */
 function loadPinnedTasks(storage: Pick<Storage, "getItem">): string[] {
   try {
@@ -126,7 +126,7 @@ import type { DockviewGroupPanel } from "dockview";
 async function main() {
   // A fresh install is asked how agents may act before the first one starts (permissions.ts).
   setBeforeAgentStart(ensurePermissionsChosen);
-  // The page follows the language chosen in Shifu → Language, else the Mac's (i18n.ts, language.ts).
+  // The page follows the language chosen in BC Agents → Language, else the Mac's (i18n.ts, language.ts).
   setChinese(await uiChinese().catch(() => true));
   initLanguage(await languageGet().catch(() => "system" as const));
   applyStoredTheme();
@@ -282,8 +282,8 @@ async function main() {
   /** Which agent each pinned role is (its model is remembered per agent, like everywhere else). Asked the first
    *  time it starts; later starts, after it was ended, use the same without asking . */
   const ROLES: Record<Role, { kindKey: string; dir: () => Promise<string>; open: typeof pmOpen }> = {
-    pm: { kindKey: "shifu.pmKind", dir: pmDir, open: pmOpen },
-    daily: { kindKey: "shifu.dailyKind", dir: dailyDir, open: dailyOpen },
+    pm: { kindKey: "bca.pmKind", dir: pmDir, open: pmOpen },
+    daily: { kindKey: "bca.dailyKind", dir: dailyDir, open: dailyOpen },
   };
   const startRole = async (role: Role, kind: string) => {
     const { file, agent } = await ROLES[role].open(kind, pickArgs(pickFor(kind)));
@@ -416,10 +416,10 @@ async function main() {
   void cliMismatch().then((why) => why && sidebar.setNotice(why)).catch(reportError);
   void staleTerminalCheck().then((found) => found && sidebar.setNotice(
     found.chats > 0
-      ? tr(`更新前的旧版 Shifu 留下了后台程序，${found.chats} 个对话也还在旧版下运行。macOS 若反复询问文件夹权限，点「重启对话」：正在进行的工作会停下，每个对话点开时恢复。`,
-        `Programs from the Shifu build before this update are still running, including ${found.chats} chat(s). If macOS keeps asking for folder access, click "Restart chats": work in progress stops, and each chat comes back when you open it.`)
-      : tr("更新前的旧版 Shifu 留下了后台程序。macOS 若反复询问文件夹权限，点「清理」。",
-        "Programs from the Shifu build before this update are still running. If macOS keeps asking for folder access, click \"Clean up\"."),
+      ? tr(`更新前的旧版 BC Agents 留下了后台程序，${found.chats} 个对话也还在旧版下运行。macOS 若反复询问文件夹权限，点「重启对话」：正在进行的工作会停下，每个对话点开时恢复。`,
+        `Programs from the BC Agents build before this update are still running, including ${found.chats} chat(s). If macOS keeps asking for folder access, click "Restart chats": work in progress stops, and each chat comes back when you open it.`)
+      : tr("更新前的旧版 BC Agents 留下了后台程序。macOS 若反复询问文件夹权限，点「清理」。",
+        "Programs from the BC Agents build before this update are still running. If macOS keeps asking for folder access, click \"Clean up\"."),
     [
       { label: found.chats > 0 ? tr("重启对话", "Restart chats") : tr("清理", "Clean up"), run: staleTerminalRestart },
       { label: tr("以后再说", "Not now"), run: staleTerminalDismiss },
@@ -581,7 +581,7 @@ async function main() {
   }
 
   // Hiding the conversation list leaves the tools accessible. The choice survives a restart.
-  const SIDEBAR_KEY = "shifu.sidebarHidden";
+  const SIDEBAR_KEY = "bca.sidebarHidden";
   const lightsDrag = document.createElement("div");
   lightsDrag.className = "lights-drag";
   lightsDrag.dataset.tauriDragRegion = "";
@@ -665,7 +665,7 @@ async function main() {
   await listen<string>("notify-error", ({ payload }) => reportError(payload));
 
   // Cmd+N / Cmd+T / Cmd+W / Cmd+J / Cmd+O come from the native menu (the default Cmd+W would close the window).
-  // Shifu → Language is saved whatever is in front, even the remote controller (menuroute.ts); when the window needs a
+  // BC Agents → Language is saved whatever is in front, even the remote controller (menuroute.ts); when the window needs a
   // restart to show it, the Appearance panel says so and offers the restart.
   const languageMenu = (payload: string) => handleLanguageMenu(payload, languageSet, () => {
     if (!document.querySelector(".theme-pop")) showAppearancePopover(sidebar.newButton);
@@ -705,5 +705,5 @@ async function main() {
 
 main().catch((e) => {
   const why = e instanceof Error ? e.message : String(e);
-  document.body.textContent = tr(`Shifu 没能启动: ${why}`, `Shifu couldn't start: ${why}`);
+  document.body.textContent = tr(`BC Agents 没能启动: ${why}`, `BC Agents couldn't start: ${why}`);
 });

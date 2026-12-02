@@ -1,4 +1,4 @@
-//! Jev's judgement log (APP-SPEC-C1). Shifu only reads the end of it; whether a turn was a report or a question is
+//! Jev's judgement log (APP-SPEC-C1). BC Agents only reads the end of it; whether a turn was a report or a question is
 //! decided in `src/jev.ts`.
 
 use std::fs::File;
@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 /// A line is about 200 bytes, so this covers the last few hundred turns.
 const TAIL_BYTES: u64 = 64 * 1024;
 
-/// `SHIFU_JEV_LOG` points the acceptance runs at a fake log; without it the log is JevDesk's own.
+/// `BCA_JEV_LOG` points the acceptance runs at a fake log; without it the log is JevDesk's own.
 fn log_path() -> PathBuf {
-    match std::env::var("SHIFU_JEV_LOG").ok().filter(|p| !p.is_empty()) {
+    match std::env::var("BCA_JEV_LOG").ok().filter(|p| !p.is_empty()) {
         Some(path) => PathBuf::from(path),
         None => PathBuf::from(std::env::var("HOME").unwrap_or_default())
             .join("Library/Application Support/JevDesk/waiting-log.jsonl"),
@@ -43,7 +43,7 @@ mod tests {
     use super::*;
 
     fn temp(name: &str) -> PathBuf {
-        std::env::temp_dir().join(format!("shifu-jev-{}-{name}", std::process::id()))
+        std::env::temp_dir().join(format!("bca-jev-{}-{name}", std::process::id()))
     }
 
     #[test]

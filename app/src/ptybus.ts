@@ -157,7 +157,7 @@ export function ensurePtyClaim(): Promise<void> {
 export async function startPtyBus(): Promise<void> {
   // A reload: whatever an earlier document of this window attached is retired before anything attaches again.
   // Not awaited: attaches wait for it themselves, and a failure shows on the terminal that needed it.
-  ensurePtyClaim().catch((e: unknown) => console.error("shifu: claiming the terminals failed", e));
+  ensurePtyClaim().catch((e: unknown) => console.error("bca: claiming the terminals failed", e));
   await listen<PtyData>("pty-data", ({ payload }) => deliver(payload.id, { data: payload.data, seq: payload.seq }));
   await listen<PtyExit>("pty-exit", ({ payload }) => deliver(payload.id, { exit: payload.code }));
 }

@@ -7,7 +7,7 @@ use tauri::Manager;
 fn run(binary: &Path, web: &Path, action: &Value) -> Result<Value, String> {
     let mut child = Command::new(binary)
         .arg("manage")
-        .env("SHIFU_REMOTE_WEB", web)
+        .env("BCA_REMOTE_WEB", web)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -37,10 +37,10 @@ fn runtime(app: &tauri::AppHandle) -> Result<(PathBuf, PathBuf), String> {
         .resource_dir()
         .map_err(|e| e.to_string())?
         .join("remote");
-    let binary = std::env::var_os("SHIFU_REMOTE_BIN")
+    let binary = std::env::var_os("BCA_REMOTE_BIN")
         .map(PathBuf::from)
-        .unwrap_or_else(|| directory.join("shifu-remote"));
-    let web = std::env::var_os("SHIFU_REMOTE_WEB")
+        .unwrap_or_else(|| directory.join("bca-remote"));
+    let web = std::env::var_os("BCA_REMOTE_WEB")
         .map(PathBuf::from)
         .unwrap_or_else(|| directory.join("web"));
     Ok((binary, web))
@@ -49,7 +49,7 @@ fn runtime(app: &tauri::AppHandle) -> Result<(PathBuf, PathBuf), String> {
 async fn control(app: tauri::AppHandle, action: Value) -> Result<Value, String> {
     let (binary, web) = runtime(&app)?;
     if !binary.is_file() {
-        return Err(crate::tr("本版Shifu缺少远程组件，请使用包含远程模块的安装包", "This Shifu build has no remote component; use a package that includes it").into());
+        return Err(crate::tr("本版BC Agents缺少远程组件，请使用包含远程模块的安装包", "This BC Agents build has no remote component; use a package that includes it").into());
     }
     tauri::async_runtime::spawn_blocking(move || run(&binary, &web, &action))
         .await
@@ -115,12 +115,12 @@ mod tests {
     #[test]
     fn control_sends_credentials_on_stdin_and_preserves_process_failure() {
         let directory =
-            std::env::temp_dir().join(format!("shifu-remote-ipc-{}", std::process::id()));
+            std::env::temp_dir().join(format!("bca-remote-ipc-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         let binary = directory.join("sidecar.py");
         let args = directory.join("arguments.json");
         let web = directory.join("网页");
-        std::fs::write(&binary, format!("#!/usr/bin/python3\nimport json,sys,os,pathlib\npathlib.Path({}).write_text(json.dumps(sys.argv[1:]))\nx=json.load(sys.stdin)\nif x['action']=='fail':\n sys.stderr.write('fixture process failed');sys.exit(7)\nprint(json.dumps({{'received':x['token']=='fixture-secret','web':os.environ['SHIFU_REMOTE_WEB']}}))\n", serde_json::to_string(&args).unwrap())).unwrap();
+        std::fs::write(&binary, format!("#!/usr/bin/python3\nimport json,sys,os,pathlib\npathlib.Path({}).write_text(json.dumps(sys.argv[1:]))\nx=json.load(sys.stdin)\nif x['action']=='fail':\n sys.stderr.write('fixture process failed');sys.exit(7)\nprint(json.dumps({{'received':x['token']=='fixture-secret','web':os.environ['BCA_REMOTE_WEB']}}))\n", serde_json::to_string(&args).unwrap())).unwrap();
         std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
         let result = run(&binary, &web, &serde_json::json!({"action":"configure","relay":"https://relay.example","token":"fixture-secret"})).unwrap();
         assert_eq!(result["received"], true);

@@ -90,7 +90,7 @@ test('一次接入暂停状态跨扩展重新加载保持，不启动本地进�
   } finally { globalThis.chrome = original; }
 });
 
-const connector = process.env.SHIFU_TEST_CONNECTOR;
+const connector = process.env.BCA_TEST_CONNECTOR;
 test('一次开启+独立进程+真实CDP：新任务免点击接入、准确URL、三页和释放复用、保存与停止', {
   skip: !connector && '需要共享浏览器连接器；未执行浏览器链路', timeout: 45000,
 }, async t => {
@@ -279,9 +279,9 @@ test('一次开启+独立进程+真实CDP：新任务免点击接入、准确URL
   assert((await context.cookies()).some(cookie => cookie.name === 'synthetic-session' && cookie.value === 'kept'));
   const journal = JSON.parse(await readFile(join(home, 'state.json')));
   assert.equal(journal.tasks.length, 0);
-  if (process.env.SHIFU_TEST_ARTIFACT_DIR) {
-    await mkdir(process.env.SHIFU_TEST_ARTIFACT_DIR, { recursive: true });
-    await writeFile(join(process.env.SHIFU_TEST_ARTIFACT_DIR, 'chrome-bridge.json'), JSON.stringify({
+  if (process.env.BCA_TEST_ARTIFACT_DIR) {
+    await mkdir(process.env.BCA_TEST_ARTIFACT_DIR, { recursive: true });
+    await writeFile(join(process.env.BCA_TEST_ARTIFACT_DIR, 'chrome-bridge.json'), JSON.stringify({
       realBrowserEngine: true, actualChromeExtensionInstall: false, nativeMessagingLaunchDoubled: true,
       productionWorker: true, independentPackagedNodeHost: true, fileContentMatchedAtServer: true,
       saveCount: saves.length, unknownSaveNotReplayed: true, staleReloadRejected: true,

@@ -1,5 +1,5 @@
 #![cfg(unix)] // drives tmux and fake sh agents
-//! `shifu hook` 作为子进程跑：喂 stdin，检查 agent 文件和 stdout。
+//! `bca hook` 作为子进程跑：喂 stdin，检查 agent 文件和 stdout。
 
 use std::fs;
 use std::io::Write;
@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 fn temp_home(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("shifu-test-{}-{}", std::process::id(), tag));
+    let dir = std::env::temp_dir().join(format!("bca-test-{}-{}", std::process::id(), tag));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("agents")).unwrap();
     dir
@@ -27,26 +27,26 @@ fn read_agent(home: &Path, name: &str) -> serde_json::Value {
 }
 
 /// 返回 (退出码, stdout, stderr)。不带 TMUX 环境，所以不会碰任何 tmux。
-fn run_hook(home: &Path, shifu_id: Option<&str>, event: &str, stdin: &str) -> (i32, Vec<u8>, Vec<u8>) {
-    run_hook_env(home, shifu_id, event, stdin, &[])
+fn run_hook(home: &Path, bca_id: Option<&str>, event: &str, stdin: &str) -> (i32, Vec<u8>, Vec<u8>) {
+    run_hook_env(home, bca_id, event, stdin, &[])
 }
 
-fn run_hook_env(home: &Path, shifu_id: Option<&str>, event: &str, stdin: &str, envs: &[(&str, &Path)]) -> (i32, Vec<u8>, Vec<u8>) {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_shifu"));
+fn run_hook_env(home: &Path, bca_id: Option<&str>, event: &str, stdin: &str, envs: &[(&str, &Path)]) -> (i32, Vec<u8>, Vec<u8>) {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_bca"));
     cmd.args(["hook", "claude", event])
-        .env("SHIFU_HOME", home)
-        .env_remove("SHIFU_ID")
+        .env("BCA_HOME", home)
+        .env_remove("BCA_ID")
         .env_remove("TMUX")
         .env_remove("TMUX_PANE")
         .envs(envs.iter().copied())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    if let Some(id) = shifu_id {
-        cmd.env("SHIFU_ID", id);
+    if let Some(id) = bca_id {
+        cmd.env("BCA_ID", id);
     }
     let mut child = cmd.spawn().unwrap();
-    // A hook that refuses at once (an unsafe SHIFU_ID) may exit before reading stdin; its exit code is what counts.
+    // A hook that refuses at once (an unsafe BCA_ID) may exit before reading stdin; its exit code is what counts.
     if let Err(e) = child.stdin.take().unwrap().write_all(stdin.as_bytes()) {
         assert_eq!(e.kind(), std::io::ErrorKind::BrokenPipe, "{e}");
     }
@@ -110,7 +110,7 @@ fn full_event_sequence_through_processes() {
 }
 
 #[test]
-fn without_shifu_id_nothing_changes() {
+fn without_bca_id_nothing_changes() {
     let home = temp_home("noid");
     write_agent(&home, "claude-p", "running");
     let before = fs::read(home.join("agents/claude-p.json")).unwrap();
@@ -148,7 +148,7 @@ fn corrupt_agent_file_logs_and_exits_zero() {
 }
 
 #[test]
-fn unsafe_shifu_id_is_refused() {
+fn unsafe_bca_id_is_refused() {
     let home = temp_home("unsafe");
     let (code, stdout, _) = run_hook(&home, Some("../evil"), "Stop", "{}");
     assert_eq!(code, 0);
@@ -171,7 +171,7 @@ fn fake_tmux(home: &Path, exit_code: i32) -> (PathBuf, PathBuf) {
 }
 
 fn with_tmux<'a>(script: &'a Path, tmux_var: &'a Path, pane: &'a Path) -> [(&'static str, &'a Path); 3] {
-    [("SHIFU_TMUX", script), ("TMUX", tmux_var), ("TMUX_PANE", pane)]
+    [("BCA_TMUX", script), ("TMUX", tmux_var), ("TMUX_PANE", pane)]
 }
 
 #[test]
@@ -182,7 +182,7 @@ fn status_change_sets_the_pane_option_through_the_servers_socket() {
     let envs = with_tmux(&script, Path::new("/tmp/fake-sock,123,0"), Path::new("%7"));
     let (code, stdout, stderr) = run_hook_env(&home, Some("claude-p"), "Stop", "{}", &envs);
     assert_eq!((code, stdout.is_empty(), stderr.is_empty()), (0, true, true));
-    assert_eq!(fs::read_to_string(&calls).unwrap(), "-S /tmp/fake-sock set-option -p -t %7 @shifu_status needs_reply\n");
+    assert_eq!(fs::read_to_string(&calls).unwrap(), "-S /tmp/fake-sock set-option -p -t %7 @bca_status needs_reply\n");
 
     // 状态没变（Stop 之后再来一个 Stop）就不再调 tmux
     let (code, _, _) = run_hook_env(&home, Some("claude-p"), "Stop", "{}", &envs);
@@ -195,9 +195,9 @@ fn no_tmux_call_without_tmux_or_pane_variables() {
     let home = temp_home("no-tmux-env");
     write_agent(&home, "claude-p", "running");
     let (script, calls) = fake_tmux(&home, 0);
-    let (code, _, _) = run_hook_env(&home, Some("claude-p"), "Stop", "{}", &[("SHIFU_TMUX", script.as_path())]);
+    let (code, _, _) = run_hook_env(&home, Some("claude-p"), "Stop", "{}", &[("BCA_TMUX", script.as_path())]);
     assert_eq!(code, 0);
-    let only_tmux = [("SHIFU_TMUX", script.as_path()), ("TMUX", Path::new("/tmp/s,1,0"))];
+    let only_tmux = [("BCA_TMUX", script.as_path()), ("TMUX", Path::new("/tmp/s,1,0"))];
     write_agent(&home, "claude-p", "running");
     let (code, _, _) = run_hook_env(&home, Some("claude-p"), "Stop", "{}", &only_tmux);
     assert_eq!(code, 0);
@@ -236,8 +236,8 @@ fn a_hook_waits_for_another_writer_of_the_record_and_keeps_its_change() {
     let mut renamed = read_agent(&home, "claude-p");
     renamed["label"] = "改简历".into();
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_shifu"));
-    cmd.args(["hook", "claude", "Stop"]).env("SHIFU_HOME", &home).env("SHIFU_ID", "claude-p").env_remove("TMUX").env_remove("TMUX_PANE");
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_bca"));
+    cmd.args(["hook", "claude", "Stop"]).env("BCA_HOME", &home).env("BCA_ID", "claude-p").env_remove("TMUX").env_remove("TMUX_PANE");
     let mut hook = cmd.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
     hook.stdin.take().unwrap().write_all(r#"{"last_assistant_message":"README 改好了"}"#.as_bytes()).unwrap();
     std::thread::sleep(std::time::Duration::from_millis(400));

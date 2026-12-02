@@ -586,7 +586,7 @@ pub fn pump_one_with_input_lock(
     InboxPump::default().tick(home, agents, tmux, serialize)
 }
 
-// Shifu replaces receipt files atomically, changing the directory. A periodic scan also picks up in-place edits.
+// BC Agents replaces receipt files atomically, changing the directory. A periodic scan also picks up in-place edits.
 const QUIET_RECHECK: Duration = Duration::from_secs(60);
 
 /// A desktop watcher remembers settled inboxes and rotates among conversations ready for delivery.
@@ -753,7 +753,7 @@ impl InboxPump {
                 }
                 input.phase = Phase::Delivering;
                 save(&dest, &input)?;
-                let buffer = format!("shifu-input-{}", input.id);
+                let buffer = format!("bca-input-{}", input.id);
                 let result = (|| {
                     tmux.run(["set-buffer", "-b", &buffer, "--", &input.text])?;
                     tmux.run(["paste-buffer", "-p", "-d", "-b", &buffer, "-t", &input.pane])?;
@@ -979,9 +979,9 @@ mod tests {
 
     #[test]
     fn an_inbox_is_always_a_folder_inside_inbox() {
-        let home = Path::new("/home/someone/.shifu");
+        let home = Path::new("/home/someone/.bca");
         assert_eq!(directory(home, "claude-x.y").unwrap(), home.join("inbox/claude-x.y"));
-        // `..` would be <SHIFU_HOME> itself, `.` the inbox folder that holds every conversation's.
+        // `..` would be <BCA_HOME> itself, `.` the inbox folder that holds every conversation's.
         for bad in [".", "..", "../agents", ".hidden", "a/b", ""] {
             assert!(directory(home, bad).is_err(), "{bad:?}");
             assert!(path(home, bad, "receipt-1").is_err(), "{bad:?}");
@@ -991,7 +991,7 @@ mod tests {
     #[test]
     fn the_pointer_fits_the_typed_limit_in_both_languages() {
         let long = format!("Please review the release notes for 0.4.12 and check every link. {}", "detail ".repeat(100));
-        let file = Path::new("/Users/someone/.shifu/app/inbox/codex-nalu-dev/full/tell-13549-1796106239871254000.md");
+        let file = Path::new("/Users/someone/.bca/app/inbox/codex-nalu-dev/full/tell-13549-1796106239871254000.md");
         for english in [false, true] {
             let p = pointer_in(&long, file, english).unwrap();
             assert!(p.chars().count() < TYPED_LIMIT, "{} characters: {p}", p.chars().count());
@@ -1029,8 +1029,10 @@ mod tests {
     }
 
     #[test]
+
+    #[cfg_attr(windows, ignore = "sets folder times through a read-only handle")]
     fn a_stamp_is_trusted_only_once_its_last_change_is_a_clock_tick_old() {
-        let dir = std::env::temp_dir().join(format!("shifu-stamp-age-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-stamp-age-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("a.json"), "{}").unwrap();
         // Measured from the folder's own time, not this process's clock: a coarse file system (FAT's two seconds)
@@ -1048,7 +1050,7 @@ mod tests {
 
     #[test]
     fn a_receipt_written_in_the_same_clock_tick_as_the_scan_is_not_missed() {
-        let home = std::env::temp_dir().join(format!("shifu-pump-same-tick-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("bca-pump-same-tick-{}", std::process::id()));
         let dir = home.join("inbox/demo");
         fs::create_dir_all(&dir).unwrap();
         let agent: Agent = serde_json::from_value(serde_json::json!({
@@ -1077,8 +1079,10 @@ mod tests {
     }
 
     #[test]
+
+    #[cfg_attr(windows, ignore = "sets folder times through a read-only handle")]
     fn quiet_history_wakes_for_changed_receipts_and_a_bad_inbox_is_isolated() {
-        let home = std::env::temp_dir().join(format!("shifu-pump-wakeup-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("bca-pump-wakeup-{}", std::process::id()));
         let dir = home.join("inbox/demo");
         fs::create_dir_all(&dir).unwrap();
         let agent: Agent = serde_json::from_value(serde_json::json!({
@@ -1126,7 +1130,7 @@ mod tests {
 
     #[test]
     fn native_receipts_reserve_old_attempts_and_require_complete_bounded_evidence() {
-        let root = std::env::temp_dir().join(format!("shifu-native-receipts-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("bca-native-receipts-{}", std::process::id()));
         fs::create_dir_all(&root).unwrap();
         let log = root.join("native.jsonl");
         // Legacy records lack queued_at_ns and scan cursor; defaults remain readable.
@@ -1217,7 +1221,7 @@ mod tests {
     #[test]
     fn legacy_hook_recovery_uses_its_own_bounded_history_before_new_submission() {
         use std::io::Write;
-        let root = std::env::temp_dir().join(format!("shifu-legacy-recovery-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("bca-legacy-recovery-{}", std::process::id()));
         let agent: Agent = serde_json::from_value(serde_json::json!({
             "name":"demo", "kind":"codex", "command":"codex", "status":"idle", "status_since":1,
             "cwd":"/work", "created_at":1, "session_id":"s", "pane_id":"%1"
@@ -1263,7 +1267,7 @@ mod tests {
     }
     #[test]
     fn completed_legacy_history_is_not_reconciled_without_pending_input() {
-        let root = std::env::temp_dir().join(format!("shifu-completed-history-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("bca-completed-history-{}", std::process::id()));
         let dir = root.join("inbox/demo");
         fs::create_dir_all(&dir).unwrap();
         let log = root.join("native.jsonl");
@@ -1296,7 +1300,7 @@ mod tests {
     }
     #[test]
     fn recent_is_bounded_private_and_scoped_to_current_identity() {
-        let home = std::env::temp_dir().join(format!("shifu-recent-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("bca-recent-{}", std::process::id()));
         let _ = fs::remove_dir_all(&home);
         fs::create_dir_all(home.join("agents")).unwrap();
         let agent: Agent = serde_json::from_value(serde_json::json!({
@@ -1336,7 +1340,7 @@ mod tests {
     #[test]
     fn a_long_message_is_typed_as_one_short_line_pointing_at_its_file() {
         // 11-23: a project lead's long message showed up as `❯ [Pasted text #4]` and was never submitted.
-        let home = std::env::temp_dir().join(format!("shifu-long-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("bca-long-{}", std::process::id()));
         let _ = fs::remove_dir_all(&home);
         let agent: Agent = serde_json::from_value(serde_json::json!({
             "name":"demo", "kind":"claude", "command":"claude", "status":"idle", "status_since":10, "cwd":"/work", "created_at":10,

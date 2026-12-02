@@ -2,7 +2,7 @@ import { createRequire } from "node:module";
 import { expect, it } from "vitest";
 import { createServer } from "vite";
 
-const connector = process.env.SHIFU_TEST_CONNECTOR;
+const connector = process.env.BCA_TEST_CONNECTOR;
 
 it.skipIf(!connector)("drags the sidebar's edge to a remembered width; double-click restores the default", async () => {
   const browser = await createRequire(import.meta.url)(connector).connect();
@@ -39,7 +39,7 @@ it.skipIf(!connector)("drags the sidebar's edge to a remembered width; double-cl
     await page.mouse.move(edge.x + 63, y, { steps: 5 });
     expect(await width()).toBe(308);
     await page.mouse.up();
-    expect(JSON.parse(await page.evaluate(() => localStorage.getItem("shifu.fontSizes"))).sidebarWidth).toBe(308);
+    expect(JSON.parse(await page.evaluate(() => localStorage.getItem("bca.fontSizes"))).sidebarWidth).toBe(308);
 
     // Past the limits it stops at them.
     await page.mouse.move(edge.x + 63, y);
@@ -69,7 +69,7 @@ it.skipIf(!connector)("drags the sidebar's edge to a remembered width; double-cl
     await narrow.goto(server.resolvedUrls.local[0] + "sidebar-narrow");
     await narrow.evaluate(`(async () => {
       await import("/src/style.css");
-      localStorage.setItem("shifu.fontSizes", JSON.stringify({ terminal: 14, sidebar: 100, sidebarWidth: 520 }));
+      localStorage.setItem("bca.fontSizes", JSON.stringify({ terminal: 14, sidebar: 100, sidebarWidth: 520 }));
       const { setFontSizes } = await import("/src/fontsize.ts");
       setFontSizes({ sidebarWidth: 520 });
     })()`);
@@ -85,7 +85,7 @@ it.skipIf(!connector)("drags the sidebar's edge to a remembered width; double-cl
       bindSidebarResize(document.querySelector(".sidebar"));
     })()`);
     await narrow.locator(".sidebar-resizer").click();
-    expect(JSON.parse(await narrow.evaluate(() => localStorage.getItem("shifu.fontSizes"))).sidebarWidth).toBe(520);
+    expect(JSON.parse(await narrow.evaluate(() => localStorage.getItem("bca.fontSizes"))).sidebarWidth).toBe(520);
   } finally {
     await browser.close();
     await server.close();

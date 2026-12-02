@@ -1,6 +1,6 @@
 // Task pages cannot reach local or internal addresses (literal IPs in any form, names that resolve inward,
 // redirects and subresources), unless the person opts in; and the runtime folder and control token are private.
-// The first tests need no browser; the last ones need SHIFU_TEST_CONNECTOR.
+// The first tests need no browser; the last ones need BCA_TEST_CONNECTOR.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -12,9 +12,9 @@ import net from 'node:net';
 import { Egress, internalAddress, parseAllowLocal } from '../egress.mjs';
 import { createService, call } from '../service.mjs';
 
-const connector = process.env.SHIFU_TEST_CONNECTOR;
+const connector = process.env.BCA_TEST_CONNECTOR;
 const connect = connector ? createRequire(import.meta.url)(connector).connect : null;
-const required = { skip: !connect && '需要SHIFU_TEST_CONNECTOR指向共用无界面浏览器连接器；未执行真实浏览器测试。', timeout: 30000 };
+const required = { skip: !connect && '需要BCA_TEST_CONNECTOR指向共用无界面浏览器连接器；未执行真实浏览器测试。', timeout: 30000 };
 const ok = response => { assert.equal(response.ok, true, JSON.stringify(response)); return response.result; };
 const noBrowser = async () => { throw new Error('不应连接'); };
 
@@ -45,8 +45,8 @@ test('本机页面放行须明确：默认为空，主机:端口列表或*，写
   assert.equal(parseAllowLocal('*'), '*');
   assert.deepEqual(parseAllowLocal('127.0.0.1:3000, localhost , [::1]:8080'),
     [{ host: '127.0.0.1', port: 3000 }, { host: 'localhost', port: null }, { host: '::1', port: 8080 }]);
-  assert.throws(() => parseAllowLocal('127.0.0.1:99999'), /SHIFU_WEB_ALLOW_LOCAL/);
-  assert.throws(() => parseAllowLocal('http://x/'), /SHIFU_WEB_ALLOW_LOCAL/);
+  assert.throws(() => parseAllowLocal('127.0.0.1:99999'), /BCA_WEB_ALLOW_LOCAL/);
+  assert.throws(() => parseAllowLocal('http://x/'), /BCA_WEB_ALLOW_LOCAL/);
 });
 
 test('打开内网地址在建页前就被拒：字面IP各种写法、localhost、解析到内网的域名', async () => {
@@ -62,7 +62,7 @@ test('打开内网地址在建页前就被拒：字面IP各种写法、localhost
       assert.equal(response.ok, false, url);
       assert.equal(response.error.code, 'ADDRESS_BLOCKED', url);
       assert.equal(response.error.phase, 'not_dispatched', url);
-      assert.match(response.error.message, /SHIFU_WEB_ALLOW_LOCAL/);
+      assert.match(response.error.message, /BCA_WEB_ALLOW_LOCAL/);
     }
     assert.equal(connected, 0);
     assert.equal(ok(await call(home, { method: 'status' })).tasks.length, 0); // No slot kept.
@@ -90,7 +90,7 @@ test('代理每次连接都自己解析并拒绝内网：重新解析到内网�
   try {
     const plain = await viaProxy(egress, { target: `http://rebind.example:${internal.port}/admin` });
     assert.equal(plain.status, 403);
-    assert.equal(plain.headers['x-shifu-egress'], egress.marker);
+    assert.equal(plain.headers['x-bca-egress'], egress.marker);
     assert.equal((await viaProxy(egress, { method: 'CONNECT', target: `rebind.example:${internal.port}` })).status, 403);
     assert.equal((await viaProxy(egress, { method: 'CONNECT', target: `[::ffff:127.0.0.1]:${internal.port}` })).status, 403);
     assert.equal((await viaProxy(egress, { method: 'CONNECT', target: `169.254.169.254:80` })).status, 403);
@@ -134,18 +134,18 @@ test('多条解析结果里有一条未放行的内网地址就整体拒绝，�
   } finally { await single.close(); await allowed.close(); }
 });
 
-test('页面自己发出的x-shifu-egress头被代理去掉，不会被当成拦截', async () => {
-  const site = await counter((_request, response) => response.writeHead(403, { 'x-shifu-egress': 'blocked', 'content-type': 'text/plain' }).end('page'));
+test('页面自己发出的x-bca-egress头被代理去掉，不会被当成拦截', async () => {
+  const site = await counter((_request, response) => response.writeHead(403, { 'x-bca-egress': 'blocked', 'content-type': 'text/plain' }).end('page'));
   const egress = new Egress({ allowLocal: site.host });
   await egress.start();
   try {
     const reply = await viaProxy(egress, { target: `http://${site.host}/` });
     assert.equal(reply.status, 403);
-    assert.equal(reply.headers['x-shifu-egress'], undefined);
-    const fake = { status: () => 403, headers: () => ({ 'x-shifu-egress': 'blocked' }) };
+    assert.equal(reply.headers['x-bca-egress'], undefined);
+    const fake = { status: () => 403, headers: () => ({ 'x-bca-egress': 'blocked' }) };
     assert.equal(egress.refused(fake), false);
-    assert.equal(egress.refused({ status: () => 200, headers: () => ({ 'x-shifu-egress': egress.marker }) }), false);
-    assert.equal(egress.refused({ status: () => 403, headers: () => ({ 'x-shifu-egress': egress.marker }) }), true);
+    assert.equal(egress.refused({ status: () => 200, headers: () => ({ 'x-bca-egress': egress.marker }) }), false);
+    assert.equal(egress.refused({ status: () => 403, headers: () => ({ 'x-bca-egress': egress.marker }) }), true);
   } finally { await egress.close(); await site.close(); }
 });
 
@@ -192,9 +192,9 @@ test('运行目录收紧为0700，control.json整份写入且为0600（已有宽
   } finally { await service.close(); await rm(parent, { recursive: true, force: true }); }
 });
 
-test('SHIFU_WEB_ALLOW_LOCAL写错时服务不启动', async () => {
+test('BCA_WEB_ALLOW_LOCAL写错时服务不启动', async () => {
   const home = await mkdtemp(join(tmpdir(), 'sf-bad-'));
-  try { await assert.rejects(createService({ home, connect: noBrowser, allowLocal: 'http://x/' }), /SHIFU_WEB_ALLOW_LOCAL/); }
+  try { await assert.rejects(createService({ home, connect: noBrowser, allowLocal: 'http://x/' }), /BCA_WEB_ALLOW_LOCAL/); }
   finally { await rm(home, { recursive: true, force: true }); }
 });
 
@@ -203,7 +203,7 @@ test('真实页：重定向和页面资源都到不了内网；换页到内网�
   // The allowed page stands in for a public site: it redirects inward and embeds an internal image and frame.
   const site = await counter((request, response) => {
     if (request.url === '/redirect') { response.writeHead(302, { location: `http://${internal.host}/secret` }).end(); return; }
-    if (request.url === '/forged') { response.writeHead(403, { 'x-shifu-egress': 'blocked', 'content-type': 'text/html' }).end('<main>forged</main>'); return; }
+    if (request.url === '/forged') { response.writeHead(403, { 'x-bca-egress': 'blocked', 'content-type': 'text/html' }).end('<main>forged</main>'); return; }
     if (request.url === '/redirect-https') { response.writeHead(302, { location: `https://${internal.host}/tls` }).end(); return; }
     if (request.url === '/redirect-meta') { response.writeHead(302, { location: 'http://169.254.169.254/latest/meta-data/' }).end(); return; }
     response.setHeader('content-type', 'text/html; charset=utf-8');

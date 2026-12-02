@@ -1,7 +1,7 @@
 //! Create registered desktop sessions through an approved device's encrypted channel.
 use crate::lang::{tr, trf};
 use serde::{Deserialize, Serialize};
-use shifu::{agent, app_session, app_statusline, tmux::Tmux};
+use bca::{agent, app_session, app_statusline, tmux::Tmux};
 use std::collections::BTreeSet;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -64,7 +64,7 @@ fn installed(command: &str) -> bool {
 pub(crate) fn catalog() -> super::Result<Catalog> {
     let (agents, _) = agent::list();
     Ok(Catalog {
-        projects: projects(&agent::shifu_home(), agents.into_iter().map(|a| a.cwd))?,
+        projects: projects(&agent::bca_home(), agents.into_iter().map(|a| a.cwd))?,
         agents: [("claude", "Claude"), ("codex", "Codex")].into_iter().map(|(kind, name)| {
             AgentChoice {kind, name, installed: installed(kind)}
         }).collect(),
@@ -82,10 +82,10 @@ pub(crate) fn create(project: &str, kind: &str) -> super::Result<String> {
     }
     let user_home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
     let config = app_session::Config {
-        home: agent::shifu_home(),
+        home: agent::bca_home(),
         socket: Tmux::from_env().socket,
-        shifu_bin: std::env::var("SHIFU_APP_SHIFU").ok().filter(|v| !v.is_empty())
-            .unwrap_or_else(|| user_home.join(".cargo/bin/shifu").to_string_lossy().into_owned()),
+        bca_bin: std::env::var("BCA_APP_BCA").ok().filter(|v| !v.is_empty())
+            .unwrap_or_else(|| user_home.join(".cargo/bin/bca").to_string_lossy().into_owned()),
         user_statusline: app_statusline::user_command_from_file(&user_home.join(".claude/settings.json")),
     };
     app_session::create_agent(&config, kind, project, None, None)
@@ -97,7 +97,7 @@ mod tests {
 
     #[test]
     fn catalog_uses_registered_existing_directories_and_preserves_corrupt_file_errors() {
-        let home = std::env::temp_dir().join(format!("shifu-projects-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("bca-projects-{}", std::process::id()));
         std::fs::create_dir_all(home.join("中文 project")).unwrap();
         let project = home.join("中文 project").canonicalize().unwrap().to_string_lossy().into_owned();
         std::fs::write(home.join("tasks.json"), serde_json::json!({"tasks":[

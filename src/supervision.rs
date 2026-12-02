@@ -82,8 +82,9 @@ pub fn read(home: &Path, agent: &Agent) -> Res<Option<Progress>> {
 mod tests {
     use super::*;
     #[test]
+    #[cfg_attr(windows, ignore = "uses Unix absolute paths as evidence")]
     fn stale_session_is_hidden_and_malformed_progress_is_reported() {
-        let home = std::env::temp_dir().join(format!("shifu-supervision-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("bca-supervision-{}", std::process::id()));
         std::fs::create_dir_all(home.join("supervision")).unwrap();
         let agent: Agent = serde_json::from_value(serde_json::json!({
             "name":"codex-demo", "kind":"codex", "command":"codex", "cwd":"/work/demo",

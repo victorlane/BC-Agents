@@ -15,18 +15,18 @@ describe("startup reads of saved values", () => {
     for (const raw of [null, ...CORRUPT]) expect(readStoredJson(raw, isList, ["x"])).toEqual(["x"]);
   });
 
-  it("hidden roles (shifu.hiddenRoles): keeps known roles, drops the rest, never throws", () => {
+  it("hidden roles (bca.hiddenRoles): keeps known roles, drops the rest, never throws", () => {
     expect([...parseHiddenRoles('["pm","x",3,null]', ["pm", "daily"])]).toEqual(["pm"]);
     for (const raw of [null, ...CORRUPT]) expect([...parseHiddenRoles(raw, ["pm", "daily"])]).toEqual([]);
   });
 
-  it("model lists (shifu.models): only lists of models survive", () => {
+  it("model lists (bca.models): only lists of models survive", () => {
     const good = { claude: [{ id: "opus", label: "Opus", efforts: ["high"] }] };
     expect(parseModels(JSON.stringify({ ...good, codex: 5, x: [{ id: 1 }], y: "s" }))).toEqual(good);
     for (const raw of [null, ...CORRUPT]) expect(parseModels(raw)).toEqual({});
   });
 
-  it("picks (shifu.picks): only a model and effort pair survives", () => {
+  it("picks (bca.picks): only a model and effort pair survives", () => {
     const good = { claude: { model: "opus", effort: "" } };
     expect(parsePicks(JSON.stringify({ ...good, codex: { model: 1 }, x: null }))).toEqual(good);
     for (const raw of [null, ...CORRUPT]) expect(parsePicks(raw)).toEqual({});
@@ -38,7 +38,7 @@ describe("startup reads of saved values", () => {
     for (const raw of CORRUPT) expect(loadWaitingSeen({ getItem: () => raw })).toEqual({});
   });
 
-  it("remote device credential (shifu-device:<host>): a corrupt one reads as none", () => {
+  it("remote device credential (bca-device:<host>): a corrupt one reads as none", () => {
     const credential = { id: "2".repeat(32), key: "3".repeat(64) };
     expect(savedCredential(JSON.stringify(credential))).toEqual(credential);
     for (const raw of [null, ...CORRUPT, '{"id":"x","key":"y"}']) expect(savedCredential(raw)).toBeNull();
@@ -57,7 +57,7 @@ describe("storage that refuses to be read", () => {
 
   it("storedItem reads as nothing saved", () => {
     vi.stubGlobal("localStorage", refusing);
-    expect(storedItem("shifu.models")).toBeNull();
+    expect(storedItem("bca.models")).toBeNull();
   });
 
   it("the model preferences still load, with defaults", async () => {

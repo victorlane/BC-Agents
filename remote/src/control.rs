@@ -1,6 +1,6 @@
 //! Controller side from the command line: reach a paired remote Mac's sessions with the
 //! credential the desktop app already saved, so agents can list, read and reply without
-//! touching the Shifu window on screen. Same relay route and Noise channel as the app.
+//! touching the BC Agents window on screen. Same relay route and Noise channel as the app.
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use futures_util::{SinkExt, StreamExt};
@@ -19,8 +19,8 @@ use super::lang::{tr, trf};
 
 pub fn help() -> &'static str {
     tr(
-        "控制已配对的远端 Mac（不改动本机 Shifu 窗口）\n\nshifu remote macs                                   列出桌面 App 已保存的远端 Mac\nshifu remote agents [--all] [--json]                列出远端会话及状态（--all 含已退出的）\nshifu remote new 项目 [claude|codex]                在远端已有项目里新开一个会话\nshifu remote tell 会话 文字… [--done [秒]]          发文字并回车；--done 等它停下再返回屏幕（- 表示从标准输入读）\nshifu remote keys 会话 键… [--done [秒]]            按键：enter esc tab up down left right space backspace ctrl-c，或单个字符\nshifu remote wait 会话… [--all] [--timeout 秒]      等会话停下（等你回复、待批准或退出）再返回屏幕；已停着的立即返回；默认任一个停下就返回\nshifu remote read 会话 [--wait 秒]                  读取远端会话当前屏幕\nshifu remote close 会话                             让该会话里的 Agent 退出\nshifu remote mcp                                    以 MCP 服务（stdio）提供以上能力\n\n通用：--mac 名称 或 --mac-id 主机ID（只保存一台时都可省略；同名的几台用 --mac-id，ID 见 shifu remote macs 第三列，写前 6 位以上即可）。会话可写名字（claude-Workspace-7）或标题。",
-        "Control a paired remote Mac (the Shifu window on this Mac is left alone)\n\nshifu remote macs                                       list the remote Macs the desktop app saved\nshifu remote agents [--all] [--json]                    list remote sessions and their state (--all includes exited ones)\nshifu remote new PROJECT [claude|codex]                 start a session in a project the remote already has\nshifu remote tell SESSION TEXT… [--done [SECONDS]]      send text and press Enter; --done waits for it to stop, then shows the screen (- reads stdin)\nshifu remote keys SESSION KEY… [--done [SECONDS]]       press keys: enter esc tab up down left right space backspace ctrl-c, or one character\nshifu remote wait SESSION… [--all] [--timeout SECONDS]  wait until sessions stop (waiting for you, needing approval, or exited), then show their screens; stopped ones return at once; by default the first to stop returns\nshifu remote read SESSION [--wait SECONDS]              read a remote session's current screen\nshifu remote close SESSION                              make the agent in that session exit\nshifu remote mcp                                        offer all of the above as an MCP server (stdio)\n\nCommon: --mac NAME or --mac-id HOST-ID (both optional when only one Mac is saved; for Macs with the same name use --mac-id, the third column of shifu remote macs; its first 6 or more characters are enough). A session can be given by name (claude-Workspace-7) or title.",
+        "控制已配对的远端 Mac（不改动本机 BC Agents 窗口）\n\nbca remote macs                                   列出桌面 App 已保存的远端 Mac\nbca remote agents [--all] [--json]                列出远端会话及状态（--all 含已退出的）\nbca remote new 项目 [claude|codex]                在远端已有项目里新开一个会话\nbca remote tell 会话 文字… [--done [秒]]          发文字并回车；--done 等它停下再返回屏幕（- 表示从标准输入读）\nbca remote keys 会话 键… [--done [秒]]            按键：enter esc tab up down left right space backspace ctrl-c，或单个字符\nbca remote wait 会话… [--all] [--timeout 秒]      等会话停下（等你回复、待批准或退出）再返回屏幕；已停着的立即返回；默认任一个停下就返回\nbca remote read 会话 [--wait 秒]                  读取远端会话当前屏幕\nbca remote close 会话                             让该会话里的 Agent 退出\nbca remote mcp                                    以 MCP 服务（stdio）提供以上能力\n\n通用：--mac 名称 或 --mac-id 主机ID（只保存一台时都可省略；同名的几台用 --mac-id，ID 见 bca remote macs 第三列，写前 6 位以上即可）。会话可写名字（claude-Workspace-7）或标题。",
+        "Control a paired remote Mac (the BC Agents window on this Mac is left alone)\n\nbca remote macs                                       list the remote Macs the desktop app saved\nbca remote agents [--all] [--json]                    list remote sessions and their state (--all includes exited ones)\nbca remote new PROJECT [claude|codex]                 start a session in a project the remote already has\nbca remote tell SESSION TEXT… [--done [SECONDS]]      send text and press Enter; --done waits for it to stop, then shows the screen (- reads stdin)\nbca remote keys SESSION KEY… [--done [SECONDS]]       press keys: enter esc tab up down left right space backspace ctrl-c, or one character\nbca remote wait SESSION… [--all] [--timeout SECONDS]  wait until sessions stop (waiting for you, needing approval, or exited), then show their screens; stopped ones return at once; by default the first to stop returns\nbca remote read SESSION [--wait SECONDS]              read a remote session's current screen\nbca remote close SESSION                              make the agent in that session exit\nbca remote mcp                                        offer all of the above as an MCP server (stdio)\n\nCommon: --mac NAME or --mac-id HOST-ID (both optional when only one Mac is saved; for Macs with the same name use --mac-id, the third column of bca remote macs; its first 6 or more characters are enough). A session can be given by name (claude-Workspace-7) or title.",
     )
 }
 
@@ -44,10 +44,10 @@ struct Mac {
 }
 
 fn store_path() -> PathBuf {
-    std::env::var_os("SHIFU_HOME")
+    std::env::var_os("BCA_HOME")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".shifu/app"))
+        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".bca/app"))
         .join("remote-macs.json")
 }
 
@@ -70,7 +70,7 @@ fn load() -> Result<Vec<Mac>> {
 }
 
 /// A saved Mac is used only with well-formed ids and key, and a relay address that passes the same check as
-/// `shifu remote link` (so `http://localhost.example` is not taken for this machine).
+/// `bca remote link` (so `http://localhost.example` is not taken for this machine).
 fn usable(m: &Mac) -> bool {
     hex(&m.host, 32) && hex(&m.credential.id, 32) && hex(&m.credential.key, 64) && super::pairing::relay_address(&m.relay).is_ok()
 }
@@ -82,7 +82,7 @@ fn pick(name: Option<&str>, id: Option<&str>) -> Result<Mac> {
 }
 
 /// Which saved Mac the command means. `--mac` (MCP `mac`) is a name, exactly as saved, and must belong to one
-/// Mac only; `--mac-id` (`mac_id`) is a host id as `shifu remote macs` prints it, or a prefix of at least 6
+/// Mac only; `--mac-id` (`mac_id`) is a host id as `bca remote macs` prints it, or a prefix of at least 6
 /// characters that only one has. Separate options, so a name can never be read as an id or the other way round.
 /// Given neither, the only saved Mac; given an empty value, an error (an unset shell variable is not "default").
 fn select(macs: &[Mac], name: Option<&str>, id: Option<&str>) -> Result<usize> {
@@ -94,7 +94,7 @@ fn select(macs: &[Mac], name: Option<&str>, id: Option<&str>) -> Result<usize> {
         (None, None) => {
             return match macs.len() {
                 1 => Ok(0),
-                0 => Err(tr("还没有保存远端 Mac，请先在桌面 Shifu 的「远程连接」里配对", "No remote Mac is saved yet; pair one under \"Remote connection\" in the desktop Shifu first").into()),
+                0 => Err(tr("还没有保存远端 Mac，请先在桌面 BC Agents 的「远程连接」里配对", "No remote Mac is saved yet; pair one under \"Remote connection\" in the desktop BC Agents first").into()),
                 _ => Err(trf!("保存了多台远端 Mac，请用 --mac 名称 或 --mac-id 主机ID 指定：{}", "Several remote Macs are saved; pick one with --mac NAME or --mac-id HOST-ID: {}", listing(&mut macs.iter()))),
             };
         }
@@ -107,7 +107,7 @@ fn select(macs: &[Mac], name: Option<&str>, id: Option<&str>) -> Result<usize> {
         (None, Some(id)) => {
             let id = id.trim().to_ascii_lowercase();
             if id.len() < 6 || !hex(&id, id.len()) {
-                return Err(trf!("{id:?} 不是主机 ID：--mac-id 写 shifu remote macs 第三列的 ID，至少 6 位", "{id:?} is not a host ID: --mac-id takes the ID in the third column of shifu remote macs, at least 6 characters"));
+                return Err(trf!("{id:?} 不是主机 ID：--mac-id 写 bca remote macs 第三列的 ID，至少 6 位", "{id:?} is not a host ID: --mac-id takes the ID in the third column of bca remote macs, at least 6 characters"));
             }
             macs.iter().enumerate().filter(|(_, m)| m.host.to_ascii_lowercase().starts_with(&id)).map(|(i, _)| i).collect()
         }
@@ -154,7 +154,7 @@ fn key(hex: &str) -> Vec<u8> {
 
 struct Link {
     socket: Socket,
-    cipher: shifu_channel::Channel,
+    cipher: bca_channel::Channel,
 }
 
 impl Link {
@@ -165,7 +165,7 @@ impl Link {
         request.headers_mut().insert("origin", "tauri://localhost".parse().unwrap());
         let (mut socket, _) = tokio::time::timeout(Duration::from_secs(15), connect_async(request)).await
             .map_err(|_| tr("连接中继超时", "Connecting to the relay timed out"))?.map_err(|e| trf!("无法连接中继：{e}", "Cannot connect to the relay: {e}"))?;
-        let mut cipher = shifu_channel::Channel::new(true, &key(&mac.credential.key), &format!("shifu-relay-v1/{}/{}", mac.host, mac.credential.id))?;
+        let mut cipher = bca_channel::Channel::new(true, &key(&mac.credential.key), &format!("bca-relay-v1/{}/{}", mac.host, mac.credential.id))?;
         socket.send(Message::Text(json!({"credential": mac.credential.id}).to_string().into())).await.map_err(|e| e.to_string())?;
         socket.send(Message::Binary(cipher.write(&[])?.into())).await.map_err(|e| e.to_string())?;
         let mut link = Self { socket, cipher };
@@ -186,7 +186,7 @@ impl Link {
                 Err(_) => return Err(timed_out()),
                 Ok(Some(Ok(Message::Binary(bytes)))) => return Ok(bytes.to_vec()),
                 // The relay speaks plain text only when the remote Mac is not connected.
-                Ok(Some(Ok(Message::Text(_)))) => return Err(tr("远端 Mac 当前不在线：请确认它已联网并开着 Shifu", "The remote Mac is offline: check that it is online with Shifu open").into()),
+                Ok(Some(Ok(Message::Text(_)))) => return Err(tr("远端 Mac 当前不在线：请确认它已联网并开着 BC Agents", "The remote Mac is offline: check that it is online with BC Agents open").into()),
                 Ok(Some(Ok(Message::Ping(_) | Message::Pong(_) | Message::Frame(_)))) => continue,
                 Ok(Some(Ok(Message::Close(_))) | None) => return Err(tr("连接已被关闭", "The connection was closed").into()),
                 Ok(Some(Err(e))) => return Err(trf!("连接中断：{e}", "The connection broke: {e}")),
@@ -304,7 +304,7 @@ fn resolve(agents: &[Value], wanted: &str) -> Result<String> {
     let titled: Vec<_> = agents.iter().filter(|a| a["title"] == wanted).collect();
     match titled.as_slice() {
         [one] => Ok(one["name"].as_str().unwrap_or_default().to_string()),
-        [] => Err(trf!("远端没有会话 {wanted:?}。运行 shifu remote agents 查看", "The remote has no session {wanted:?}. Run shifu remote agents to see them")),
+        [] => Err(trf!("远端没有会话 {wanted:?}。运行 bca remote agents 查看", "The remote has no session {wanted:?}. Run bca remote agents to see them")),
         _ => Err(trf!("有多个会话标题叫 {wanted:?}，请改用会话名", "Several sessions are titled {wanted:?}; use the session name instead")),
     }
 }
@@ -456,7 +456,7 @@ fn label(status: &str) -> &str {
     }
 }
 
-/// Largest plaintext one encrypted frame carries (`shifu_channel::Channel::write`).
+/// Largest plaintext one encrypted frame carries (`bca_channel::Channel::write`).
 const FRAME_PLAINTEXT: usize = 65519;
 
 /// The `input` request carrying `data` to the remote terminal. The terminal message is JSON inside JSON, so
@@ -478,7 +478,7 @@ async fn send_and_maybe_wait(link: &mut Link, name: &str, before: &std::collecti
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
-            let unconfirmed = || tr("发送结果未确认，请先用 shifu remote read 查看再决定是否重发", "Delivery was not confirmed; check with shifu remote read before sending again").to_string();
+            let unconfirmed = || tr("发送结果未确认，请先用 bca remote read 查看再决定是否重发", "Delivery was not confirmed; check with bca remote read before sending again").to_string();
             if left.is_zero() { return Err(unconfirmed()); }
             match link.terminal(&mut screen, left).await {
                 Ok(Event::Sent(1)) => break,
@@ -510,12 +510,12 @@ async fn act(link: &mut Link, command: &str, o: &Options) -> Result<String> {
             }).collect::<Vec<_>>().join("\n"))
         }
         "read" => {
-            let wanted = o.rest.first().ok_or(tr("用法：shifu remote read 会话 [--wait 秒]", "Usage: shifu remote read SESSION [--wait SECONDS]"))?;
+            let wanted = o.rest.first().ok_or(tr("用法：bca remote read 会话 [--wait 秒]", "Usage: bca remote read SESSION [--wait SECONDS]"))?;
             let name = link.session(wanted).await?;
             screen_of(link, &name, o.wait).await
         }
         "tell" => {
-            let (wanted, words) = o.rest.split_first().ok_or(tr("用法：shifu remote tell 会话 文字…", "Usage: shifu remote tell SESSION TEXT…"))?;
+            let (wanted, words) = o.rest.split_first().ok_or(tr("用法：bca remote tell 会话 文字…", "Usage: bca remote tell SESSION TEXT…"))?;
             let message = words.join(" ").trim_end().to_string();
             if message.is_empty() { return Err(tr("没有要发送的文字", "There is no text to send").into()); }
             if message.len() > 16 * 1024 { return Err(tr("每次最多发送 16 KB", "At most 16 KB can be sent at a time").into()); }
@@ -527,7 +527,7 @@ async fn act(link: &mut Link, command: &str, o: &Options) -> Result<String> {
             send_and_maybe_wait(link, &name, &snapshot(&agents), paste, true, o).await
         }
         "keys" => {
-            let (wanted, keys) = o.rest.split_first().ok_or(tr("用法：shifu remote keys 会话 键…", "Usage: shifu remote keys SESSION KEY…"))?;
+            let (wanted, keys) = o.rest.split_first().ok_or(tr("用法：bca remote keys 会话 键…", "Usage: bca remote keys SESSION KEY…"))?;
             if keys.is_empty() { return Err(tr("没有要按的键", "There are no keys to press").into()); }
             let data = keys.iter().map(|k| key_bytes(k)).collect::<Result<String>>()?;
             let agents = link.agents().await?;
@@ -535,7 +535,7 @@ async fn act(link: &mut Link, command: &str, o: &Options) -> Result<String> {
             send_and_maybe_wait(link, &name, &snapshot(&agents), json!({"type": "input", "data": data}), false, o).await
         }
         "wait" => {
-            if o.rest.is_empty() { return Err(tr("用法：shifu remote wait 会话… [--all] [--timeout 秒]", "Usage: shifu remote wait SESSION… [--all] [--timeout SECONDS]").into()); }
+            if o.rest.is_empty() { return Err(tr("用法：bca remote wait 会话… [--all] [--timeout 秒]", "Usage: bca remote wait SESSION… [--all] [--timeout SECONDS]").into()); }
             let agents = link.agents().await?;
             let names = o.rest.iter().map(|w| resolve(&agents, w)).collect::<Result<Vec<_>>>()?;
             let before = snapshot(&agents);
@@ -555,18 +555,18 @@ async fn act(link: &mut Link, command: &str, o: &Options) -> Result<String> {
             Ok(out.join("\n\n"))
         }
         "close" => {
-            let wanted = o.rest.first().ok_or(tr("用法：shifu remote close 会话", "Usage: shifu remote close SESSION"))?;
+            let wanted = o.rest.first().ok_or(tr("用法：bca remote close 会话", "Usage: bca remote close SESSION"))?;
             let agents = link.agents().await?;
             let name = resolve(&agents, wanted)?;
             let kind = agents.iter().find(|a| a["name"] == name.as_str()).and_then(|a| a["kind"].as_str().map(str::to_string)).unwrap_or_default();
-            let command = match kind.as_str() { "claude" => "/exit", "codex" => "/quit", other => return Err(trf!("不知道怎么让 {other:?} 类会话退出", "Shifu does not know how to make a {other:?} session exit")) };
+            let command = match kind.as_str() { "claude" => "/exit", "codex" => "/quit", other => return Err(trf!("不知道怎么让 {other:?} 类会话退出", "BC Agents does not know how to make a {other:?} session exit")) };
             let before = snapshot(&agents);
             send_and_maybe_wait(link, &name, &before, json!({"type": "paste", "id": 1, "text": command}), true, &Options::default()).await?;
             let finished = wait_for(link, &[name.clone()], &before, true, 30.0, Duration::from_secs(20)).await?;
             Ok(trf!("{name}：{}", "{name}: {}", label(&finished[0].1)))
         }
         "new" => {
-            let (project, rest) = o.rest.split_first().ok_or(tr("用法：shifu remote new 项目 [claude|codex]", "Usage: shifu remote new PROJECT [claude|codex]"))?;
+            let (project, rest) = o.rest.split_first().ok_or(tr("用法：bca remote new 项目 [claude|codex]", "Usage: bca remote new PROJECT [claude|codex]"))?;
             let kind = rest.first().map(String::as_str).unwrap_or("claude");
             let catalog = link.request(json!({"op": "catalog", "id": 2}), "catalog").await?;
             let projects = catalog["catalog"]["projects"].as_array().cloned().unwrap_or_default();
@@ -575,7 +575,7 @@ async fn act(link: &mut Link, command: &str, o: &Options) -> Result<String> {
                 .ok_or_else(|| trf!("远端没有项目 {project:?}。可用：{}", "The remote has no project {project:?}. Available: {}", projects.iter().filter_map(|p| p["name"].as_str()).collect::<Vec<_>>().join(tr("、", ", "))))?;
             // A create whose reply is lost may still have happened, so never retry it automatically.
             let created = link.request(json!({"op": "create", "id": 2, "project": path, "kind": kind}), "created").await
-                .map_err(|e| trf!("{e}（是否已创建未确认，请先运行 shifu remote agents 查看）", "{e} (whether it was created is not confirmed; run shifu remote agents before trying again)"))?;
+                .map_err(|e| trf!("{e}（是否已创建未确认，请先运行 bca remote agents 查看）", "{e} (whether it was created is not confirmed; run bca remote agents before trying again)"))?;
             Ok(created["name"].as_str().unwrap_or_default().to_string())
         }
         other => Err(trf!("不认识 {other:?}。\n\n{}", "Unknown command {other:?}.\n\n{}", help())),
@@ -587,7 +587,7 @@ async fn act(link: &mut Link, command: &str, o: &Options) -> Result<String> {
 fn tools() -> Value {
     let session = json!({"type": "string", "description": tr("会话名（如 claude-Workspace-7）或完整标题", "Session name (like claude-Workspace-7) or its full title")});
     let mac = json!({"type": "string", "description": tr("远端 Mac 名称（与保存的完全一致）；只保存一台时可省略；同名的几台改用 mac_id", "The remote Mac's name, exactly as saved; optional when only one is saved; for Macs with the same name use mac_id")});
-    let mac_id = json!({"type": "string", "description": tr("远端 Mac 的主机 ID（shifu remote macs 第三列，或其中只属于一台的前 6 位以上）；不要和 mac 同时给", "The remote Mac's host ID (third column of shifu remote macs, or its first 6 or more characters if only one Mac has them); do not give it together with mac")});
+    let mac_id = json!({"type": "string", "description": tr("远端 Mac 的主机 ID（bca remote macs 第三列，或其中只属于一台的前 6 位以上）；不要和 mac 同时给", "The remote Mac's host ID (third column of bca remote macs, or its first 6 or more characters if only one Mac has them); do not give it together with mac")});
     let done = json!({"type": "number", "description": tr("等会话停下（等回复、待批准或退出）的最长秒数；给了就等它做完再返回屏幕", "Longest wait, in seconds, for the session to stop (waiting for a reply, needing approval, or exited); when given, the screen comes back once it is done")});
     json!([
         {"name": "remote_agents", "description": tr("列出远端 Mac 上的会话：名字、状态、任务、标题。默认不含已退出的。", "List the sessions on the remote Mac: name, state, task, title. Exited ones are left out by default."), "inputSchema": {"type": "object", "properties": {"include_exited": {"type": "boolean"}, "mac": mac, "mac_id": mac_id}}},
@@ -635,7 +635,7 @@ fn mcp() -> Result<()> {
         let Some(id) = request.get("id").cloned() else { continue }; // notifications need no reply
         let params = &request["params"];
         let reply = match request["method"].as_str().unwrap_or("") {
-            "initialize" => json!({"protocolVersion": params["protocolVersion"].as_str().unwrap_or("2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": "shifu-remote", "version": env!("CARGO_PKG_VERSION")}}),
+            "initialize" => json!({"protocolVersion": params["protocolVersion"].as_str().unwrap_or("2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": "bca-remote", "version": env!("CARGO_PKG_VERSION")}}),
             "tools/list" => json!({"tools": tools()}),
             "tools/call" => match call(params["name"].as_str().unwrap_or(""), &params["arguments"]) {
                 Ok(text) => json!({"content": [{"type": "text", "text": text}]}),
@@ -800,9 +800,9 @@ mod tests {
         let refused = input_op(&escaped).unwrap_err();
         assert!(refused.contains("64 KB"), "{refused}");
         // What is accepted always fits one encrypted frame.
-        let binding = "shifu-relay-v1/test";
-        let mut controller = shifu_channel::Channel::new(true, &[1u8; 32], binding).unwrap();
-        let mut host = shifu_channel::Channel::new(false, &[1u8; 32], binding).unwrap();
+        let binding = "bca-relay-v1/test";
+        let mut controller = bca_channel::Channel::new(true, &[1u8; 32], binding).unwrap();
+        let mut host = bca_channel::Channel::new(false, &[1u8; 32], binding).unwrap();
         host.read(&controller.write(&[]).unwrap()).unwrap();
         controller.read(&host.write(&[]).unwrap()).unwrap();
         let quotes = json!({"type": "paste", "id": 1, "text": "\"".repeat(16 * 1024 - 64)});
@@ -811,10 +811,10 @@ mod tests {
 
     #[test]
     fn talks_to_a_host_over_the_same_noise_binding() {
-        let binding = format!("shifu-relay-v1/{}/{}", "a".repeat(32), "b".repeat(32));
+        let binding = format!("bca-relay-v1/{}/{}", "a".repeat(32), "b".repeat(32));
         let secret = key(&"c".repeat(64));
-        let mut controller = shifu_channel::Channel::new(true, &secret, &binding).unwrap();
-        let mut host = shifu_channel::Channel::new(false, &secret, &binding).unwrap();
+        let mut controller = bca_channel::Channel::new(true, &secret, &binding).unwrap();
+        let mut host = bca_channel::Channel::new(false, &secret, &binding).unwrap();
         host.read(&controller.write(&[]).unwrap()).unwrap();
         controller.read(&host.write(&[]).unwrap()).unwrap();
         let wire = controller.write(br#"{"op":"list","id":1}"#).unwrap();

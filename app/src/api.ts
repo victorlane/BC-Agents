@@ -70,7 +70,7 @@ export const botSave = (id: BotId, profile: BotProfile) => invoke<ResidentBot[]>
 export const botOpen = (id: BotId, kind: string, pick: PickArgs) => starting<Changed>(kind, "bot_open", { id, kind, ...pick });
 
 export const pmDir = () => invoke<string>("pm_dir");
-/** Why the installed `shifu` CLI does not match this app, or null when it does. */
+/** Why the installed `bca` CLI does not match this app, or null when it does. */
 export const cliMismatch = () => invoke<string | null>("cli_mismatch");
 /** After an update that changed the signing certificate: whether the chats still run under the old build (F28). */
 export const staleTerminalCheck = () => invoke<{ chats: number } | null>("stale_terminal_check");
@@ -174,7 +174,7 @@ export const termShiftEnter = (name: string, id?: number) => invoke<void>("term_
 export const termLeaveScroll = (name: string, id?: number) => invoke<void>("term_leave_scroll", { name, id });
 
 /** Drag payload type for a sidebar row; the value is the agent name. */
-export const AGENT_MIME = "application/x-shifu-agent";
+export const AGENT_MIME = "application/x-bca-agent";
 
 export interface RemoteStatus {
   available: boolean;
@@ -230,19 +230,19 @@ export interface CliFound {
 export interface CliReport {
   agents: CliFound[];
   tmux: string | null;
-  /** That tmux is the one shipped inside Shifu.app. */
+  /** That tmux is the one shipped inside BC Agents.app. */
   tmux_bundled?: boolean;
   /** npm, which most agents' one-line installers need; null without Node. */
   npm?: string | null;
   shell_read: boolean;
-  /** Shifu's own Node (src/node_runtime.rs); missing from an older backend. */
+  /** BC Agents' own Node (src/node_runtime.rs); missing from an older backend. */
   node?: ManagedNode | null;
 }
 /** Mirrors `node_runtime::Status`. */
 export interface ManagedNode {
-  /** Shifu can download Node for this Mac. */
+  /** BC Agents can download Node for this Mac. */
   supported: boolean;
-  /** The version in use ("v24.11.0"); null when Shifu's Node is not installed. */
+  /** The version in use ("v24.11.0"); null when BC Agents' Node is not installed. */
   version: string | null;
   dir?: string;
   /** Programs of the agents installed with it, which go when it is removed. */
@@ -261,7 +261,7 @@ export interface SetupExtras {
 }
 export const setupExtras = () => invoke<SetupExtras>("setup_extras");
 export const setupOpen = (what: "computer" | "notifications") => invoke<void>("setup_open", { what });
-/** Removes Shifu's own Node and the agents installed with it; the version removed, null when there was none. */
+/** Removes BC Agents' own Node and the agents installed with it; the version removed, null when there was none. */
 export const setupNodeRemove = () => invoke<string | null>("setup_node_remove");
 /** Whether terminal tab `agent`'s shell is back at its prompt (the typed command exited); null when the tab is gone. */
 export const setupTabIdle = (agent: string) => invoke<boolean | null>("setup_tab_idle", { agent });
@@ -279,14 +279,14 @@ export const permissionsSet = (mode: Permissions) => invoke<void>("permissions_s
 export const guideDoneGet = () => invoke<boolean>("guide_done_get");
 export const guideDoneSet = () => invoke<void>("guide_done_set");
 
-/** Whether the window is Chinese: the language chosen in Shifu → Language, else the Mac's; see i18n.ts. */
+/** Whether the window is Chinese: the language chosen in BC Agents → Language, else the Mac's; see i18n.ts. */
 export const uiChinese = () => invoke<boolean>("ui_chinese");
 /** The stored language choice (language.ts): follow the Mac, English or Chinese. */
 export type LanguageChoice = "system" | "en" | "zh";
 export const languageGet = () => invoke<LanguageChoice>("language_get");
 /** Stores the choice; answers whether the window will be Chinese after a restart. */
 export const languageSet = (choice: LanguageChoice) => invoke<boolean>("language_set", { choice });
-/** Restarts Shifu (agents keep running in tmux). */
+/** Restarts BC Agents (agents keep running in tmux). */
 export const appRelaunch = () => invoke<void>("app_relaunch");
 
 /** A folder the first-run scan found (projectscan.rs): only names and times were read. */

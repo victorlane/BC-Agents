@@ -41,8 +41,8 @@ use config::Config;
 use portable_pty::PtySize;
 use pty::Ptys;
 use tasks::{Changed, Pick, TaskFile, Tasks};
-use shifu::menu::load_recent;
-use shifu::tmux::find_tmux_bin;
+use bca::menu::load_recent;
+use bca::tmux::find_tmux_bin;
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -107,7 +107,7 @@ fn agents_list(branches: State<Branches>, pending: State<PendingQuestions>) -> V
 #[tauri::command]
 async fn goals_get() -> Result<goals::Goals, String> {
     tauri::async_runtime::spawn_blocking(|| {
-        let (agents, _) = shifu::agent::list();
+        let (agents, _) = bca::agent::list();
         let places: Vec<goals::AgentWhere> = agents
             .iter()
             .map(|a| goals::AgentWhere { name: &a.name, kind: a.kind.as_str(), cwd: &a.cwd, session_id: a.session_id.as_deref() })
@@ -120,7 +120,7 @@ async fn goals_get() -> Result<goals::Goals, String> {
 #[tauri::command]
 async fn search_conversations(app: AppHandle, query: String) -> Result<Vec<search::Hit>, String> {
     off_main(move || {
-        let agents = shifu::agent::list().0;
+        let agents = bca::agent::list().0;
         app.state::<search::SearchCache>().search(&search_sessions(&agents), &query)
     }).await
 }
@@ -129,9 +129,9 @@ async fn search_conversations(app: AppHandle, query: String) -> Result<Vec<searc
 #[tauri::command]
 async fn codex_file_link_labels(app: AppHandle, name: String, session_id: String) -> Result<Vec<search::CodexFileLink>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        shifu::agent::check_name(&name)?;
-        let record = shifu::agent::load(&name)?.ok_or("conversation not found")?;
-        if record.kind != shifu::agent::Kind::Codex || record.session_id.as_deref() != Some(session_id.as_str()) {
+        bca::agent::check_name(&name)?;
+        let record = bca::agent::load(&name)?.ok_or("conversation not found")?;
+        if record.kind != bca::agent::Kind::Codex || record.session_id.as_deref() != Some(session_id.as_str()) {
             return Err("conversation changed".to_string());
         }
         let session = search::Session { agent: &name, kind: "codex", session_id: &session_id };
@@ -140,7 +140,7 @@ async fn codex_file_link_labels(app: AppHandle, name: String, session_id: String
     }).await.map_err(|e| e.to_string())?
 }
 
-fn search_sessions(agents: &[shifu::agent::Agent]) -> Vec<search::Session<'_>> {
+fn search_sessions(agents: &[bca::agent::Agent]) -> Vec<search::Session<'_>> {
     agents
         .iter()
         .filter_map(|a| Some(search::Session { agent: &a.name, kind: a.kind.as_str(), session_id: a.session_id.as_deref()? }))
@@ -181,31 +181,31 @@ async fn power_lid_setup(app: AppHandle) -> Result<power::Status, String> {
 /// How new and resumed agents start: "bypass" (no-approval flags) or "own" (each agent's own settings). A fresh
 /// install that has not chosen yet reads as "own", which is what its agents would get.
 #[tauri::command]
-fn permissions_get() -> shifu::launch::Permissions {
-    shifu::launch::permissions()
+fn permissions_get() -> bca::launch::Permissions {
+    bca::launch::permissions()
 }
 
 /// Whether the choice was made (or carried over from an earlier version). `false` only on a fresh install that
 /// has not answered: the window asks before the first agent starts.
 #[tauri::command]
 fn permissions_chosen() -> bool {
-    shifu::launch::settle_permissions().is_some()
+    bca::launch::settle_permissions().is_some()
 }
 
 #[tauri::command]
-fn permissions_set(mode: shifu::launch::Permissions) -> Result<(), String> {
-    shifu::launch::save_permissions(mode)
+fn permissions_set(mode: bca::launch::Permissions) -> Result<(), String> {
+    bca::launch::save_permissions(mode)
 }
 
 /// Whether the first-run guide was finished or skipped (settings.json `guide_done`).
 #[tauri::command]
 fn guide_done_get() -> bool {
-    shifu::launch::guide_done()
+    bca::launch::guide_done()
 }
 
 #[tauri::command]
 fn guide_done_set() -> Result<(), String> {
-    shifu::launch::save_guide_done()
+    bca::launch::save_guide_done()
 }
 
 /// Models each agent CLI offers here (Claude, Codex, CodeBuddy). Starts two CLIs briefly, so off the main thread.
@@ -283,10 +283,10 @@ async fn tasks_load(app: AppHandle) -> Result<TaskFile, String> {
 /// What to tell the user when the CLI the hooks call is not this app's match, given what `<bin> version` said.
 /// A CLI from before the command existed fails it, which is a mismatch too.
 fn cli_notice(bin: &str, reported: std::io::Result<std::process::Output>) -> Option<String> {
-    const FIX: &str = "请用和 App 同一个安装包里的 bin/shifu 替换它，或从安装包重新把 Shifu.app 拖进「应用程序」（App 里自带配套的命令行），然后重开 Shifu。";
-    const FIX_EN: &str = "Replace it with bin/shifu from the same package as the app, or drag Shifu.app from the package into Applications again (the app carries its own command line), then reopen Shifu.";
+    const FIX: &str = "请用和 App 同一个安装包里的 bin/bca 替换它，或从安装包重新把 BC Agents.app 拖进「应用程序」（App 里自带配套的命令行），然后重开 BC Agents。";
+    const FIX_EN: &str = "Replace it with bin/bca from the same package as the app, or drag BC Agents.app from the package into Applications again (the app carries its own command line), then reopen BC Agents.";
     match reported {
-        Ok(out) if out.status.success() && String::from_utf8_lossy(&out.stdout).trim() == shifu::SOURCE => None,
+        Ok(out) if out.status.success() && String::from_utf8_lossy(&out.stdout).trim() == bca::SOURCE => None,
         Ok(_) => Some(trf!("命令行 {bin} 和这个 App 不是同一版：对话状态、提醒和项目经理可能出错。{FIX}",
             "The command line {bin} is not the same version as this app: conversation status, alerts and the Project Manager may go wrong. {FIX_EN}")),
         Err(e) => Some(trf!("命令行 {bin} 运行不了（{e}）：对话状态不会更新，不会有提醒，项目经理也开不了。{FIX}",
@@ -294,13 +294,13 @@ fn cli_notice(bin: &str, reported: std::io::Result<std::process::Output>) -> Opt
     }
 }
 
-/// Hooks and the 项目经理 run `cfg.shifu_bin`: the CLI inside the app, or one installed apart from it. A missing
+/// Hooks and the 项目经理 run `cfg.bca_bin`: the CLI inside the app, or one installed apart from it. A missing
 /// one, or one from another build, goes unnoticed until a status looks wrong. `None` when it runs and matches.
 #[tauri::command]
 async fn cli_mismatch(cfg: State<'_, Config>) -> Result<Option<String>, String> {
-    let bin = cfg.shifu_bin.clone();
+    let bin = cfg.bca_bin.clone();
     off_main(move || {
-        if !shifu::clis::shifu_usable(&bin) {
+        if !bca::clis::bca_usable(&bin) {
             return Some(tr(pm::NO_CLI, pm::NO_CLI_EN).into());
         }
         cli_notice(&bin, cli_version(&bin))
@@ -309,8 +309,8 @@ async fn cli_mismatch(cfg: State<'_, Config>) -> Result<Option<String>, String> 
 
 /// `<bin> version`, given at most 10 s: a CLI that hangs reads as one that does not run.
 fn cli_version(bin: &str) -> std::io::Result<std::process::Output> {
-    let limits = shifu::subprocess::Limits { timeout: std::time::Duration::from_secs(10), max_bytes: 4096, own_group: true };
-    let out = shifu::subprocess::run(Command::new(bin).arg("version").stdin(Stdio::null()), &limits)?;
+    let limits = bca::subprocess::Limits { timeout: std::time::Duration::from_secs(10), max_bytes: 4096, own_group: true };
+    let out = bca::subprocess::run(Command::new(bin).arg("version").stdin(Stdio::null()), &limits)?;
     let status = out.status.ok_or_else(|| std::io::Error::new(std::io::ErrorKind::TimedOut, "no answer within 10 s"))?;
     Ok(std::process::Output { status, stdout: out.stdout, stderr: out.stderr })
 }
@@ -417,12 +417,12 @@ async fn task_add_agent(app: AppHandle, id: String, kind: String, model: Option<
 #[tauri::command]
 async fn agent_rename(name: String, label: String) -> Result<(), String> {
     off_main(move || {
-        shifu::agent::check_name(&name)?;
-        let _lock = shifu::agent::lock()?;
-        let mut record = shifu::agent::load(&name)?.ok_or_else(|| format!("no agent named {name}"))?;
+        bca::agent::check_name(&name)?;
+        let _lock = bca::agent::lock()?;
+        let mut record = bca::agent::load(&name)?.ok_or_else(|| format!("no agent named {name}"))?;
         let label = label.trim();
         record.label = (!label.is_empty()).then(|| label.to_string());
-        shifu::agent::save(&record)
+        bca::agent::save(&record)
     }).await?
 }
 
@@ -488,8 +488,8 @@ async fn task_goal_tell(cfg: State<'_, Config>, ptys: State<'_, pty::Ptys>, id: 
     let cfg = cfg.inner().clone();
     let ptys = ptys.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let (mut records, _) = shifu::agent::list();
-        let tmux = shifu::tmux::Tmux::from_env();
+        let (mut records, _) = bca::agent::list();
+        let tmux = bca::tmux::Tmux::from_env();
         let panes = tmux.panes();
         for record in &mut records { record.status = record.effective_status(&panes); }
         // A conversation nobody has typed in yet gets the text pasted straight in; that must not mix with a keystroke.
@@ -503,8 +503,8 @@ async fn task_goal_assign(cfg: State<'_, Config>, ptys: State<'_, pty::Ptys>, id
     let cfg = cfg.inner().clone();
     let ptys = ptys.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let (mut records, _) = shifu::agent::list();
-        let tmux = shifu::tmux::Tmux::from_env();
+        let (mut records, _) = bca::agent::list();
+        let tmux = bca::tmux::Tmux::from_env();
         let panes = tmux.panes();
         for record in &mut records { record.status = record.effective_status(&panes); }
         taskgoals::assign(&cfg, &task_file(&cfg)?, &id, index, &text, &agent, &records, &tmux, &ptys)
@@ -513,7 +513,7 @@ async fn task_goal_assign(cfg: State<'_, Config>, ptys: State<'_, pty::Ptys>, id
 
 #[tauri::command]
 async fn agent_reorder(app: AppHandle, task: String, names: Vec<String>) -> Result<TaskFile, String> {
-    names.iter().try_for_each(|name| shifu::agent::check_name(name))?;
+    names.iter().try_for_each(|name| bca::agent::check_name(name))?;
     with_state(app, move |cfg, tasks, _| tasks.reorder_agents(cfg, &task, &names)).await
 }
 
@@ -586,23 +586,23 @@ fn app_name() -> &'static str {
 
 #[tauri::command]
 async fn agent_resume(app: AppHandle, name: String) -> Result<(), String> {
-    shifu::agent::check_name(&name)?;
+    bca::agent::check_name(&name)?;
     off_main(move || session::resume_agent(&app.state::<Config>(), &name)).await?
 }
 
 #[tauri::command]
 async fn agent_retry(app: AppHandle, name: String) -> Result<(), String> {
-    shifu::agent::check_name(&name)?;
+    bca::agent::check_name(&name)?;
     off_main(move || session::retry_agent(&app.state::<Config>(), &name)).await?
 }
 
 /// Why `name` ended right after it started; `None` when it did not (or its dead pane is gone).
 #[tauri::command]
-async fn agent_launch_failure(name: String) -> Result<Option<shifu::launch_failure::LaunchFailure>, String> {
-    shifu::agent::check_name(&name)?;
+async fn agent_launch_failure(name: String) -> Result<Option<bca::launch_failure::LaunchFailure>, String> {
+    bca::agent::check_name(&name)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let Some(record) = shifu::agent::load(&name)? else { return Ok(None) };
-        Ok(shifu::launch_failure::check(&shifu::tmux::Tmux::from_env(), &record))
+        let Some(record) = bca::agent::load(&name)? else { return Ok(None) };
+        Ok(bca::launch_failure::check(&bca::tmux::Tmux::from_env(), &record))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -610,9 +610,9 @@ async fn agent_launch_failure(name: String) -> Result<Option<shifu::launch_failu
 
 #[tauri::command]
 async fn agent_reveal(name: String) -> Result<(), String> {
-    shifu::agent::check_name(&name)?;
+    bca::agent::check_name(&name)?;
     off_main(move || {
-        let record = shifu::agent::load(&name)?.ok_or_else(|| format!("no agent named {name}"))?;
+        let record = bca::agent::load(&name)?.ok_or_else(|| format!("no agent named {name}"))?;
         session::reveal(&record.cwd)
     }).await?
 }
@@ -634,15 +634,15 @@ async fn term_attach(
     rows: u16,
     owner: String,
 ) -> Result<u32, String> {
-    shifu::agent::check_name(&name)?;
+    bca::agent::check_name(&name)?;
     let ptys = ptys.inner().clone();
     let socket = cfg.socket.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let tmux = shifu::tmux::Tmux::from_env();
+        let tmux = bca::tmux::Tmux::from_env();
         if let Err(e) = session::ensure_links(&tmux) {
-            eprintln!("shifu: tmux links: {e}");
+            eprintln!("bca: tmux links: {e}");
         }
-        let record = shifu::agent::load(&name)?.ok_or("conversation not found")?;
+        let record = bca::agent::load(&name)?.ok_or("conversation not found")?;
         let (target, pane) = session::attachment_target(&tmux, &record)?;
         let program = find_tmux_bin().to_string_lossy().into_owned();
         let args = vec!["-L".into(), socket, "attach".into(), "-t".into(), target];
@@ -655,11 +655,11 @@ async fn term_shift_enter(ptys: State<'_, Ptys>, name: String, id: Option<u32>) 
     let ptys = ptys.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         if let Some(id) = id {
-            return ptys.session_input(id, |pane| shifu::tmux::Tmux::from_env()
+            return ptys.session_input(id, |pane| bca::tmux::Tmux::from_env()
                 .run(["send-keys", "-t", pane, "-l", "\x1b[13;2u"]).map(|_| ()));
         }
-        shifu::agent::check_name(&name)?;
-        let record = shifu::agent::load(&name)?.ok_or("conversation not found")?;
+        bca::agent::check_name(&name)?;
+        let record = bca::agent::load(&name)?.ok_or("conversation not found")?;
         let pane = record.pane_id.ok_or("conversation has no pane")?;
         ptys.serialize_input(&pane, || session::send_shift_enter(&name)).and_then(|sent| sent)
     }).await.map_err(|e| e.to_string())?
@@ -672,10 +672,10 @@ async fn term_leave_scroll(ptys: State<'_, Ptys>, name: String, id: Option<u32>)
         if let Some(id) = id {
             return ptys.session_input(id, |pane| {
                 let cancel = format!("send-keys -t '{pane}' -X cancel");
-                shifu::tmux::Tmux::from_env().run(["if-shell", "-F", "-t", pane, "#{pane_in_mode}", &cancel]).map(|_| ())
+                bca::tmux::Tmux::from_env().run(["if-shell", "-F", "-t", pane, "#{pane_in_mode}", &cancel]).map(|_| ())
             });
         }
-        shifu::agent::check_name(&name)?;
+        bca::agent::check_name(&name)?;
         session::leave_scroll(&name)
     }).await.map_err(|e| e.to_string())?
 }
@@ -713,7 +713,7 @@ fn preferred_language() -> Option<String> {
 
 #[cfg(not(target_os = "macos"))]
 fn preferred_language() -> Option<String> {
-    shifu::platform::user_locale()
+    bca::platform::user_locale()
 }
 
 /// Chinese for a Chinese system, English for anything else, as macOS's own menu items (About, Hide, Quit) do: what
@@ -723,14 +723,14 @@ fn menu_in_chinese(preferred: Option<&str>) -> bool {
 }
 
 /// The language of the window (i18n.ts), the menu bar and the messages this side sends (`tr`, `trf!`): the choice
-/// in the app's home (Shifu → Language), else the Mac's language; precedence in `shifu::lang`. Read once per launch,
+/// in the app's home (BC Agents → Language), else the Mac's language; precedence in `bca::lang`. Read once per launch,
 /// so a new choice applies after a restart. Chinese in unit tests, whose expectations are written in Chinese.
 #[tauri::command]
 fn ui_chinese() -> bool {
     if cfg!(test) { return true; }
     static CHINESE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *CHINESE.get_or_init(|| {
-        language::chinese_for(shifu::lang::choice_in(&shifu::agent::shifu_home()), preferred_language().as_deref())
+        language::chinese_for(bca::lang::choice_in(&bca::agent::bca_home()), preferred_language().as_deref())
     })
 }
 
@@ -753,7 +753,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let chinese = ui_chinese();
     let tr = |zh: &'static str, en: &'static str| if chinese { zh } else { en };
     let item = |id: &str, text: &str, accel: &str| MenuItemBuilder::with_id(id, text).accelerator(accel).build(app);
-    let app_menu = SubmenuBuilder::new(app, "Shifu")
+    let app_menu = SubmenuBuilder::new(app, "BC Agents")
         .about(None)
         .item(&MenuItemBuilder::with_id("check-update", tr("检查更新…", "Check for Updates…")).build(app)?)
         .separator()
@@ -804,29 +804,29 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 }
 
 fn main() {
-    shifu::platform::ensure_home();
+    bca::platform::ensure_home();
     let args: Vec<_> = std::env::args_os().collect();
     if args.len() == 2 && args[1] == "--source-version" {
-        println!("{}", shifu::SOURCE);
+        println!("{}", bca::SOURCE);
         return;
     }
     if args.get(1).is_some_and(|a| a == "--power-watchdog") {
         if let Some(file) = args.get(2) {
-            if let Err(e) = lid::watchdog(Path::new(file)) { eprintln!("Shifu 合盖恢复：{e}"); std::process::exit(1); }
+            if let Err(e) = lid::watchdog(Path::new(file)) { eprintln!("BC Agents 合盖恢复：{e}"); std::process::exit(1); }
         } else { std::process::exit(2); }
         return;
     }
     update::remember_launch_env();
     let cfg = config::init();
     // Before anything writes into the home: an existing user's home keeps starting agents as before (`bypass`),
-    // a fresh one is marked so the window asks before its first agent (`shifu::launch::settle_permissions_in`).
-    shifu::launch::settle_permissions();
+    // a fresh one is marked so the window asks before its first agent (`bca::launch::settle_permissions_in`).
+    bca::launch::settle_permissions();
     std::fs::create_dir_all(&cfg.home).unwrap_or_else(|e| panic!("cannot create {}: {e}", cfg.home.display()));
-    // Recorded for the CLI and the agents' hooks, which follow the Mac when no language is chosen (`shifu::lang`).
+    // Recorded for the CLI and the agents' hooks, which follow the Mac when no language is chosen (`bca::lang`).
     if let Some(tag) = preferred_language()
-        && let Err(e) = shifu::lang::save_system_language(&cfg.home, &tag)
+        && let Err(e) = bca::lang::save_system_language(&cfg.home, &tag)
     {
-        eprintln!("shifu-app: system language not recorded: {e}");
+        eprintln!("bca-app: system language not recorded: {e}");
     }
     // Read before the window can start an agent: one new session and the tmux server no longer looks gone.
     let power = power::Power::new(&cfg.home);
@@ -856,7 +856,7 @@ fn main() {
         .menu(build_menu)
         .on_menu_event(|app, event| {
             if let Err(e) = app.emit("menu", event.id().as_ref()) {
-                eprintln!("shifu-app: emit menu failed: {e}");
+                eprintln!("bca-app: emit menu failed: {e}");
             }
         })
         .setup(|app| {
@@ -870,14 +870,14 @@ fn main() {
             // Read the open conversations once now, so the first search does not wait (about a second for 150 MB).
             let handle = app.handle().clone();
             std::thread::spawn(move || {
-                let agents = shifu::agent::list().0;
+                let agents = bca::agent::list().0;
                 handle.state::<search::SearchCache>().warm(&search_sessions(&agents));
                 // Async question tools can be answered without changing the agent's running status.
                 // Keep this transcript work off the UI and the inbox pump's polling thread.
                 loop {
-                    let agents = shifu::agent::list().0;
+                    let agents = bca::agent::list().0;
                     let sessions: Vec<_> = agents.iter().filter_map(|agent| {
-                        if agent.kind != shifu::agent::Kind::Codex || agent.status == shifu::status::Status::Exited {
+                        if agent.kind != bca::agent::Kind::Codex || agent.status == bca::status::Status::Exited {
                             return None;
                         }
                         Some(search::Session { agent: &agent.name, kind: "codex", session_id: agent.session_id.as_deref()? })
@@ -999,11 +999,11 @@ fn main() {
             update::computer_helper_sync
         ])
         .build(context)
-        .expect("error while building Shifu")
+        .expect("error while building BC Agents")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit)
                 && let Err(e) = app.state::<power::Power>().shutdown() {
-                eprintln!("Shifu 合盖恢复：{e}");
+                eprintln!("BC Agents 合盖恢复：{e}");
             }
         });
 }
@@ -1021,11 +1021,11 @@ mod tests {
 
     #[test]
     fn only_a_cli_built_from_this_source_passes_without_a_notice() {
-        assert_eq!(cli_notice("shifu", Command::new("echo").arg(shifu::SOURCE).output()), None);
-        let other = cli_notice("/x/shifu", Command::new("echo").arg("0000000000000000").output()).unwrap();
-        assert!(other.contains("/x/shifu") && other.contains("不是同一版"));
+        assert_eq!(cli_notice("bca", Command::new("echo").arg(bca::SOURCE).output()), None);
+        let other = cli_notice("/x/bca", Command::new("echo").arg("0000000000000000").output()).unwrap();
+        assert!(other.contains("/x/bca") && other.contains("不是同一版"));
         // A CLI from before `version` existed rejects the command.
-        assert!(cli_notice("shifu", Command::new("false").output()).unwrap().contains("不是同一版"));
-        assert!(cli_notice("/no/such/shifu", Command::new("/no/such/shifu").output()).unwrap().contains("运行不了"));
+        assert!(cli_notice("bca", Command::new("false").output()).unwrap().contains("不是同一版"));
+        assert!(cli_notice("/no/such/bca", Command::new("/no/such/bca").output()).unwrap().contains("运行不了"));
     }
 }

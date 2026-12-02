@@ -12,8 +12,8 @@ const FIELDS = (): { key: keyof Theme; name: string }[] => [
   { key: "accent", name: tr("强调色", "Accent") },
 ];
 
-/** Shifu 菜单「外观…」: four presets, the three colors everything else is mixed from, then text sizes. Changes apply
- *  live. Last the language (language.ts), which applies when Shifu restarts; the panel offers the restart. */
+/** BC Agents 菜单「外观…」: four presets, the three colors everything else is mixed from, then text sizes. Changes apply
+ *  live. Last the language (language.ts), which applies when BC Agents restarts; the panel offers the restart. */
 export function showAppearancePopover(anchor: HTMLElement): void {
   const pop = document.createElement("div");
   pop.className = "popup theme-pop";
@@ -94,7 +94,7 @@ export function showAppearancePopover(anchor: HTMLElement): void {
   });
   foot.append(reset);
 
-  // Follow the Mac / English / 中文, as Shifu → Language in the menu bar.
+  // Follow the Mac / English / 中文, as BC Agents → Language in the menu bar.
   const languages = document.createElement("div");
   languages.className = "seg language-seg";
   const languageButtons = LANGUAGE_CHOICES.map((choice) => {

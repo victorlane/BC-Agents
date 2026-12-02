@@ -23,7 +23,7 @@ pub struct Proc {
 
 #[derive(Debug, Default, PartialEq)]
 pub struct Plan {
-    /// Browser helpers orphaned under launchd: stopped, they start again on the next `shifu browser` call.
+    /// Browser helpers orphaned under launchd: stopped, they start again on the next `bca browser` call.
     pub stop: Vec<i32>,
     /// The remote gateway's launchd job is restarted when its process predates the change.
     pub restart_remote: bool,
@@ -60,11 +60,11 @@ pub fn parse_ps_line(line: &str, now: SystemTime) -> Option<Proc> {
 /// Helpers that hold no chat: browser daemons, and the Computer Use helper (signed like the app, so an old copy
 /// asks for permission under the old signature too). Each starts again when next used.
 fn is_helper(command: &str) -> bool {
-    let browser = command.contains("/.shifu/")
+    let browser = command.contains("/.bca/")
         && ["playwright", "browser.cjs", "chrome-session"].iter().any(|k| command.contains(k))
-        // Started by Chrome for the extension, not by Shifu.
+        // Started by Chrome for the extension, not by BC Agents.
         && !command.contains("native-host");
-    browser || command.contains("Shifu Computer Use.app/")
+    browser || command.contains("BC Agents Computer Use.app/")
 }
 
 /// What to do, given the processes, whether the signature is known to have changed (`None`: no record yet),
@@ -81,7 +81,7 @@ pub fn plan(procs: &[Proc], changed: Option<bool>, installed_at: SystemTime, ter
     for p in procs.iter().filter(|p| stale(p)) {
         if p.ppid == 1 && is_helper(&p.command) {
             out.stop.push(p.pid);
-        } else if p.command.contains("shifu-remote serve") {
+        } else if p.command.contains("bca-remote serve") {
             out.restart_remote = true;
         } else if Some(p.pid) == terminal_server {
             out.old_terminal_server = true;
@@ -104,7 +104,7 @@ fn signer(bundle: &Path) -> Option<String> {
 /// unlike the modification time, which archives and `ditto` keep from the build.
 fn installed_at(bundle: &Path) -> Option<SystemTime> {
     let m = std::fs::metadata(bundle).ok()?;
-    let (_, _, _, (changed, _)) = shifu::platform::file_identity(&m);
+    let (_, _, _, (changed, _)) = bca::platform::file_identity(&m);
     Some(SystemTime::UNIX_EPOCH + Duration::from_secs(changed.max(0) as u64))
 }
 
@@ -120,7 +120,7 @@ fn processes() -> Vec<Proc> {
 }
 
 fn terminal_server_pid(socket: &str) -> Option<i32> {
-    let tmux = shifu::tmux::tmux_bin_for(socket);
+    let tmux = bca::tmux::tmux_bin_for(socket);
     let out = Command::new(tmux).args(["-L", socket, "display-message", "-p", "#{pid}"]).output().ok()?;
     if !out.status.success() {
         return None;
@@ -141,21 +141,21 @@ fn record_file(home: &Path) -> PathBuf {
 }
 
 fn terminal_chats(socket: &str) -> usize {
-    let tmux = shifu::tmux::tmux_bin_for(socket);
+    let tmux = bca::tmux::tmux_bin_for(socket);
     Command::new(tmux).args(["-L", socket, "list-sessions", "-F", "x"]).output()
         .map(|o| String::from_utf8_lossy(&o.stdout).lines().count()).unwrap_or(0)
 }
 
 fn act(p: &Plan) {
     for pid in &p.stop {
-        shifu::platform::terminate_pid(*pid as u32);
+        bca::platform::terminate_pid(*pid as u32);
     }
     if !p.stop.is_empty() {
-        eprintln!("shifu-app: stopped {} helper(s) left by an older build; agent browser sessions in them end", p.stop.len());
+        eprintln!("bca-app: stopped {} helper(s) left by an older build; agent browser sessions in them end", p.stop.len());
     }
     if p.restart_remote {
-        let uid = shifu::platform::user_id();
-        let target = format!("gui/{uid}/dev.longado.shifu.remote");
+        let uid = bca::platform::user_id();
+        let target = format!("gui/{uid}/eu.bmlabs.bcagents.remote");
         let _ = Command::new("/bin/launchctl").args(["kickstart", "-k", &target]).output();
     }
 }
@@ -201,7 +201,7 @@ pub fn restart_terminal_server(home: &Path, socket: &str) -> Result<(), String> 
     if let Some(installed) = std::env::current_exe().ok().and_then(|e| bundle_of(&e)).and_then(|b| installed_at(&b)) {
         act(&plan(&processes(), None, installed, None, false));
     }
-    let tmux = shifu::tmux::tmux_bin_for(socket);
+    let tmux = bca::tmux::tmux_bin_for(socket);
     if terminal_server_pid(socket).is_some() {
         let out = Command::new(tmux).args(["-L", socket, "kill-server"]).output().map_err(|e| e.to_string())?;
         if !out.status.success() {
@@ -241,24 +241,24 @@ mod tests {
         assert_eq!(parse_etime("01:02:03"), Some(Duration::from_secs(3723)));
         assert_eq!(parse_etime("9-00:00:01"), Some(Duration::from_secs(9 * 86_400 + 1)));
         assert_eq!(parse_etime("x"), None);
-        let p = parse_ps_line("57724     1 01:00 /opt/homebrew/bin/tmux -L shifu-app new-session", at(1000)).unwrap();
+        let p = parse_ps_line("57724     1 01:00 /opt/homebrew/bin/tmux -L bca-app new-session", at(1000)).unwrap();
         assert_eq!((p.pid, p.ppid, p.started), (57724, 1, at(940)));
-        assert_eq!(p.command, "/opt/homebrew/bin/tmux -L shifu-app new-session");
+        assert_eq!(p.command, "/opt/homebrew/bin/tmux -L bca-app new-session");
     }
 
     // The leftovers found on 11-29, in the four batches it took by hand.
     fn leftovers() -> Vec<Proc> {
         vec![
-            proc(10, 1, 100, "/opt/homebrew/bin/tmux -L shifu-app new-session -d"),
-            proc(11, 1, 200, "/Users/u/.shifu/remote/bin/shifu-remote serve --port 3842"),
-            proc(12, 1, 300, "node /Users/u/.shifu/browser/runtime/node_modules/playwright/cli.js run-server"),
-            proc(13, 1, 400, "node /Users/u/.shifu/browser/browser.cjs serve"),
+            proc(10, 1, 100, "/opt/homebrew/bin/tmux -L bca-app new-session -d"),
+            proc(11, 1, 200, "/Users/u/.bca/remote/bin/bca-remote serve --port 3842"),
+            proc(12, 1, 300, "node /Users/u/.bca/browser/runtime/node_modules/playwright/cli.js run-server"),
+            proc(13, 1, 400, "node /Users/u/.bca/browser/browser.cjs serve"),
             // Started the same day, before the install: the filter "before today" missed it.
-            proc(14, 1, 900, "node /Users/u/.shifu/browser/runtime/node_modules/playwright/daemon"),
+            proc(14, 1, 900, "node /Users/u/.bca/browser/runtime/node_modules/playwright/daemon"),
             // Chrome's extension host, and a chat's own child: never touched.
-            proc(15, 44555, 100, "node /Users/u/.shifu/browser-component/runtime/native-host.mjs chrome-extension://x"),
-            proc(16, 10, 100, "/Users/u/.shifu/remote/bin/shifu-remote mcp"),
-            proc(17, 1, 500, "/Users/u/Applications/Shifu Computer Use.app/Contents/MacOS/shifu-computer-use-macos --agent /tmp/x"),
+            proc(15, 44555, 100, "node /Users/u/.bca/browser-component/runtime/native-host.mjs chrome-extension://x"),
+            proc(16, 10, 100, "/Users/u/.bca/remote/bin/bca-remote mcp"),
+            proc(17, 1, 500, "/Users/u/Applications/BC Agents Computer Use.app/Contents/MacOS/bca-computer-use-macos --agent /tmp/x"),
             // Another vendor's helper with a similar name: not ours.
             proc(18, 1, 100, "/Applications/Orca.app/Contents/Resources/Orca Computer Use.app/Contents/MacOS/orca-computer-use-macos"),
         ]
@@ -292,7 +292,7 @@ mod tests {
 
     #[test]
     fn bundle_from_executable() {
-        assert_eq!(bundle_of(Path::new("/A/Shifu.app/Contents/MacOS/shifu-app")), Some(PathBuf::from("/A/Shifu.app")));
-        assert_eq!(bundle_of(Path::new("/target/debug/shifu-app")), None);
+        assert_eq!(bundle_of(Path::new("/A/BC Agents.app/Contents/MacOS/bca-app")), Some(PathBuf::from("/A/BC Agents.app")));
+        assert_eq!(bundle_of(Path::new("/target/debug/bca-app")), None);
     }
 }

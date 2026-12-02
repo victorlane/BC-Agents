@@ -30,9 +30,9 @@ export function machineCapacity({ available, cpus }) {
 }
 
 export function readCapacity(env = process.env) {
-  if (env.SHIFU_WEB_MAX_TASKS !== undefined) {
-    const limit = Number(env.SHIFU_WEB_MAX_TASKS);
-    if (!Number.isInteger(limit) || limit < 1 || limit > 32) throw new Error(tr('SHIFU_WEB_MAX_TASKS须为1到32的整数。', 'SHIFU_WEB_MAX_TASKS must be an integer from 1 to 32.'));
+  if (env.BCA_WEB_MAX_TASKS !== undefined) {
+    const limit = Number(env.BCA_WEB_MAX_TASKS);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 32) throw new Error(tr('BCA_WEB_MAX_TASKS须为1到32的整数。', 'BCA_WEB_MAX_TASKS must be an integer from 1 to 32.'));
     return { limit, basis: { override: true } };
   }
   return machineCapacity({ available: availableMemory(), cpus: os.cpus().length });

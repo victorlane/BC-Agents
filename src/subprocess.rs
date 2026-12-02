@@ -194,7 +194,7 @@ mod tests {
 
     #[test]
     fn a_timed_out_child_is_killed_and_reaped() {
-        let dir = std::env::temp_dir().join(format!("shifu-subprocess-{}-timeout", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-subprocess-{}-timeout", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let pid = dir.join("pid");
         let started = Instant::now();
@@ -207,7 +207,7 @@ mod tests {
 
     #[test]
     fn a_timed_out_group_takes_its_descendants_along() {
-        let dir = std::env::temp_dir().join(format!("shifu-subprocess-{}-group", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-subprocess-{}-group", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let pid = dir.join("pid");
         let script = format!("sleep 30 & echo $! > '{}'; wait", pid.display());

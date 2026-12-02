@@ -243,7 +243,7 @@ mod tests {
     #[test]
     fn device_is_inactive_until_approved_and_can_be_revoked() {
         let path = std::env::temp_dir().join(format!(
-            "shifu-pair-{}",
+            "bca-pair-{}",
             super::super::random_key().unwrap()
         ));
         let store = Store::new(path.clone());
@@ -281,7 +281,7 @@ mod tests {
     #[test]
     fn duplicate_device_id_does_not_replace_an_authorized_device() {
         let path = std::env::temp_dir().join(format!(
-            "shifu-pair-{}",
+            "bca-pair-{}",
             super::super::random_key().unwrap()
         ));
         let s = Store::new(path.clone());

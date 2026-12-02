@@ -42,12 +42,12 @@ mod tests {
     use super::*;
 
     fn cfg_in(dir: &std::path::Path) -> Config {
-        Config { home: dir.to_path_buf(), socket: "s".into(), shifu_bin: "shifu".into(), user_statusline: None }
+        Config { home: dir.to_path_buf(), socket: "s".into(), bca_bin: "bca".into(), user_statusline: None }
     }
 
     #[test]
     fn each_task_keeps_its_own_file_and_removal_touches_only_that_one() {
-        let dir = std::env::temp_dir().join(format!("shifu-layout-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-layout-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let cfg = cfg_in(&dir);
         assert_eq!(load(&cfg, "t-1").unwrap(), None);

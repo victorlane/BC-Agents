@@ -1,4 +1,4 @@
-//! Memory (#285): what each conversation's process tree takes, and how tight the Mac is. Shared by `shifu status`
+//! Memory (#285): what each conversation's process tree takes, and how tight the Mac is. Shared by `bca status`
 //! and the desktop app's process monitor, so both show the same numbers.
 //!
 //! A conversation's memory is summed over its pane's whole process tree (the agent plus the node, MCP servers,
@@ -179,7 +179,7 @@ impl Host {
         Host::from_sysctls(sysctl_u64("kern.memorystatus_vm_pressure_level"), sysctl_u64("hw.memsize"), sysctl_u64("kern.memorystatus_level"), swap_usage())
     }
 
-    /// One line for `shifu status`: "Mac memory tight: 70% of 24.0 GB in use, swap 5.7 of 7.0 GB".
+    /// One line for `bca status`: "Mac memory tight: 70% of 24.0 GB in use, swap 5.7 of 7.0 GB".
     pub fn summary(&self) -> String {
         let swap = if self.swap_total > 0 {
             crate::trf!("，交换 {} / {}", ", swap {} of {}", format_bytes(self.swap_used), format_bytes(self.swap_total))
@@ -368,6 +368,8 @@ mod tests {
     }
 
     #[test]
+
+    #[cfg_attr(windows, ignore = "reads processes with ps")]
     fn this_mac_answers() {
         let procs = Procs::snapshot();
         let me = std::process::id() as i32;

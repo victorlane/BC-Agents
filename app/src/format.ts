@@ -26,7 +26,7 @@ export interface AgentView {
   status_since: number;
   last_message: string | null;
   /** One line on what it waits for: the question asked, the command to approve, or the reply's closing line.
-   *  Absent in records an older `shifu` wrote. */
+   *  Absent in records an older `bca` wrote. */
   waiting_for?: string | null;
   /** Explicit unanswered questions from this local Codex session, independent of whether it is still running. */
   pending_questions?: string[];
@@ -116,7 +116,7 @@ export function viewKey(agent: Waits): ViewKey {
   return asks(agent) ? "asked" : "new";
 }
 
-/** `shifu hook` keeps this many characters of a reply in `last_message` (LAST_MESSAGE_CHARS in src/hook.rs). */
+/** `bca hook` keeps this many characters of a reply in `last_message` (LAST_MESSAGE_CHARS in src/hook.rs). */
 const SAVED_REPLY_CHARS = 300;
 
 /** A line that points at something instead of saying something: a Codex directive, a lone link, URL or path, or
@@ -129,7 +129,7 @@ export function waitingFor(agent: Pick<AgentView, "status" | "last_message" | "w
   if (agent.status !== "needs_approval" && agent.status !== "needs_reply") return "";
   if (agent.status === "needs_approval") return agent.waiting_for ?? "";
   if (agent.waiting_for && !pointsElsewhere(agent.waiting_for)) return agent.waiting_for;
-  // A record from an older `shifu`: the saved start of a reply ends where the reply does only when it was short.
+  // A record from an older `bca`: the saved start of a reply ends where the reply does only when it was short.
   const reply = agent.last_message ?? "";
   if ([...reply].length >= SAVED_REPLY_CHARS) return "";
   const lines = reply.split("\n").map((l) => l.replace(/\*\*|__|`/g, "").replace(/^[\s>#*+-]+/, "").trim()).filter((l) => l && !pointsElsewhere(l));

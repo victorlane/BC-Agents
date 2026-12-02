@@ -1,24 +1,24 @@
-//! Shifu's own Node.js, for a Mac without one: most agents' one-line installers are `npm install -g …`, so before
+//! BC Agents' own Node.js, for a Mac without one: most agents' one-line installers are `npm install -g …`, so before
 //! this a newcomer had to install Node.js by hand first.
 //!
 //! - **Where from:** the official build on nodejs.org (`https://nodejs.org/dist`). The version is the newest LTS
 //!   release in `index.json` that has this Mac's tarball, resolved when it is installed or updated, so a Node
-//!   security release needs no Shifu release; it must be Node 20+ (the browser runtime's floor).
+//!   security release needs no BC Agents release; it must be Node 20+ (the browser runtime's floor).
 //! - **Checked:** the tarball's SHA-256 must match the line for it in that release's `SHASUMS256.txt`, always fetched
-//!   from nodejs.org over HTTPS (with `index.json`): a mirror (`SHIFU_NODE_MIRROR`) only serves the tarball, never
+//!   from nodejs.org over HTTPS (with `index.json`): a mirror (`BCA_NODE_MIRROR`) only serves the tarball, never
 //!   the checksum. A mismatch deletes it and installs nothing. Every entry of the archive must lie inside its release
 //!   folder, and its `bin/node` must be a regular file there, before it is run.
-//! - **Where to:** `~/.shifu/runtime/node-<version>`, unpacked in a temporary folder beside it and renamed into
-//!   place, so the folder is either whole or not there. `~/.shifu/runtime/node` is a symlink to the version in use,
-//!   switched with one rename on update. Agents go into `~/.shifu/runtime/npm-global` (`npm install -g --prefix`).
-//!   No sudo, and nothing outside `~/.shifu/runtime` is touched: not `/usr/local`, Homebrew or the user's npm config.
-//!   Removing takes only what Shifu made there, and a runtime folder that is a symlink is refused.
-//! - **Lock:** `~/.shifu/.node-runtime.lock`, outside the folder removal deletes and never unlinked, so install,
+//! - **Where to:** `~/.bca/runtime/node-<version>`, unpacked in a temporary folder beside it and renamed into
+//!   place, so the folder is either whole or not there. `~/.bca/runtime/node` is a symlink to the version in use,
+//!   switched with one rename on update. Agents go into `~/.bca/runtime/npm-global` (`npm install -g --prefix`).
+//!   No sudo, and nothing outside `~/.bca/runtime` is touched: not `/usr/local`, Homebrew or the user's npm config.
+//!   Removing takes only what BC Agents made there, and a runtime folder that is a symlink is refused.
+//! - **Lock:** `~/.bca/.node-runtime.lock`, outside the folder removal deletes and never unlinked, so install,
 //!   update and remove always queue on the same file.
-//! - **Who wins:** both `bin` folders go at the very end of the PATH Shifu's sessions and detection use
+//! - **Who wins:** both `bin` folders go at the very end of the PATH BC Agents' sessions and detection use
 //!   (`clis::fallback_dirs`), after the user's own PATH, so a Node or agent the user installed is always found first.
-//! - **Used by:** `shifu node install|update|remove|status` and the app's setup checklist (status and remove
-//!   directly; install and update typed into a terminal tab as `shifu node …`, so the person sees it run).
+//! - **Used by:** `bca node install|update|remove|status` and the app's setup checklist (status and remove
+//!   directly; install and update typed into a terminal tab as `bca node …`, so the person sees it run).
 
 use serde::Serialize;
 use serde_json::json;
@@ -32,7 +32,7 @@ use std::time::Duration;
 pub const DIST: &str = "https://nodejs.org/dist";
 /// StepFun's Pi runtime, in its own folder (`stepfun::default_runtime_path`), pinned as docs/STEPFUN.md says.
 pub const STEPFUN_PI_INSTALL: &str =
-    "npm install --prefix \"$HOME/.local/share/shifu/stepfun\" --no-audit --no-fund --ignore-scripts @mariozechner/pi-coding-agent@0.73.1";
+    "npm install --prefix \"$HOME/.local/share/bca/stepfun\" --no-audit --no-fund --ignore-scripts @mariozechner/pi-coding-agent@0.73.1";
 /// Where a person installs Node.js themselves: what every failure points to.
 pub const DOWNLOAD_PAGE: &str = "https://nodejs.org/en/download";
 /// Free space wanted before a download: the tarball (~50 MB) and the unpacked folder (~200 MB), with room to spare.
@@ -40,16 +40,16 @@ pub const MIN_FREE: u64 = 600 * 1024 * 1024;
 /// The oldest Node the agents and the browser runtime accept.
 const MIN_MAJOR: u32 = 20;
 
-/// Shifu's runtime folders under one user home.
+/// BC Agents' runtime folders under one user home.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Layout {
     pub root: PathBuf,
 }
 
 impl Layout {
-    /// `<user_home>/.shifu/runtime`: fixed, shared by the app and the CLI whatever `SHIFU_HOME` says.
+    /// `<user_home>/.bca/runtime`: fixed, shared by the app and the CLI whatever `BCA_HOME` says.
     pub fn for_home(user_home: impl AsRef<Path>) -> Layout {
-        Layout { root: user_home.as_ref().join(".shifu/runtime") }
+        Layout { root: user_home.as_ref().join(".bca/runtime") }
     }
 
     /// For `$HOME`.
@@ -86,27 +86,27 @@ impl Layout {
         crate::clis::is_executable(&self.version_dir(&version).join("bin/node")).then_some(version)
     }
 
-    /// `path` lies inside Shifu's runtime folder.
+    /// `path` lies inside BC Agents' runtime folder.
     pub fn owns(&self, path: &Path) -> bool {
         path.starts_with(&self.root)
     }
 
-    /// `~/.shifu/.node-runtime.lock`: outside the runtime folder, so removing it never takes the lock with it.
+    /// `~/.bca/.node-runtime.lock`: outside the runtime folder, so removing it never takes the lock with it.
     pub fn lock_path(&self) -> PathBuf {
         self.root.parent().unwrap_or(Path::new("/")).join(".node-runtime.lock")
     }
 
-    /// The root is `<home>/.shifu/runtime` and, when it exists, a real folder (not a symlink to somewhere else).
+    /// The root is `<home>/.bca/runtime` and, when it exists, a real folder (not a symlink to somewhere else).
     fn check(&self) -> Result<(), String> {
         let named = self.root.file_name().is_some_and(|n| n == "runtime")
-            && self.root.parent().and_then(Path::file_name).is_some_and(|n| n == ".shifu");
+            && self.root.parent().and_then(Path::file_name).is_some_and(|n| n == ".bca");
         if !named {
-            return Err(crate::trf!("{} 不是 Shifu 的运行时目录（~/.shifu/runtime）", "{} is not Shifu's runtime folder (~/.shifu/runtime)", self.root.display()));
+            return Err(crate::trf!("{} 不是 BC Agents 的运行时目录（~/.bca/runtime）", "{} is not BC Agents' runtime folder (~/.bca/runtime)", self.root.display()));
         }
         match fs::symlink_metadata(&self.root) {
             Ok(m) if !m.file_type().is_dir() => Err(crate::trf!(
-                "{} 是链接或文件，不是 Shifu 建的目录；没有动它",
-                "{} is a link or a file, not the folder Shifu made; it was left alone",
+                "{} 是链接或文件，不是 BC Agents 建的目录；没有动它",
+                "{} is a link or a file, not the folder BC Agents made; it was left alone",
                 self.root.display()
             )),
             _ => Ok(()),
@@ -126,7 +126,7 @@ impl Layout {
     }
 }
 
-/// The folders sessions and detection look in last: agents installed with Shifu's Node, then that Node. Listed
+/// The folders sessions and detection look in last: agents installed with BC Agents' Node, then that Node. Listed
 /// whether or not they exist yet, so what an install puts there is found without a restart.
 pub fn bin_dirs(user_home: &str) -> Vec<String> {
     if user_home.is_empty() {
@@ -137,7 +137,7 @@ pub fn bin_dirs(user_home: &str) -> Vec<String> {
 }
 
 /// `path` exactly as it is (empty entries too: they are the current folder, which project-local agents rely on;
-/// a wholly empty PATH is one such entry), with Shifu's runtime folders appended when it does not list them yet.
+/// a wholly empty PATH is one such entry), with BC Agents' runtime folders appended when it does not list them yet.
 pub fn with_managed(path: &str, user_home: &str) -> String {
     let sep = crate::platform::PATH_SEP;
     let listed: Vec<&str> = path.split(sep).collect();
@@ -155,7 +155,7 @@ pub struct Platform {
 pub const DARWIN_ARM64: Platform = Platform { dist: "darwin-arm64", key: "osx-arm64-tar" };
 pub const DARWIN_X64: Platform = Platform { dist: "darwin-x64", key: "osx-x64-tar" };
 
-/// `None` off macOS: there Shifu does not offer its own Node and the person installs it.
+/// `None` off macOS: there BC Agents does not offer its own Node and the person installs it.
 pub fn platform() -> Option<Platform> {
     match (std::env::consts::OS, std::env::consts::ARCH) {
         ("macos", "aarch64") => Some(DARWIN_ARM64),
@@ -164,12 +164,12 @@ pub fn platform() -> Option<Platform> {
     }
 }
 
-/// What the checklist and `shifu node status` show.
+/// What the checklist and `bca node status` show.
 #[derive(Serialize, Debug, Clone, PartialEq)]
 pub struct Status {
-    /// Shifu can download Node for this Mac.
+    /// BC Agents can download Node for this Mac.
     pub supported: bool,
-    /// The version in use (`v22.12.0`); `None` when Shifu's Node is not installed.
+    /// The version in use (`v22.12.0`); `None` when BC Agents' Node is not installed.
     pub version: Option<String>,
     pub dir: PathBuf,
     /// The programs agents installed with it put in its `bin` (they go when it is removed).
@@ -188,7 +188,7 @@ pub fn status(layout: &Layout) -> Status {
     Status { supported: platform().is_some(), version: layout.version(), dir: layout.root.clone(), agents }
 }
 
-/// Why Shifu's Node could not be installed. Every message ends by pointing to nodejs.org, the way it was done before.
+/// Why BC Agents' Node could not be installed. Every message ends by pointing to nodejs.org, the way it was done before.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Failure {
     /// nodejs.org could not be reached (offline, DNS, a proxy, a timeout).
@@ -197,7 +197,7 @@ pub enum Failure {
     Checksum { file: String, expected: String, actual: String },
     /// Not enough free space, before or during the download or unpacking.
     DiskFull,
-    /// Shifu does not download Node for this system.
+    /// BC Agents does not download Node for this system.
     Unsupported,
     Other(String),
 }
@@ -225,11 +225,11 @@ impl Failure {
                 "The downloaded {file} does not match the SHA-256 nodejs.org publishes (expected {expected}, got {actual}); it was deleted and nothing was installed."
             ),
             Failure::DiskFull => crate::trf!(
-                "磁盘空间不够：Shifu 的 Node.js 需要约 {} MB。清出空间后再试。",
-                "Not enough disk space: Shifu's Node.js needs about {} MB. Free some space and try again.",
+                "磁盘空间不够：BC Agents 的 Node.js 需要约 {} MB。清出空间后再试。",
+                "Not enough disk space: BC Agents' Node.js needs about {} MB. Free some space and try again.",
                 MIN_FREE / (1024 * 1024)
             ),
-            Failure::Unsupported => crate::lang::tr("Shifu 只在 Mac 上下载自己的 Node.js。", "Shifu downloads its own Node.js only on a Mac.").to_string(),
+            Failure::Unsupported => crate::lang::tr("BC Agents 只在 Mac 上下载自己的 Node.js。", "BC Agents downloads its own Node.js only on a Mac.").to_string(),
             Failure::Other(detail) => crate::trf!("没装好 Node.js：{detail}", "Node.js was not installed: {detail}"),
         };
         crate::trf!("{what}\n也可以自己从 {} 安装 Node.js。", "{what}\nYou can also install Node.js yourself from {}.", DOWNLOAD_PAGE)
@@ -248,7 +248,7 @@ impl Source {
         Source { base: DIST.into() }
     }
 
-    /// Where the tarball comes from: an `https://` mirror in `mirror` (`SHIFU_NODE_MIRROR`) for people who cannot
+    /// Where the tarball comes from: an `https://` mirror in `mirror` (`BCA_NODE_MIRROR`) for people who cannot
     /// download from nodejs.org, else nodejs.org. The checksum it must match never comes from here.
     pub fn tarballs(mirror: Option<&str>) -> Source {
         let mirror = mirror.filter(|m| m.starts_with("https://")).map(|m| m.trim_end_matches('/').to_string());
@@ -283,7 +283,7 @@ pub struct Options {
 
 impl Options {
     pub fn here(progress: bool) -> Result<Options, Failure> {
-        let mirror = std::env::var("SHIFU_NODE_MIRROR").ok();
+        let mirror = std::env::var("BCA_NODE_MIRROR").ok();
         Ok(Options {
             source: Source::tarballs(mirror.as_deref()),
             checksums: Source::official(),
@@ -572,7 +572,7 @@ pub struct Installed {
     pub changed: bool,
 }
 
-/// Installs the newest LTS unless Shifu's Node is already there (then nothing is downloaded: it works offline).
+/// Installs the newest LTS unless BC Agents' Node is already there (then nothing is downloaded: it works offline).
 pub fn install(layout: &Layout, opts: &Options) -> Result<Installed, Failure> {
     let _lock = lock_root(layout)?;
     clear_leftovers(layout);
@@ -599,14 +599,14 @@ pub fn update(layout: &Layout, opts: &Options) -> Result<Installed, Failure> {
     Ok(Installed { version, previous, changed: true })
 }
 
-/// What Shifu makes in the runtime folder, and so may sweep away: `node-<version>` folders, `npm-global` and
-/// `.tmp-*` staging. The `node` link is removed on its own, only while it is a symlink (Shifu never makes anything
+/// What BC Agents makes in the runtime folder, and so may sweep away: `node-<version>` folders, `npm-global` and
+/// `.tmp-*` staging. The `node` link is removed on its own, only while it is a symlink (BC Agents never makes anything
 /// else there). Anything else is someone else's.
-fn shifu_made(name: &str) -> bool {
+fn bca_made(name: &str) -> bool {
     name == "npm-global" || name.starts_with(".tmp-") || name.strip_prefix("node-").is_some_and(|v| parse_version(v).is_some())
 }
 
-/// Removes Shifu's Node and the agents installed with it: only what Shifu made in `~/.shifu/runtime` (the folder
+/// Removes BC Agents' Node and the agents installed with it: only what BC Agents made in `~/.bca/runtime` (the folder
 /// itself too once empty). The lock file stays. Returns the version removed.
 pub fn remove(layout: &Layout) -> Result<Option<String>, String> {
     layout.check()?;
@@ -622,7 +622,7 @@ pub fn remove(layout: &Layout) -> Result<Option<String>, String> {
     }
     for entry in fs::read_dir(&layout.root).map_err(|e| e.to_string())?.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
-        if !shifu_made(&name) {
+        if !bca_made(&name) {
             continue;
         }
         let path = entry.path();
@@ -637,11 +637,11 @@ pub fn remove(layout: &Layout) -> Result<Option<String>, String> {
 /// The line that installs an agent whose installer is an `npm …` command, given the PATH it runs with:
 /// - with the user's own npm, theirs is used (for `npm install -g`, `clis::install_line`: their global folder, or
 ///   `~/.npm-global` when that is not theirs to write);
-/// - without one, on a Mac, Shifu's Node: `shifu node install` first when it is not there yet, then its npm (its
-///   own `bin` first on that one command's PATH, so npm runs on it); `install -g` goes to Shifu's prefix, an
+/// - without one, on a Mac, BC Agents' Node: `bca node install` first when it is not there yet, then its npm (its
+///   own `bin` first on that one command's PATH, so npm runs on it); `install -g` goes to BC Agents' prefix, an
 ///   install with its own `--prefix` (StepFun's Pi runtime) stays where it says;
 /// - anything else is typed as it is.
-pub fn install_line(command: &str, path: &str, user_home: &str, shifu_bin: &str, supported: bool) -> String {
+pub fn install_line(command: &str, path: &str, user_home: &str, bca_bin: &str, supported: bool) -> String {
     let Some(npm_args) = command.strip_prefix("npm ") else { return command.to_string() };
     let layout = Layout::for_home(user_home);
     match crate::clis::find_program(path, &["npm"]) {
@@ -658,35 +658,35 @@ pub fn install_line(command: &str, path: &str, user_home: &str, shifu_bin: &str,
                 None => npm_args.to_string(),
             };
             let line = format!("PATH={}:\"$PATH\" npm {args}", sh_quote(&layout.node_bin().to_string_lossy()));
-            if layout.version().is_some() { line } else { format!("{} node install && {line}", sh_quote(shifu_bin)) }
+            if layout.version().is_some() { line } else { format!("{} node install && {line}", sh_quote(bca_bin)) }
         }
     }
 }
 
-pub const USAGE: &str = "用法: shifu node install|update|remove|status [--json]
-  没有 Node.js 的 Mac 上，Shifu 自己下载一份官方 Node.js（nodejs.org 最新的 LTS 版，校验 SHA-256），
-  放在 ~/.shifu/runtime，用它把 npm 类 Agent 装进 ~/.shifu/runtime/npm-global。不用 sudo，不改系统、
+pub const USAGE: &str = "用法: bca node install|update|remove|status [--json]
+  没有 Node.js 的 Mac 上，BC Agents 自己下载一份官方 Node.js（nodejs.org 最新的 LTS 版，校验 SHA-256），
+  放在 ~/.bca/runtime，用它把 npm 类 Agent 装进 ~/.bca/runtime/npm-global。不用 sudo，不改系统、
   Homebrew 或你的 npm 设置；你自己装的 Node 和 Agent 总是优先。
   install  没装就下载（装好后不再联网）     update  换成最新的 LTS 版，已装的 Agent 保留
-  remove   删掉 Shifu 的 Node 和用它装的 Agent     status  看装了哪个版本
-  下载慢时可设 SHIFU_NODE_MIRROR=https://…（同样的目录结构）：只从镜像下载压缩包，校验值仍从 nodejs.org 取。";
+  remove   删掉 BC Agents 的 Node 和用它装的 Agent     status  看装了哪个版本
+  下载慢时可设 BCA_NODE_MIRROR=https://…（同样的目录结构）：只从镜像下载压缩包，校验值仍从 nodejs.org 取。";
 
-pub const USAGE_EN: &str = "usage: shifu node install|update|remove|status [--json]
-  On a Mac without Node.js, Shifu downloads its own copy of the official Node.js (the newest LTS on nodejs.org,
-  SHA-256 checked) into ~/.shifu/runtime and installs npm-based agents with it into ~/.shifu/runtime/npm-global.
+pub const USAGE_EN: &str = "usage: bca node install|update|remove|status [--json]
+  On a Mac without Node.js, BC Agents downloads its own copy of the official Node.js (the newest LTS on nodejs.org,
+  SHA-256 checked) into ~/.bca/runtime and installs npm-based agents with it into ~/.bca/runtime/npm-global.
   No sudo, and nothing changes in the system, Homebrew or your npm config; a Node or agent you installed always wins.
   install  download it if it is not there (no network needed after that)
   update   move to the newest LTS, keeping the agents installed with it
-  remove   delete Shifu's Node and the agents installed with it
+  remove   delete BC Agents' Node and the agents installed with it
   status   show which version is installed
-  For a faster download, set SHIFU_NODE_MIRROR=https://… (same folder layout): only the tarball comes from the
+  For a faster download, set BCA_NODE_MIRROR=https://… (same folder layout): only the tarball comes from the
   mirror; its checksum is still read from nodejs.org.";
 
 fn usage() -> &'static str {
     crate::lang::tr(USAGE, USAGE_EN)
 }
 
-/// `shifu node …`. `--json` prints one answer, `{"ok":…, "result"|"error":…}`, as `shifu browser` does.
+/// `bca node …`. `--json` prints one answer, `{"ok":…, "result"|"error":…}`, as `bca browser` does.
 pub fn run(args: &[String]) -> Result<(), String> {
     let json = args.iter().any(|a| a == "--json");
     let rest: Vec<&str> = args.iter().map(String::as_str).filter(|a| *a != "--json").collect();
@@ -706,8 +706,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 print(json!({"ok":true,"result":s}));
             } else {
                 match &s.version {
-                    Some(v) => println!("{}", crate::trf!("Shifu 的 Node.js：{v}（{}）", "Shifu's Node.js: {v} ({})", s.dir.display())),
-                    None => println!("{}", crate::lang::tr("Shifu 的 Node.js：没装（shifu node install 安装）", "Shifu's Node.js: not installed (shifu node install installs it)")),
+                    Some(v) => println!("{}", crate::trf!("BC Agents 的 Node.js：{v}（{}）", "BC Agents' Node.js: {v} ({})", s.dir.display())),
+                    None => println!("{}", crate::lang::tr("BC Agents 的 Node.js：没装（bca node install 安装）", "BC Agents' Node.js: not installed (bca node install installs it)")),
                 }
                 if !s.agents.is_empty() {
                     println!("{}", crate::trf!("用它装的：{}", "Installed with it: {}", s.agents.join(", ")));
@@ -728,9 +728,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 }
                 Ok(d) => {
                     let line = match (&d.previous, d.changed) {
-                        (_, false) => crate::trf!("Shifu 的 Node.js {} 已经是最新的。", "Shifu's Node.js {} is up to date.", d.version),
-                        (Some(old), true) => crate::trf!("Shifu 的 Node.js 从 {old} 更新到 {}。", "Shifu's Node.js was updated from {old} to {}.", d.version),
-                        (None, true) => crate::trf!("Shifu 的 Node.js {} 装好了（{}）。", "Shifu's Node.js {} is installed ({}).", d.version, layout.root.display()),
+                        (_, false) => crate::trf!("BC Agents 的 Node.js {} 已经是最新的。", "BC Agents' Node.js {} is up to date.", d.version),
+                        (Some(old), true) => crate::trf!("BC Agents 的 Node.js 从 {old} 更新到 {}。", "BC Agents' Node.js was updated from {old} to {}.", d.version),
+                        (None, true) => crate::trf!("BC Agents 的 Node.js {} 装好了（{}）。", "BC Agents' Node.js {} is installed ({}).", d.version, layout.root.display()),
                     };
                     eprintln!("{line}");
                     Ok(())
@@ -744,8 +744,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 print(json!({"ok":true,"result":{"removed":removed}}));
             } else {
                 match removed {
-                    Some(v) => println!("{}", crate::trf!("已删除 Shifu 的 Node.js {v} 和用它装的 Agent。", "Removed Shifu's Node.js {v} and the agents installed with it.")),
-                    None => println!("{}", crate::lang::tr("Shifu 的 Node.js 没装，没有要删的。", "Shifu's Node.js is not installed; nothing to remove.")),
+                    Some(v) => println!("{}", crate::trf!("已删除 BC Agents 的 Node.js {v} 和用它装的 Agent。", "Removed BC Agents' Node.js {v} and the agents installed with it.")),
+                    None => println!("{}", crate::lang::tr("BC Agents 的 Node.js 没装，没有要删的。", "BC Agents' Node.js is not installed; nothing to remove.")),
                 }
             }
             Ok(())
@@ -754,7 +754,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             println!("{}", usage());
             Ok(())
         }
-        _ => Err(crate::trf!("shifu node 不认识 {rest:?}。\n{}", "shifu node does not know {rest:?}.\n{}", usage())),
+        _ => Err(crate::trf!("bca node 不认识 {rest:?}。\n{}", "bca node does not know {rest:?}.\n{}", usage())),
     }
 }
 
@@ -769,7 +769,7 @@ mod tests {
     const VERSION: &str = "v22.99.0";
 
     fn temp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("shifu-node-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-node-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -989,18 +989,18 @@ mod tests {
     }
 
     #[test]
-    fn shifus_folders_come_after_the_users_own() {
+    fn bcas_folders_come_after_the_users_own() {
         let home = "/Users/e";
         let path = with_managed("/Users/e/.nvm/versions/node/v22.0.0/bin:/usr/bin", home);
-        assert_eq!(path, "/Users/e/.nvm/versions/node/v22.0.0/bin:/usr/bin:/Users/e/.shifu/runtime/npm-global/bin:/Users/e/.shifu/runtime/node/bin");
+        assert_eq!(path, "/Users/e/.nvm/versions/node/v22.0.0/bin:/usr/bin:/Users/e/.bca/runtime/npm-global/bin:/Users/e/.bca/runtime/node/bin");
         // In every list sessions and detection use, they are last.
         let dirs = crate::clis::fallback_dirs(home);
-        assert_eq!(&dirs[dirs.len() - 2..], ["/Users/e/.shifu/runtime/npm-global/bin", "/Users/e/.shifu/runtime/node/bin"]);
+        assert_eq!(&dirs[dirs.len() - 2..], ["/Users/e/.bca/runtime/npm-global/bin", "/Users/e/.bca/runtime/node/bin"]);
         assert!(bin_dirs("").is_empty());
     }
 
     #[test]
-    fn agents_in_shifus_prefix_are_detected_but_the_users_own_win() {
+    fn agents_in_bcas_prefix_are_detected_but_the_users_own_win() {
         let work = temp("detect");
         let home = work.join("home");
         let h = home.to_string_lossy().into_owned();
@@ -1020,7 +1020,7 @@ mod tests {
     }
 
     #[test]
-    fn npm_installs_use_the_users_npm_else_shifus_node() {
+    fn npm_installs_use_the_users_npm_else_bcas_node() {
         let work = temp("line");
         let home = work.join("home");
         let h = home.to_string_lossy().into_owned();
@@ -1028,44 +1028,44 @@ mod tests {
         let codex = "npm install -g @openai/codex";
         let q = |p: PathBuf| crate::launch::sh_quote(&p.to_string_lossy());
         let managed = format!("PATH={}:\"$PATH\" npm install -g --prefix {} @openai/codex", q(layout.node_bin()), q(layout.npm_prefix()));
-        // No npm anywhere: Shifu's Node is installed first.
-        assert_eq!(install_line(codex, "/nowhere", &h, "/A b/shifu", true), format!("'/A b/shifu' node install && {managed}"));
+        // No npm anywhere: BC Agents' Node is installed first.
+        assert_eq!(install_line(codex, "/nowhere", &h, "/A b/bca", true), format!("'/A b/bca' node install && {managed}"));
         // Not on a Mac: as it is.
-        assert_eq!(install_line(codex, "/nowhere", &h, "shifu", false), codex);
+        assert_eq!(install_line(codex, "/nowhere", &h, "bca", false), codex);
         // Other installers are never changed.
-        assert_eq!(install_line("curl -fsSL https://claude.ai/install.sh | bash", "/nowhere", &h, "shifu", true), "curl -fsSL https://claude.ai/install.sh | bash");
-        // Shifu's Node already there (its npm found on the PATH): straight to npm.
-        let node_dir = home.join(format!(".shifu/runtime/node-{VERSION}/bin"));
+        assert_eq!(install_line("curl -fsSL https://claude.ai/install.sh | bash", "/nowhere", &h, "bca", true), "curl -fsSL https://claude.ai/install.sh | bash");
+        // BC Agents' Node already there (its npm found on the PATH): straight to npm.
+        let node_dir = home.join(format!(".bca/runtime/node-{VERSION}/bin"));
         fs::create_dir_all(&node_dir).unwrap();
         for name in ["node", "npm"] {
             fs::write(node_dir.join(name), "#!/bin/sh\n").unwrap();
             fs::set_permissions(node_dir.join(name), fs::Permissions::from_mode(0o755)).unwrap();
         }
         std::os::unix::fs::symlink(format!("node-{VERSION}"), layout.node_link()).unwrap();
-        assert_eq!(install_line(codex, &with_managed("/nowhere", &h), &h, "shifu", true), managed);
+        assert_eq!(install_line(codex, &with_managed("/nowhere", &h), &h, "bca", true), managed);
         // The user's own npm wins, with its own prefix when that is writable.
         let user_bin = work.join("prefix/bin");
         fs::create_dir_all(&user_bin).unwrap();
         fs::write(user_bin.join("npm"), "#!/bin/sh\n").unwrap();
         fs::set_permissions(user_bin.join("npm"), fs::Permissions::from_mode(0o755)).unwrap();
-        assert_eq!(install_line(codex, &with_managed(&user_bin.to_string_lossy(), &h), &h, "shifu", true), codex);
+        assert_eq!(install_line(codex, &with_managed(&user_bin.to_string_lossy(), &h), &h, "bca", true), codex);
         fs::remove_dir_all(&work).unwrap();
     }
 
     #[test]
     fn empty_path_entries_are_kept_and_the_managed_bins_appended() {
-        // An empty entry is the current folder: `shifu new` relies on it for project-local agents (#287).
-        assert_eq!(with_managed(":/nowhere", "/Users/e"), ":/nowhere:/Users/e/.shifu/runtime/npm-global/bin:/Users/e/.shifu/runtime/node/bin");
-        assert_eq!(with_managed("/a::/b:", "/Users/e"), "/a::/b::/Users/e/.shifu/runtime/npm-global/bin:/Users/e/.shifu/runtime/node/bin");
+        // An empty entry is the current folder: `bca new` relies on it for project-local agents (#287).
+        assert_eq!(with_managed(":/nowhere", "/Users/e"), ":/nowhere:/Users/e/.bca/runtime/npm-global/bin:/Users/e/.bca/runtime/node/bin");
+        assert_eq!(with_managed("/a::/b:", "/Users/e"), "/a::/b::/Users/e/.bca/runtime/npm-global/bin:/Users/e/.bca/runtime/node/bin");
         // Already there: the PATH is left exactly as it is.
-        let full = "/x:/Users/e/.shifu/runtime/npm-global/bin:/Users/e/.shifu/runtime/node/bin";
+        let full = "/x:/Users/e/.bca/runtime/npm-global/bin:/Users/e/.bca/runtime/node/bin";
         assert_eq!(with_managed(full, "/Users/e"), full);
         // `PATH=''` is one empty entry, the current folder too: it is kept.
-        assert_eq!(with_managed("", "/Users/e"), ":/Users/e/.shifu/runtime/npm-global/bin:/Users/e/.shifu/runtime/node/bin");
+        assert_eq!(with_managed("", "/Users/e"), ":/Users/e/.bca/runtime/npm-global/bin:/Users/e/.bca/runtime/node/bin");
     }
 
     #[test]
-    fn remove_takes_only_what_shifu_made() {
+    fn remove_takes_only_what_bca_made() {
         let work = temp("owned");
         let fixture = Fixture::start();
         fixture.release(&work, VERSION, None);
@@ -1107,8 +1107,8 @@ mod tests {
         let elsewhere = work.join("elsewhere");
         fs::create_dir_all(elsewhere.join("node-v22.1.0")).unwrap();
         fs::write(elsewhere.join("precious"), "x").unwrap();
-        fs::create_dir_all(work.join("home/.shifu")).unwrap();
-        std::os::unix::fs::symlink(&elsewhere, work.join("home/.shifu/runtime")).unwrap();
+        fs::create_dir_all(work.join("home/.bca")).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, work.join("home/.bca/runtime")).unwrap();
         let layout = Layout::for_home(work.join("home"));
         assert!(remove(&layout).is_err());
         assert!(elsewhere.join("node-v22.1.0").is_dir() && elsewhere.join("precious").is_file());
@@ -1128,7 +1128,7 @@ mod tests {
         fixture.release(&work, VERSION, None);
         let layout = Layout::for_home(work.join("home"));
         install(&layout, &fixture.options()).unwrap();
-        let lock = work.join("home/.shifu/.node-runtime.lock");
+        let lock = work.join("home/.bca/.node-runtime.lock");
         assert!(lock.is_file());
         assert!(!layout.root.join(".lock").exists());
         remove(&layout).unwrap();
@@ -1138,18 +1138,18 @@ mod tests {
     }
 
     #[test]
-    fn stepfuns_pi_runtime_installs_with_shifus_node_into_its_own_folder() {
+    fn stepfuns_pi_runtime_installs_with_bcas_node_into_its_own_folder() {
         let spec = crate::agents_spec::AGENTS.iter().find(|a| a.id == "stepfun").unwrap();
         let pi = spec.install_command.expect("StepFun has a one-line install of its Pi runtime");
         assert_eq!(pi, STEPFUN_PI_INSTALL);
-        assert!(pi.contains("--prefix \"$HOME/.local/share/shifu/stepfun\"") && pi.contains("@mariozechner/pi-coding-agent@0.73.1"), "{pi}");
+        assert!(pi.contains("--prefix \"$HOME/.local/share/bca/stepfun\"") && pi.contains("@mariozechner/pi-coding-agent@0.73.1"), "{pi}");
         let work = temp("pi");
         let h = work.join("home").to_string_lossy().into_owned();
         let layout = Layout::for_home(&h);
-        let line = install_line(pi, "/nowhere", &h, "shifu", true);
+        let line = install_line(pi, "/nowhere", &h, "bca", true);
         let rest = pi.strip_prefix("npm ").unwrap();
-        assert_eq!(line, format!("'shifu' node install && PATH={}:\"$PATH\" npm {rest}", crate::launch::sh_quote(&layout.node_bin().to_string_lossy())));
-        assert_eq!(install_line(pi, "/nowhere", &h, "shifu", false), pi);
+        assert_eq!(line, format!("'bca' node install && PATH={}:\"$PATH\" npm {rest}", crate::launch::sh_quote(&layout.node_bin().to_string_lossy())));
+        assert_eq!(install_line(pi, "/nowhere", &h, "bca", false), pi);
         fs::remove_dir_all(&work).unwrap();
     }
 

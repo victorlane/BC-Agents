@@ -1,6 +1,6 @@
 //! 「在等你」靠的就是这些：Claude Code 和 Codex 的每个该让对话进列表的事件（要批准、提问、做完了）都把它放进去，
-//! 人回应或 Agent 接着干活后又把它拿出来。`shifu hook` 作为子进程跑，喂各家真实的 hook JSON。
-//! 需要 tmux 的那一条用独立 socket 和临时 SHIFU_HOME，不碰用户的 tmux。
+//! 人回应或 Agent 接着干活后又把它拿出来。`bca hook` 作为子进程跑，喂各家真实的 hook JSON。
+//! 需要 tmux 的那一条用独立 socket 和临时 BCA_HOME，不碰用户的 tmux。
 
 use std::fs;
 use std::io::Write;
@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 fn temp_home(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("shifu-attention-{}-{tag}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("bca-attention-{}-{tag}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("agents")).unwrap();
     dir
@@ -28,10 +28,10 @@ fn read_agent(home: &Path, name: &str) -> serde_json::Value {
 }
 
 fn spawn_hook(home: &Path, kind: &str, name: &str, event: &str, stdin: &str) -> std::process::Child {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_shifu"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_bca"))
         .args(["hook", kind, event])
-        .env("SHIFU_HOME", home)
-        .env("SHIFU_ID", name)
+        .env("BCA_HOME", home)
+        .env("BCA_ID", name)
         .env_remove("TMUX")
         .env_remove("TMUX_PANE")
         .stdin(Stdio::piped())
@@ -189,11 +189,12 @@ fn simultaneous_hooks_never_lose_the_approval() {
 }
 
 /// The app restarting while a conversation waits: everything it shows comes from the record and the live pane, so a
-/// fresh process (here `shifu status --json`, which reads the same way the app's poller does) sees the same wait.
+/// fresh process (here `bca status --json`, which reads the same way the app's poller does) sees the same wait.
 #[test]
+#[cfg_attr(windows, ignore = "psmux reports a killed pane differently from tmux")]
 fn a_waiting_conversation_is_still_waiting_after_a_restart() {
-    let socket = format!("shifu-attention-test-{}", std::process::id());
-    let tmux = shifu::tmux::find_tmux_bin();
+    let socket = format!("bca-attention-test-{}", std::process::id());
+    let tmux = bca::tmux::find_tmux_bin();
     let started = Command::new(&tmux)
         .args(["-L", &socket, "-f", "/dev/null", "new-session", "-d", "-P", "-F", "#{pane_id}", "sleep 120"])
         .output();
@@ -207,10 +208,10 @@ fn a_waiting_conversation_is_still_waiting_after_a_restart() {
         write_agent(&home, "c", "claude", "running", &pane);
         hook(&home, "claude", "c", "PermissionRequest", &claude("PermissionRequest", BASH_PUSH));
         let status = || {
-            let out = Command::new(env!("CARGO_BIN_EXE_shifu"))
+            let out = Command::new(env!("CARGO_BIN_EXE_bca"))
                 .args(["status", "--json"])
-                .env("SHIFU_HOME", &home)
-                .env("SHIFU_SOCKET", &socket)
+                .env("BCA_HOME", &home)
+                .env("BCA_SOCKET", &socket)
                 .env_remove("TMUX")
                 .output()
                 .unwrap();

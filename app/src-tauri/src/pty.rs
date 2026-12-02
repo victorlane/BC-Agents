@@ -46,7 +46,7 @@ struct Pumped {
 
 fn reap(child: &mut Box<dyn portable_pty::Child + Send + Sync>) {
     if let Err(e) = child.kill() {
-        eprintln!("shifu-app: ending an unregistered terminal client: {e}");
+        eprintln!("bca-app: ending an unregistered terminal client: {e}");
     }
     let _ = child.wait();
 }
@@ -205,7 +205,7 @@ impl Ptys {
         for s in retired {
             s.flow.close();
             if let Err(e) = s.killer.lock().unwrap().kill() {
-                eprintln!("shifu-app: retiring an old page's terminal client: {e}");
+                eprintln!("bca-app: retiring an old page's terminal client: {e}");
             }
         }
         Ok(())
@@ -676,7 +676,7 @@ mod tests {
 
     #[test]
     fn every_split_point_of_mixed_text_decodes_intact() {
-        let text = "echo 你好 shifu — 😀 café\r\n";
+        let text = "echo 你好 bca — 😀 café\r\n";
         let bytes = text.as_bytes();
         for cut in 0..=bytes.len() {
             let mut c = Utf8Chunker::default();
@@ -1103,9 +1103,9 @@ mod owners {
     #[test]
     fn a_reload_leaves_one_tmux_client_and_keeps_the_session() {
         let Some(tmux) = find_tmux() else { eprintln!("tmux not installed; skipped"); return };
-        let socket = format!("shifu-owner-test-{}", std::process::id());
+        let socket = format!("bca-owner-test-{}", std::process::id());
         let run = |args: &[&str]| std::process::Command::new(&tmux).arg("-L").arg(&socket).args(args).output().unwrap();
-        assert!(run(&["new-session", "-d", "-s", "conv", "-x", "200", "-y", "60", "yes shifu-output-that-keeps-coming"]).status.success());
+        assert!(run(&["new-session", "-d", "-s", "conv", "-x", "200", "-y", "60", "yes bca-output-that-keeps-coming"]).status.success());
         let clients = || String::from_utf8_lossy(&run(&["list-clients"]).stdout).lines().count();
         let settles = |n: usize| (0..300).any(|_| clients() == n || { std::thread::sleep(Duration::from_millis(10)); false });
         let attach_args = ["-L", socket.as_str(), "attach", "-t", "conv"];

@@ -1,7 +1,7 @@
 /** 准备情况: what a new Mac still needs (docs/ONBOARDING.md, 第 5 阶段), one row each with one action: tmux (shipped
- *  inside Shifu.app, so normally just a tick), the agent CLIs found on the PATH (`clis_detect`, file checks only)
+ *  inside BC Agents.app, so normally just a tick), the agent CLIs found on the PATH (`clis_detect`, file checks only)
  *  with Install or Sign in, browser use, Computer Use and notifications. Install, Sign in and browser setup type
- *  their command into a visible Shifu terminal tab (setup.rs), so the person sees it run and can answer it; the
+ *  their command into a visible BC Agents terminal tab (setup.rs), so the person sees it run and can answer it; the
  *  checklist steps aside meanwhile and comes back by itself once the detection sees the result. Nothing runs
  *  without a click. Shown on the empty page and in the first-run guide until ready, and from the app menu any
  *  time. */
@@ -14,8 +14,8 @@ import { tr } from "./i18n";
 export type CheckState = "ok" | "missing" | "note" | "info";
 
 /** One click: install or sign in to agent `kind`, set up browser use, set up Computer Use or allow it once set up
- *  (both install the helper Shifu carries if needed and open its permission window), open notification settings;
- *  install, update or remove Shifu's own Node.js (src/node_runtime.rs). */
+ *  (both install the helper BC Agents carries if needed and open its permission window), open notification settings;
+ *  install, update or remove BC Agents' own Node.js (src/node_runtime.rs). */
 export type SetupDo = "install" | "login" | "browser" | "computer" | "allow" | "notifications" | "node" | "node-update" | "node-remove";
 export interface SetupAction {
   do: SetupDo;
@@ -31,7 +31,7 @@ export interface CheckItem {
   action?: SetupAction;
   /** A second button (Remove next to Update). */
   also?: SetupAction;
-  /** A command to copy, only where Shifu cannot run it (tmux in a build that does not carry it). */
+  /** A command to copy, only where BC Agents cannot run it (tmux in a build that does not carry it). */
   command?: string;
   url?: string;
 }
@@ -50,12 +50,12 @@ export function setupReady(report: CliReport | null): boolean {
 /** Its one-line installer needs npm, which comes with Node. */
 const needsNode = (agent: CliFound): boolean => /^\s*(npm|npx)\s/.test(agent.install_command ?? "");
 
-/** Shifu can run its one-line installer here: it has one, and npm is there when it needs npm, or Shifu can download
- *  its own Node first (setup.rs types `shifu node install` before the npm line). */
+/** BC Agents can run its one-line installer here: it has one, and npm is there when it needs npm, or BC Agents can download
+ *  its own Node first (setup.rs types `bca node install` before the npm line). */
 const canInstall = (report: CliReport, agent: CliFound): boolean =>
   Boolean(agent.install_command) && !(needsNode(agent) && !report.npm && !report.node?.supported);
 
-/** A row for an agent that is not installed: Install when Shifu can run its installer here. */
+/** A row for an agent that is not installed: Install when BC Agents can run its installer here. */
 export function missingItem(report: CliReport, agent: CliFound): CheckItem {
   const base = { label: agent.name, state: "missing" as const, detail: tr("没装", "Not installed"), url: agent.install_url || undefined };
   return canInstall(report, agent) ? { ...base, action: { do: "install", kind: agent.kind, name: agent.name } } : base;
@@ -76,7 +76,7 @@ const missingAgents = (report: CliReport): CliFound[] => agentsOf(report).filter
 export const signInItems = (report: CliReport): CheckItem[] =>
   agentsOf(report).filter((a) => a.path !== null && a.signed_in === false).map((a) => agentItem(report, a));
 
-/** Install rows for the agents Shifu can install right now, then, without Node, one row for Node.js naming how many
+/** Install rows for the agents BC Agents can install right now, then, without Node, one row for Node.js naming how many
  *  agents wait for it. The agents with only an install page are `pageOnly`. */
 export function installItems(report: CliReport): CheckItem[] {
   const missing = missingAgents(report);
@@ -98,17 +98,17 @@ export const pageOnly = (report: CliReport): CliFound[] => missingAgents(report)
 /** "Not installed: Kimi · Antigravity": each opens its install page; null when there is none. */
 export const pageLinks = (report: CliReport): HTMLElement | null => missingLine(pageOnly(report).map((a) => ({ kind: a.kind, name: a.name })));
 
-/** Shifu's own Node.js: once installed, its version with Update and Remove; with no Node at all, Install (an
- *  npm-based agent's Install also gets it first). Nothing where Shifu cannot download Node, or the person's own
- *  Node is there and Shifu's is not. */
+/** BC Agents' own Node.js: once installed, its version with Update and Remove; with no Node at all, Install (an
+ *  npm-based agent's Install also gets it first). Nothing where BC Agents cannot download Node, or the person's own
+ *  Node is there and BC Agents' is not. */
 export function nodeItem(report: CliReport): CheckItem | null {
   const node = report.node;
   if (!node?.supported) return null;
   if (node.version) {
     const own = Boolean(report.npm && node.dir && !report.npm.startsWith(node.dir));
     const detail = own
-      ? tr(`${node.version}，Shifu 自带；你自己的 Node 优先`, `${node.version}, Shifu's own; your own Node comes first`)
-      : tr(`${node.version}，Shifu 自带`, `${node.version}, Shifu's own`);
+      ? tr(`${node.version}，BC Agents 自带；你自己的 Node 优先`, `${node.version}, BC Agents' own; your own Node comes first`)
+      : tr(`${node.version}，BC Agents 自带`, `${node.version}, BC Agents' own`);
     return {
       label: "Node.js",
       state: "ok",
@@ -121,7 +121,7 @@ export function nodeItem(report: CliReport): CheckItem | null {
   return {
     label: "Node.js",
     state: "info",
-    detail: tr("没装；装 npm 类 Agent 时 Shifu 会自己下载", "Not installed; Shifu downloads it when an npm-based agent needs it"),
+    detail: tr("没装；装 npm 类 Agent 时 BC Agents 会自己下载", "Not installed; BC Agents downloads it when an npm-based agent needs it"),
     action: { do: "node", kind: "", name: "Node.js" },
     url: NODE_URL,
   };
@@ -356,7 +356,7 @@ function row(item: CheckItem, overlay: HTMLElement | null, repaint: () => void):
     });
     head.append(go);
   }
-  // nodejs.org stays next to Shifu's own Install: the way to do it by hand when the download cannot be made.
+  // nodejs.org stays next to BC Agents' own Install: the way to do it by hand when the download cannot be made.
   if (item.url && (!item.action || !overlay || item.action.do === "node")) {
     const url = item.url;
     const link = button(item.url === NODE_URL ? "nodejs.org" : tr("安装说明", "Install guide"), "link-btn", () => pathOpen(url).catch(reportError));
@@ -377,9 +377,9 @@ function row(item: CheckItem, overlay: HTMLElement | null, repaint: () => void):
   return li;
 }
 
-/** What removing Shifu's Node also removes. */
+/** What removing BC Agents' Node also removes. */
 export function removeWarning(agents: string[]): string {
-  if (agents.length === 0) return tr("移除 Shifu 自带的 Node.js？", "Remove Shifu's own Node.js?");
+  if (agents.length === 0) return tr("移除 BC Agents 自带的 Node.js？", "Remove BC Agents' own Node.js?");
   const names = agents.join(tr("、", ", "));
   return tr(`连同用它装的 ${names} 一起移除？`, `Remove it along with ${names}, installed with it?`);
 }

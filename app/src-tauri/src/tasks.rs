@@ -1,11 +1,11 @@
 //! Projects and tasks (APP-SPEC-B1). A task is a named set of agents started in one project folder; a project is
 //! just a folder that has tasks. Stored in `<home>/tasks.json`, written only by the app (hooks never touch it).
 
-use shifu::platform::Canonical;
+use bca::platform::Canonical;
 use crate::config::{Config, write_atomic};
 use crate::{layout, session};
 use serde::{Deserialize, Serialize};
-use shifu::agent::{self, Res};
+use bca::agent::{self, Res};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Mutex;
@@ -119,7 +119,7 @@ pub fn adopt_orphans(mut file: TaskFile, agents: &[AgentRef], now_ms: u64) -> Ta
     file
 }
 
-/// Mends names that point at the wrong agent. An agent's record can be deleted outside the app (`shifu act close`
+/// Mends names that point at the wrong agent. An agent's record can be deleted outside the app (`bca act close`
 /// in one of its sessions, say) while a task still lists its name; a later agent could then get the same name and
 /// belong to two tasks (11-21: claude-Workspace-10 in both LLL and Nalu Lab). `gone(name)` says the record no
 /// longer exists: such names are dropped. A name still in several tasks stays only in the newest task made no
@@ -265,7 +265,7 @@ pub(super) fn file_path(cfg: &Config) -> std::path::PathBuf {
 
 pub fn read(cfg: &Config) -> Res<Option<TaskFile>> {
     let path = file_path(cfg);
-    let Some(text) = shifu::app_session::read_optional_text(&path)
+    let Some(text) = bca::app_session::read_optional_text(&path)
         .map_err(|e| format!("read {} failed: {e}", path.display()))? else { return Ok(None) };
     serde_json::from_str(&text).map(Some).map_err(|e| format!("{} is not valid: {e}", path.display()))
 }
@@ -644,9 +644,9 @@ mod tests {
 
     #[test]
     fn file_round_trips_and_matches_the_spec_shape() {
-        let dir = std::env::temp_dir().join(format!("shifu-tasks-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-tasks-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let cfg = Config { home: dir.clone(), socket: "s".into(), shifu_bin: "shifu".into(), user_statusline: None };
+        let cfg = Config { home: dir.clone(), socket: "s".into(), bca_bin: "bca".into(), user_statusline: None };
         assert_eq!(read(&cfg).unwrap(), None);
         let file = TaskFile { current: Some("t-1".into()), tasks: vec![task("t-1", "/w/中文", 7, &["claude-a"])], ..Default::default() };
         write(&cfg, &file).unwrap();
@@ -763,12 +763,12 @@ mod tests {
     }
 
     fn scratch(tag: &str) -> (Config, String) {
-        let home = std::env::temp_dir().join(format!("shifu-tasks-{tag}-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("bca-tasks-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         let project = home.join("project");
         std::fs::create_dir_all(&project).unwrap();
         let project = project.canonical().unwrap().to_string_lossy().into_owned();
-        (Config { home, socket: "s".into(), shifu_bin: "shifu".into(), user_statusline: None }, project)
+        (Config { home, socket: "s".into(), bca_bin: "bca".into(), user_statusline: None }, project)
     }
 
     #[test]
@@ -782,7 +782,7 @@ mod tests {
             let launch = threads.spawn(move || tasks.create_via(cfg, project, "slow", move |_| {
                 started.send(()).unwrap();
                 held.recv().ok();
-                Ok("shifu-test-slow-launch".to_string())
+                Ok("bca-test-slow-launch".to_string())
             }));
             starts.recv().unwrap();
             // tmux is still starting the agent: the window's own reads and edits answer at once.
@@ -794,10 +794,10 @@ mod tests {
             assert_eq!(loaded, Ok(0));
             release.send(()).unwrap();
             let changed = launch.join().unwrap().unwrap();
-            assert_eq!(changed.agent.as_deref(), Some("shifu-test-slow-launch"));
+            assert_eq!(changed.agent.as_deref(), Some("bca-test-slow-launch"));
             let file = read(cfg).unwrap().unwrap();
             assert_eq!(file.tasks.len(), 1);
-            assert_eq!(file.tasks[0].agents, ["shifu-test-slow-launch"]);
+            assert_eq!(file.tasks[0].agents, ["bca-test-slow-launch"]);
         });
         let _ = std::fs::remove_dir_all(&cfg.home);
     }
@@ -810,7 +810,7 @@ mod tests {
         let launch = |_: &str| {
             let n = launches.fetch_add(1, Ordering::SeqCst);
             std::thread::sleep(std::time::Duration::from_millis(150));
-            Ok(format!("shifu-test-pinned-{n}"))
+            Ok(format!("bca-test-pinned-{n}"))
         };
         std::thread::scope(|threads| {
             let a = threads.spawn(|| tasks.open_pinned_via(&cfg, &project, "PM", launch));

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build a self-contained arm64 tmux for Shifu.app (Contents/Resources/bin/tmux).
+# Build a self-contained arm64 tmux for BC Agents.app (Contents/Resources/bin/tmux).
 # libevent, utf8proc and jemalloc are linked statically; ncurses and libSystem come from macOS (/usr/lib).
 # Output: target/tmux.noindex/tmux and target/tmux.noindex/licenses/; the last stdout line is the binary's path.
 set -euo pipefail

@@ -1,7 +1,7 @@
 //! 和 tmux 打交道：专用 socket、专用配置、起服务、窗格查询。
 
 use crate::platform::Canonical;
-use crate::agent::{self, Agent, PaneInfo, Res, now_secs, shifu_home};
+use crate::agent::{self, Agent, PaneInfo, Res, now_secs, bca_home};
 use crate::launch::{sh_quote, tmux_dq};
 use crate::status::Status;
 use crate::tabs::{window_status_current_format, window_status_format};
@@ -11,11 +11,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-pub const SESSION: &str = "shifu";
+pub const SESSION: &str = "bca";
 pub const SIDEBAR_WIDTH: &str = "32";
 
-/// The scope flag for Shifu's own per-pane options (`@shifu_status`…). psmux, the tmux of Windows, has no pane-scoped
-/// user options; there each agent's pane is alone in its window, so the window carries them and `#{@shifu_…}` in a
+/// The scope flag for BC Agents' own per-pane options (`@bca_status`…). psmux, the tmux of Windows, has no pane-scoped
+/// user options; there each agent's pane is alone in its window, so the window carries them and `#{@bca_…}` in a
 /// pane's format still reads them.
 pub const USER_PANE_SCOPE: &str = if cfg!(windows) { "-w" } else { "-p" };
 
@@ -34,17 +34,17 @@ pub struct Tmux {
     conf: PathBuf,
 }
 
-/// Which tmux to run, for the server on `SHIFU_SOCKET` (default `shifu`). See `tmux_bin_for`.
+/// Which tmux to run, for the server on `BCA_SOCKET` (default `bca`). See `tmux_bin_for`.
 pub fn find_tmux_bin() -> PathBuf {
-    let socket = std::env::var("SHIFU_SOCKET").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "shifu".to_string());
+    let socket = std::env::var("BCA_SOCKET").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "bca".to_string());
     tmux_bin_for(&socket)
 }
 
-/// Which tmux to run for the server on `socket`: `SHIFU_TMUX`; else, while that server runs, the tmux Shifu started
+/// Which tmux to run for the server on `socket`: `BCA_TMUX`; else, while that server runs, the tmux BC Agents started
 /// it with (a different tmux may not talk to it); else the person's own (Homebrew, /usr/local, PATH); else the one
-/// shipped with Shifu (`bundled_tmux`); else a bare `tmux`.
+/// shipped with BC Agents (`bundled_tmux`); else a bare `tmux`.
 pub fn tmux_bin_for(socket: &str) -> PathBuf {
-    if let Some(p) = std::env::var_os("SHIFU_TMUX").filter(|p| !p.is_empty()) {
+    if let Some(p) = std::env::var_os("BCA_TMUX").filter(|p| !p.is_empty()) {
         return PathBuf::from(p);
     }
     let started = fs::read_to_string(started_with_file()).ok().map(|s| PathBuf::from(s.trim()));
@@ -74,14 +74,14 @@ fn is_executable(path: &Path) -> bool {
     crate::clis::is_executable(path)
 }
 
-/// The tmux shipped with Shifu, next to this executable: `Shifu.app/Contents/Resources/bin/tmux` (beside the
+/// The tmux shipped with BC Agents, next to this executable: `BC Agents.app/Contents/Resources/bin/tmux` (beside the
 /// bundled CLI, or found from the app's own `Contents/MacOS`), or the download package's `bin/tmux`; for a CLI
-/// installed on its own (`~/.cargo/bin/shifu`), an installed Shifu.app's.
+/// installed on its own (`~/.cargo/bin/bca`), an installed BC Agents.app's.
 pub fn bundled_tmux() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?;
     let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
-    let app = "Applications/Shifu.app/Contents/Resources/bin/tmux";
+    let app = "Applications/BC Agents.app/Contents/Resources/bin/tmux";
     [dir.join("tmux"), dir.join("../Resources/bin/tmux"), home.join(app), Path::new("/").join(app)]
         .into_iter()
         .find(|p| is_executable(p))
@@ -94,20 +94,20 @@ fn socket_path(socket: &str) -> PathBuf {
     dir.join(format!("tmux-{}", crate::platform::user_id())).join(socket)
 }
 
-/// Names the tmux that started this home's server (written when Shifu starts it).
+/// Names the tmux that started this home's server (written when BC Agents starts it).
 fn started_with_file() -> PathBuf {
-    shifu_home().join("tmux-bin")
+    bca_home().join("tmux-bin")
 }
 
 impl Tmux {
-    /// The tmux program this server is driven with (Shifu's bundled one, when that is the one in use).
+    /// The tmux program this server is driven with (BC Agents' bundled one, when that is the one in use).
     pub fn bin(&self) -> &Path {
         &self.bin
     }
 
     pub fn from_env() -> Tmux {
-        let socket = std::env::var("SHIFU_SOCKET").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "shifu".to_string());
-        Tmux { bin: tmux_bin_for(&socket), socket, conf: shifu_home().join("tmux.conf") }
+        let socket = std::env::var("BCA_SOCKET").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "bca".to_string());
+        Tmux { bin: tmux_bin_for(&socket), socket, conf: bca_home().join("tmux.conf") }
     }
 
     fn command(&self) -> Command {
@@ -150,9 +150,9 @@ impl Tmux {
     }
 
     /// Held by every launch on this socket from its look at the panes (or at whether the server runs) until its
-    /// new pane is on its record, or rolled back: the desktop's `start_session` and `shifu new` alike. Otherwise a
+    /// new pane is on its record, or rolled back: the desktop's `start_session` and `bca new` alike. Otherwise a
     /// launch holding a "no server" answer from a moment ago takes a pane another launch just recorded for lost.
-    /// The file sits beside tmux's socket, so every Shifu home using this server shares it. Released on drop or
+    /// The file sits beside tmux's socket, so every BC Agents home using this server shares it. Released on drop or
     /// when the process dies.
     pub fn start_lock(&self) -> Res<fs::File> {
         let socket = socket_path(&self.socket);
@@ -160,7 +160,7 @@ impl Tmux {
         // tmux makes this folder itself with these permissions, and refuses one others can open.
         crate::platform::create_dir_mode(&dir, 0o700)
             .map_err(|e| format!("create {} failed: {e}", dir.display()))?;
-        let path = dir.join(format!("{}.shifu-start.lock", self.socket));
+        let path = dir.join(format!("{}.bca-start.lock", self.socket));
         let file = fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path)
             .map_err(|e| format!("open {} failed: {e}", path.display()))?;
         file.lock().map_err(|e| format!("lock {} failed: {e}", path.display()))?;
@@ -229,9 +229,9 @@ impl Tmux {
     }
 
     /// Ensure the CLI workbench exists, starting tmux if needed. The caller holds `start_lock`.
-    pub fn ensure_session(&self, cwd: &Path, shifu: &Path) -> Res<()> {
-        let shifu_str = shifu.to_string_lossy();
-        let conf = conf_text(&shifu_str, &self.bin.to_string_lossy());
+    pub fn ensure_session(&self, cwd: &Path, bca: &Path) -> Res<()> {
+        let bca_str = bca.to_string_lossy();
+        let conf = conf_text(&bca_str, &self.bin.to_string_lossy());
         if self.run(["has-session", "-t", &format!("={SESSION}")]).is_ok() {
             // 服务已在跑：升级后配置变了就写回并重新载入，不用重启 tmux（agent 照跑）
             if fs::read_to_string(&self.conf).ok().as_deref() != Some(conf.as_str()) {
@@ -241,7 +241,7 @@ impl Tmux {
             return Ok(());
         }
         self.forget_lost_panes(None)?;
-        let home = shifu_home();
+        let home = bca_home();
         fs::create_dir_all(&home).map_err(|e| crate::trf!("创建 {} 失败: {e}", "Could not create {}: {e}", home.display()))?;
         fs::write(&self.conf, &conf).map_err(|e| crate::trf!("写 {} 失败: {e}", "Could not write {}: {e}", self.conf.display()))?;
 
@@ -252,7 +252,7 @@ impl Tmux {
             cmd.args(["-x", &w.to_string(), "-y", &h.to_string()]);
         }
         let shell_pane = run_command(cmd)?;
-        self.run(["split-window", "-h", "-b", "-l", SIDEBAR_WIDTH, "-t", &shell_pane, &sidebar_command(&shifu_str)])?;
+        self.run(["split-window", "-h", "-b", "-l", SIDEBAR_WIDTH, "-t", &shell_pane, &sidebar_command(&bca_str)])?;
         self.run(["select-pane", "-t", &shell_pane])?;
         Ok(())
     }
@@ -264,7 +264,7 @@ impl Tmux {
 /// - 从 Claude Code 会话里起服务时会带上 CLAUDECODE、CLAUDE_CODE_CHILD_SESSION、CLAUDE_PID、
 ///   CLAUDE_EFFORT 等；新开的 Claude 会因此停存会话记录、沿用父会话的设置（11-06 实测）。
 ///   CLAUDE_CONFIG_DIR、CODEX_HOME 是用户自己的配置位置，保留。
-/// - 从 Orca 终端里起服务时会带上 ORCA_AGENT_HOOK_* 等，Shifu 里的 agent 会把状态报给 Orca 那个窗格；
+/// - 从 Orca 终端里起服务时会带上 ORCA_AGENT_HOOK_* 等，BC Agents 里的 agent 会把状态报给 Orca 那个窗格；
 ///   Orca 的 tmux 替身目录在 PATH 最前面，去掉 ORCA_ 变量后它会直接报错，所以一并从 PATH 拿掉。
 fn server_env_changes(vars: &[(String, String)]) -> (Vec<String>, Option<String>) {
     let drop_var = |key: &str| {
@@ -280,7 +280,7 @@ fn server_env_changes(vars: &[(String, String)]) -> (Vec<String>, Option<String>
     (removed, path)
 }
 
-/// `path` without Orca's tmux stand-in folder, as the server's PATH is started (`server_env_changes`). `shifu new`
+/// `path` without Orca's tmux stand-in folder, as the server's PATH is started (`server_env_changes`). `bca new`
 /// gives a new pane this of its own PATH, so what it checked is what the pane runs.
 pub fn without_orca_bin(path: &str) -> String {
     path.split(crate::platform::PATH_SEP).filter(|d| !d.trim_end_matches('/').ends_with("/.orca/claude-agent-teams-bin")).collect::<Vec<_>>().join(&crate::platform::PATH_SEP.to_string())
@@ -301,33 +301,33 @@ pub fn run_command(mut cmd: Command) -> Res<String> {
     }
 }
 
-pub fn sidebar_command(shifu: &str) -> String {
-    crate::launch::shell_line(&[], &[sh_quote(shifu), "sidebar".into()])
+pub fn sidebar_command(bca: &str) -> String {
+    crate::launch::shell_line(&[], &[sh_quote(bca), "sidebar".into()])
 }
 
-/// `command-prompt` 用的模板：把两个回答交给 `shifu new`。
+/// `command-prompt` 用的模板：把两个回答交给 `bca new`。
 /// 回答不直接拼进 shell 命令：`%1%` 由 tmux 转义后存进选项，run-shell 再用 `#{q:…}` 取出并按 shell 规则转义，
-/// 所以目录里的 `'` `"` `$` `;` `#` 和空格都原样传到 `shifu new`，跑不出 shell。
-pub fn new_prompt_template(shifu: &str) -> String {
-    let run = format!("{} new #{{q:@shifu_new_agent}} #{{q:@shifu_new_dir}} --focus", sh_quote(&shifu.replace('#', "##")));
-    format!("set -g @shifu_new_agent \"%1%\" ; set -g @shifu_new_dir \"%2%\" ; run-shell {}", tmux_dq(&run))
+/// 所以目录里的 `'` `"` `$` `;` `#` 和空格都原样传到 `bca new`，跑不出 shell。
+pub fn new_prompt_template(bca: &str) -> String {
+    let run = format!("{} new #{{q:@bca_new_agent}} #{{q:@bca_new_dir}} --focus", sh_quote(&bca.replace('#', "##")));
+    format!("set -g @bca_new_agent \"%1%\" ; set -g @bca_new_dir \"%2%\" ; run-shell {}", tmux_dq(&run))
 }
 
-pub fn conf_text(shifu: &str, tmux_bin: &str) -> String {
+pub fn conf_text(bca: &str, tmux_bin: &str) -> String {
     // 拖标签：tmux 自带的 `MouseDrag1Status swap-window -d -t=` 在 3.6a 里不动（鼠标事件里 -s 和 -t 都是鼠标下那一页）。
     // 改成按下时记住这一页，松开时用 run-shell 拿鼠标下那一页的 id 对调。11-06 用模拟鼠标实测可用。
     let t = sh_quote(tmux_bin);
     // 像浏览器标签一样「插到那个位置」：往左拖插在目标前面，往右拖插在后面，其他页顺次挪开。
     // 不用 shell 变量：tmux 会在双引号里展开 `$`。
     let tm = format!("{t} -S '#{{socket_path}}'");
-    let src = "'#{@shifu_drag_src}'";
+    let src = "'#{@bca_drag_src}'";
     let drag_end = format!(
-        "[ {src} = '#{{window_id}}' ] || {{ if [ '#{{@shifu_drag_idx}}' -gt '#{{window_index}}' ]; then {tm} move-window -b -s {src} -t '#{{window_id}}'; else {tm} move-window -a -s {src} -t '#{{window_id}}'; fi && {tm} select-window -t {src}; }}"
+        "[ {src} = '#{{window_id}}' ] || {{ if [ '#{{@bca_drag_idx}}' -gt '#{{window_index}}' ]; then {tm} move-window -b -s {src} -t '#{{window_id}}'; else {tm} move-window -a -s {src} -t '#{{window_id}}'; fi && {tm} select-window -t {src}; }}"
     );
     let drag_end = tmux_dq(&drag_end);
-    let jump = tmux_dq(&format!("{} jump", sh_quote(shifu)));
-    let new_binding = tmux_dq(&new_prompt_template(shifu));
-    let tally = tmux_dq(&format!("#({} tally) ", sh_quote(shifu)));
+    let jump = tmux_dq(&format!("{} jump", sh_quote(bca)));
+    let new_binding = tmux_dq(&new_prompt_template(bca));
+    let tally = tmux_dq(&format!("#({} tally) ", sh_quote(bca)));
     let tab = tmux_dq(&window_status_format());
     let tab_current = tmux_dq(&window_status_current_format());
     let dir_prompt = crate::lang::tr("agent:,目录:", "agent:,folder:");
@@ -346,7 +346,7 @@ set -g set-clipboard on
 set -g renumber-windows on
 set -g base-index 1
 set -g status-style "bg=default,fg=colour244"
-set -g status-left " shifu "
+set -g status-left " bca "
 set -g status-interval 2
 set -g status-right {tally}
 set -g window-status-format {tab}
@@ -355,7 +355,7 @@ set -g pane-border-style "fg=colour238"
 set -g pane-active-border-style "fg=colour244"
 bind j run-shell {jump}
 bind s select-pane -t :.0
-bind -n MouseDown1Status select-window -t= \; set -gF @shifu_drag_src "#{{window_id}}" \; set -gF @shifu_drag_idx "#{{window_index}}"
+bind -n MouseDown1Status select-window -t= \; set -gF @bca_drag_src "#{{window_id}}" \; set -gF @bca_drag_idx "#{{window_index}}"
 bind -n MouseDragEnd1Status run-shell {drag_end}
 bind n command-prompt -p "{dir_prompt}" -I "claude,#{{pane_current_path}}" {new_binding}
 set-hook -g client-attached "resize-pane -t :.0 -x {SIDEBAR_WIDTH}"
@@ -453,10 +453,10 @@ mod tests {
 
     #[test]
     fn only_a_missing_server_counts_as_no_panes() {
-        assert!(reports_no_server("\"tmux\" 失败: no server running on /private/tmp/tmux-501/shifu"));
-        assert!(reports_no_server("\"tmux\" 失败: error connecting to /private/tmp/tmux-501/shifu (No such file or directory)"));
+        assert!(reports_no_server("\"tmux\" 失败: no server running on /private/tmp/tmux-501/bca"));
+        assert!(reports_no_server("\"tmux\" 失败: error connecting to /private/tmp/tmux-501/bca (No such file or directory)"));
         assert!(!reports_no_server("\"tmux\" 失败: lost server"));
-        assert!(!reports_no_server("\"tmux\" 失败: error connecting to /private/tmp/tmux-501/shifu (Resource temporarily unavailable)"));
+        assert!(!reports_no_server("\"tmux\" 失败: error connecting to /private/tmp/tmux-501/bca (Resource temporarily unavailable)"));
         assert!(!reports_no_server("无法运行 \"tmux\": Too many open files (os error 24)"));
     }
 
@@ -491,7 +491,7 @@ mod tests {
 
     #[test]
     fn a_running_server_keeps_its_tmux_then_the_persons_own_then_the_bundled_one() {
-        let dir = std::env::temp_dir().join(format!("shifu-tmux-choice-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-tmux-choice-{}", std::process::id()));
         let (mine, bundled) = (dir.join("mine"), dir.join("bundled"));
         fs::create_dir_all(&mine).unwrap();
         fs::create_dir_all(&bundled).unwrap();
@@ -519,45 +519,45 @@ mod tests {
     #[test]
     fn prompt_template_shape() {
         assert_eq!(
-            new_prompt_template("/p/shifu"),
-            "set -g @shifu_new_agent \"%1%\" ; set -g @shifu_new_dir \"%2%\" ; run-shell \"'/p/shifu' new #{q:@shifu_new_agent} #{q:@shifu_new_dir} --focus\""
+            new_prompt_template("/p/bca"),
+            "set -g @bca_new_agent \"%1%\" ; set -g @bca_new_dir \"%2%\" ; run-shell \"'/p/bca' new #{q:@bca_new_agent} #{q:@bca_new_dir} --focus\""
         );
     }
 
     #[test]
     fn prompt_answers_never_land_in_the_shell_command() {
         // 回答只经 tmux 转义后的选项和 #{q:…} 进入 shell，模板里没有直接拼进去的 %1 %2
-        let t = new_prompt_template("/p/it's #x/shifu");
+        let t = new_prompt_template("/p/it's #x/bca");
         let run = t.split(" ; ").last().unwrap();
         assert!(run.starts_with("run-shell ") && !run.contains("%1") && !run.contains("%2"), "{run}");
-        // shifu 的路径本身也加引号，`#` 不被 run-shell 当成格式
-        assert!(run.contains(r#"'/p/it'\\''s ##x/shifu' new"#), "{run}");
+        // bca 的路径本身也加引号，`#` 不被 run-shell 当成格式
+        assert!(run.contains(r#"'/p/it'\\''s ##x/bca' new"#), "{run}");
     }
 
     #[test]
     fn conf_has_required_bindings() {
-        let c = conf_text("/p/shifu", "/opt/tmux");
+        let c = conf_text("/p/bca", "/opt/tmux");
         // 拖标签：按下时记住按的是哪一页，松开时和鼠标下面那一页对调，焦点跟着被拖的页
         assert!(c.contains(
-            "bind -n MouseDown1Status select-window -t= \\; set -gF @shifu_drag_src \"#{window_id}\" \\; set -gF @shifu_drag_idx \"#{window_index}\"\n"
+            "bind -n MouseDown1Status select-window -t= \\; set -gF @bca_drag_src \"#{window_id}\" \\; set -gF @bca_drag_idx \"#{window_index}\"\n"
         ));
         let end = c.lines().find(|l| l.starts_with("bind -n MouseDragEnd1Status run-shell ")).expect("drag end binding");
         // 拖到左边插在前面（-b），拖到右边插在后面（-a），拖回自己不动，焦点跟着被拖的页
         for part in [
-            "[ '#{@shifu_drag_src}' = '#{window_id}' ] ||",
-            "if [ '#{@shifu_drag_idx}' -gt '#{window_index}' ]",
-            "'/opt/tmux' -S '#{socket_path}' move-window -b -s '#{@shifu_drag_src}' -t '#{window_id}'",
-            "'/opt/tmux' -S '#{socket_path}' move-window -a -s '#{@shifu_drag_src}' -t '#{window_id}'",
-            "'/opt/tmux' -S '#{socket_path}' select-window -t '#{@shifu_drag_src}'",
+            "[ '#{@bca_drag_src}' = '#{window_id}' ] ||",
+            "if [ '#{@bca_drag_idx}' -gt '#{window_index}' ]",
+            "'/opt/tmux' -S '#{socket_path}' move-window -b -s '#{@bca_drag_src}' -t '#{window_id}'",
+            "'/opt/tmux' -S '#{socket_path}' move-window -a -s '#{@bca_drag_src}' -t '#{window_id}'",
+            "'/opt/tmux' -S '#{socket_path}' select-window -t '#{@bca_drag_src}'",
         ] {
             assert!(end.contains(part), "{part}");
         }
         assert!(!end.contains("\\$") && !end.contains("swap-window"));
         assert!(!c.contains("MouseDrag1Status"));
-        assert!(c.contains("bind j run-shell \"'/p/shifu' jump\"\n"));
+        assert!(c.contains("bind j run-shell \"'/p/bca' jump\"\n"));
         assert!(c.contains("bind s select-pane -t :.0\n"));
         assert!(c.contains(
-            "bind n command-prompt -p \"agent:,目录:\" -I \"claude,#{pane_current_path}\" \"set -g @shifu_new_agent \\\"%1%\\\" ; set -g @shifu_new_dir \\\"%2%\\\" ; run-shell \\\"'/p/shifu' new #{q:@shifu_new_agent} #{q:@shifu_new_dir} --focus\\\"\"\n"
+            "bind n command-prompt -p \"agent:,目录:\" -I \"claude,#{pane_current_path}\" \"set -g @bca_new_agent \\\"%1%\\\" ; set -g @bca_new_dir \\\"%2%\\\" ; run-shell \\\"'/p/bca' new #{q:@bca_new_agent} #{q:@bca_new_dir} --focus\\\"\"\n"
         ));
         // 窗口大小变了（attach、拖动窗口、切到别的 agent 窗口）都把侧栏拉回固定宽度，不按比例拉伸
         for hook in ["client-attached", "window-resized", "after-select-window"] {
@@ -566,9 +566,9 @@ mod tests {
         assert!(!c.contains("pane-base-index"));
         // 标签栏：每页的圆点和页名，右边是「在等你」的数量，每 2 秒刷新
         assert!(c.contains("set -g status-interval 2\n"));
-        assert!(c.contains("set -g status-right \"#('/p/shifu' tally) \"\n"));
+        assert!(c.contains("set -g status-right \"#('/p/bca' tally) \"\n"));
         let tab_line = c.lines().find(|l| l.starts_with("set -g window-status-format ")).unwrap();
-        assert!(tab_line.contains("#{P:") && tab_line.contains("#{@shifu_status}") && tab_line.ends_with("#W\""), "{tab_line}");
+        assert!(tab_line.contains("#{P:") && tab_line.contains("#{@bca_status}") && tab_line.ends_with("#W\""), "{tab_line}");
         let current_line = c.lines().find(|l| l.starts_with("set -g window-status-current-format ")).unwrap();
         assert!(current_line.contains("#{P:") && current_line.ends_with("#[fg=colour255,bold] #W\""), "{current_line}");
         assert!(c.contains("set -g base-index 1\n"));

@@ -12,7 +12,7 @@ pub struct Jump {
     pub agent: String,
 }
 
-/// A notification Shifu sent. `mac-notification-sys` gives no handle on it, so it is found in Notification Center
+/// A notification BC Agents sent. `mac-notification-sys` gives no handle on it, so it is found in Notification Center
 /// by its title and text.
 struct Entry {
     id: u64,
@@ -25,7 +25,7 @@ struct Entry {
 /// way, say), so the sweeping stops.
 const WITHDRAWN_FOR: Duration = Duration::from_secs(30);
 
-/// What Shifu sent and what of it is to come out. A notification is `live` until it is withdrawn (its agent was
+/// What BC Agents sent and what of it is to come out. A notification is `live` until it is withdrawn (its agent was
 /// handled) or its waiter ends (clicked, dismissed, removed). A withdrawn one stays listed until its waiter ends,
 /// because macOS can list it as delivered only after the withdrawal: each sweep takes out whatever has shown up.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -137,12 +137,12 @@ mod mac {
         if let Some(window) = app.get_webview_window("main") {
             for result in [window.unminimize(), window.show(), window.set_focus()] {
                 if let Err(e) = result {
-                    eprintln!("shifu-app: bring window forward failed: {e}");
+                    eprintln!("bca-app: bring window forward failed: {e}");
                 }
             }
         }
         if let Err(e) = app.emit("notify-jump", Jump { agent: agent.to_string() }) {
-            eprintln!("shifu-app: emit notify-jump failed: {e}");
+            eprintln!("bca-app: emit notify-jump failed: {e}");
         }
     }
 
@@ -162,7 +162,7 @@ mod mac {
 
     pub fn send(app: AppHandle, agent: String, title: String, body: String) -> Result<(), String> {
         if center().is_none() {
-            return Err(crate::tr("通知只在装好的 Shifu.app 里能用（现在这份不在 App 包里运行）", "Notifications work only in an installed Shifu.app (this copy is not running from an app bundle).").to_string());
+            return Err(crate::tr("通知只在装好的 BC Agents.app 里能用（现在这份不在 App 包里运行）", "Notifications work only in an installed BC Agents.app (this copy is not running from an app bundle).").to_string());
         }
         ensure_application(&app)?;
         // One notification per agent: a newer state replaces the older one.
@@ -184,9 +184,9 @@ mod mac {
                 Ok(_) => {}
                 Err(e) => {
                     let message = format!("notification for {agent} failed: {e}");
-                    eprintln!("shifu-app: {message}");
+                    eprintln!("bca-app: {message}");
                     if let Err(e) = app.emit("notify-error", message) {
-                        eprintln!("shifu-app: emit notify-error failed: {e}");
+                        eprintln!("bca-app: emit notify-error failed: {e}");
                     }
                 }
             }

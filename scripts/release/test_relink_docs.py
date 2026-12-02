@@ -16,7 +16,7 @@ rd = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rd)
 
 REF = "remote-v1.2.3-preview.1"
-BLOB = f"https://github.com/Nalu-Lab/shifu/blob/{REF}"
+BLOB = f"https://github.com/victorlane/BC-Agents/blob/{REF}"
 
 
 class RelinkTest(unittest.TestCase):
@@ -59,7 +59,7 @@ class RelinkTest(unittest.TestCase):
         self.assertEqual(changed, 0)
 
     def test_external_url_is_kept(self):
-        text = "[Release](https://github.com/Nalu-Lab/shifu/releases) and [mail](mailto:a@example.com)\n"
+        text = "[Release](https://github.com/victorlane/BC-Agents/releases) and [mail](mailto:a@example.com)\n"
         out, changed = self.relink("docs/GUIDE.md", text)
         self.assertEqual(out, text)
         self.assertEqual(changed, 0)
@@ -77,10 +77,10 @@ class RelinkTest(unittest.TestCase):
         text = "`[x](gone.md)`\n\n```\n[y](gone.md)\n```\n"
         out, changed = self.relink("docs/GUIDE.md", text)
         self.assertEqual(out, text)
-        os.makedirs(os.path.join(self.pkg, "Shifu.app"))
-        self.write("Shifu.app/NOTE.md", "[z](gone.md)\n")
+        os.makedirs(os.path.join(self.pkg, "BC Agents.app"))
+        self.write("BC Agents.app/NOTE.md", "[z](gone.md)\n")
         rd.relink(self.pkg, REF, {})
-        self.assertEqual(self.read("Shifu.app/NOTE.md"), "[z](gone.md)\n")
+        self.assertEqual(self.read("BC Agents.app/NOTE.md"), "[z](gone.md)\n")
         self.assertEqual(changed, 0)
 
 

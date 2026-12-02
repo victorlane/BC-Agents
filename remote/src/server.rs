@@ -11,7 +11,7 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::json;
-use shifu::{bridge, tmux::Tmux};
+use bca::{bridge, tmux::Tmux};
 use std::{
     collections::HashMap,
     path::PathBuf,
@@ -57,7 +57,7 @@ impl Gateway {
             .to_str()
             .ok()?
             .split(';')
-            .find_map(|p| p.trim().strip_prefix("shifu_remote="))?;
+            .find_map(|p| p.trim().strip_prefix("bca_remote="))?;
         let mut sessions = self.sessions.lock().unwrap();
         sessions.retain(|_, expires| *expires > Instant::now());
         sessions.contains_key(token).then(|| token.to_string())
@@ -135,7 +135,7 @@ async fn login(
         [(
             header::SET_COOKIE,
             format!(
-                "shifu_remote={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200{secure}"
+                "bca_remote={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200{secure}"
             ),
         )],
     )
@@ -153,7 +153,7 @@ async fn logout(State(g): State<Arc<Gateway>>, headers: HeaderMap) -> Response {
         StatusCode::NO_CONTENT,
         [(
             header::SET_COOKIE,
-            "shifu_remote=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0",
+            "bca_remote=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0",
         )],
     )
         .into_response()
@@ -237,7 +237,7 @@ async fn terminal(
             .into_iter()
             .find(|r| r.name == name)
             .ok_or(StatusCode::NOT_FOUND)?;
-        if row.status == shifu::status::Status::Exited {
+        if row.status == bca::status::Status::Exited {
             return Err(StatusCode::GONE);
         }
         let pane = row.pane.ok_or(StatusCode::GONE)?;

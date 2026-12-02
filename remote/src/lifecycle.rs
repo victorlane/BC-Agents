@@ -3,7 +3,7 @@ use crate::lang::{tr, trf};
 use std::path::PathBuf;
 
 fn label() -> String {
-    std::env::var("SHIFU_REMOTE_LAUNCH_LABEL").unwrap_or_else(|_| {
+    std::env::var("BCA_REMOTE_LAUNCH_LABEL").unwrap_or_else(|_| {
         default_label(
             &super::home(),
             std::path::Path::new(&std::env::var_os("HOME").unwrap_or_default()),
@@ -11,8 +11,8 @@ fn label() -> String {
     })
 }
 fn default_label(directory: &std::path::Path, user_home: &std::path::Path) -> String {
-    if directory == user_home.join(".shifu/remote") {
-        return "dev.longado.shifu.remote".into();
+    if directory == user_home.join(".bca/remote") {
+        return "eu.bmlabs.bcagents.remote".into();
     }
     // A test/custom data directory must never unload the normal user's job.
     let suffix = directory
@@ -22,10 +22,10 @@ fn default_label(directory: &std::path::Path, user_home: &std::path::Path) -> St
         .fold(0xcbf29ce484222325_u64, |hash, byte| {
             (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
         });
-    format!("dev.longado.shifu.remote.{suffix:016x}")
+    format!("eu.bmlabs.bcagents.remote.{suffix:016x}")
 }
 fn login_file() -> PathBuf {
-    let directory = std::env::var_os("SHIFU_REMOTE_LAUNCH_DIR")
+    let directory = std::env::var_os("BCA_REMOTE_LAUNCH_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
             PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Library/LaunchAgents")
@@ -85,16 +85,16 @@ fn write_job(path: &std::path::Path) -> super::Result<()> {
         "HOME",
         "PATH",
         "LANG",
-        "SHIFU_HOME",
-        "SHIFU_SOCKET",
-        "SHIFU_APP_SHIFU",
-        "SHIFU_TMUX_BIN",
+        "BCA_HOME",
+        "BCA_SOCKET",
+        "BCA_APP_BCA",
+        "BCA_TMUX_BIN",
     ]
     .into_iter()
     .filter_map(|k| std::env::var(k).ok().map(|v| (k.to_string(), v)))
     .collect();
     environment.insert(
-        "SHIFU_REMOTE_HOME".into(),
+        "BCA_REMOTE_HOME".into(),
         super::home().to_string_lossy().into_owned(),
     );
     let (port, web) = managed_options()?;
@@ -128,8 +128,8 @@ fn write_job(path: &std::path::Path) -> super::Result<()> {
 
 #[cfg(target_os = "macos")]
 fn managed_options() -> super::Result<(u16, PathBuf)> {
-    let port = std::env::var("SHIFU_REMOTE_PORT").unwrap_or_else(|_| "3842".into());
-    let web = std::env::var_os("SHIFU_REMOTE_WEB")
+    let port = std::env::var("BCA_REMOTE_PORT").unwrap_or_else(|_| "3842".into());
+    let web = std::env::var_os("BCA_REMOTE_WEB")
         .map(PathBuf::from)
         .unwrap_or_else(|| super::home().join("web"));
     super::options(&[
@@ -195,7 +195,7 @@ pub(crate) fn start() -> super::Result<()> {
 pub(crate) fn set_autostart(enabled: bool) -> super::Result<()> {
     if enabled {
         if super::running().is_err() || !loaded()? {
-            return Err(tr("请先在Shifu中启用远程服务", "Turn on the remote service in Shifu first").into());
+            return Err(tr("请先在BC Agents中启用远程服务", "Turn on the remote service in BC Agents first").into());
         }
         #[cfg(target_os = "macos")]
         write_job(&login_file())?;
@@ -242,8 +242,8 @@ mod tests {
     #[test]
     fn custom_remote_home_cannot_target_the_normal_login_job() {
         let user_home = std::path::Path::new("/Users/test");
-        let normal = default_label(&user_home.join(".shifu/remote"), user_home);
-        assert_eq!(normal, "dev.longado.shifu.remote");
+        let normal = default_label(&user_home.join(".bca/remote"), user_home);
+        assert_eq!(normal, "eu.bmlabs.bcagents.remote");
         assert_ne!(
             default_label(std::path::Path::new("/tmp/remote-fixture"), user_home),
             normal

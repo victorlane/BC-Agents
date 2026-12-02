@@ -1,8 +1,8 @@
 # 轻量后台托管
 
-[回到 Shifu](../README.zh-CN.md) · [English](#english)
+[回到 BC Agents](../README.zh-CN.md) · [English](#english)
 
-让主控在你离开后查看一至两个现有 Codex 会话的完整回复和必要交付文件，在已批准目标内安排下一步，到期结束。入口是源码中的 `scripts/autopilot.py`，需要 Python 3.9+、已安装的 Shifu CLI 和已登录的 Codex CLI，不另装 Python 依赖。预发布包的 scripts/ 目录也提供该入口，桌面版没有新增托管按钮。
+让主控在你离开后查看一至两个现有 Codex 会话的完整回复和必要交付文件，在已批准目标内安排下一步，到期结束。入口是源码中的 `scripts/autopilot.py`，需要 Python 3.9+、已安装的 BC Agents CLI 和已登录的 Codex CLI，不另装 Python 依赖。预发布包的 scripts/ 目录也提供该入口，桌面版没有新增托管按钮。
 
 ## 准备本轮配置
 
@@ -12,8 +12,8 @@
 {
   "run_id": "reviewed-run",
   "deadline": "YYYY-MM-DDTHH:MM:SS+08:00",
-  "shifu_home": "/absolute/path/to/shifu-home",
-  "shifu_socket": "shifu-app",
+  "bca_home": "/absolute/path/to/bca-home",
+  "bca_socket": "bca-app",
   "state_path": "/absolute/path/to/private-run/state.json",
   "log_path": "/absolute/path/to/private-run/events.jsonl",
   "stop_path": "/absolute/path/to/private-run/STOP",
@@ -30,10 +30,10 @@
 }
 ```
 
-- `name / session_id / cwd` 必须匹配 `shifu_home/agents/<name>.json` 中的现有 Codex 会话。桌面版通常使用 `~/.shifu/app` 和 `shifu-app`；命令行版通常使用 `~/.shifu` 和 `shifu`。按实际实例填写。
+- `name / session_id / cwd` 必须匹配 `bca_home/agents/<name>.json` 中的现有 Codex 会话。桌面版通常使用 `~/.bca/app` 和 `bca-app`；命令行版通常使用 `~/.bca` 和 `bca`。按实际实例填写。
 - `authorized_user` 绑定已审阅的用户任务记录。模块中的 `latest_user_turn(transcript_path, session_id)` 可读取最新完整 user 的字节偏移和内容指纹；主控必须确认该条确实授权本轮任务，不能把暂停或人工接手当成新授权。配置不会自动改绑。
 - `allowed_paths` 限定后续派发的修改位置，`artifacts` 指定必要只读文本材料；这是任务范围约束，不是操作系统沙箱。保留事项随派发传给项目 Agent。
-- 可选 `shifu_bin / codex_bin / transcripts_dir` 指定命令和会话目录。默认会话目录为当前 `CODEX_HOME` 下的 `sessions`，未设置时为 `~/.codex/sessions`。不修改登录或全局配置。
+- 可选 `bca_bin / codex_bin / transcripts_dir` 指定命令和会话目录。默认会话目录为当前 `CODEX_HOME` 下的 `sessions`，未设置时为 `~/.codex/sessions`。不修改登录或全局配置。
 
 ## 启动、查看、停止
 
@@ -59,20 +59,20 @@ python3 scripts/autopilot.py --config /absolute/path/to/reviewed-config.json --s
 
 ## 追加输入与成果进度（0.3.7 预发布）
 
-这两项已包含在 [0.3.7 预发布包](https://github.com/Nalu-Lab/shifu/releases/tag/remote-v0.3.7-preview.1)的配套 App、CLI 和脚本中；0.3.6 及更早的包不含这些功能。安装不会自动开启托管或修改正在进行的任务目标。
+这两项已包含在 [0.3.7 预发布包](https://github.com/victorlane/BC-Agents/releases/tag/remote-v0.3.7-preview.1)的配套 App、CLI 和脚本中；0.3.6 及更早的包不含这些功能。安装不会自动开启托管或修改正在进行的任务目标。
 
 向原有 Codex/Claude 会话追加输入时，明确使用队列；普通 `tell` 仍只发给停下的会话：
 
 ```sh
-shifu tell exact-agent-name --queue --id batch-01-note --expires-at 1800000000 '已批准任务的补充要求'
-shifu inbox exact-agent-name
-shifu inbox exact-agent-name batch-01-note
-shifu inbox exact-agent-name batch-01-note --cancel
+bca tell exact-agent-name --queue --id batch-01-note --expires-at 1800000000 '已批准任务的补充要求'
+bca inbox exact-agent-name
+bca inbox exact-agent-name batch-01-note
+bca inbox exact-agent-name batch-01-note --cancel
 ```
 
 替换示例截止秒数，消息 ID 在该会话内保持稳定。队列固定原生会话、目录和终端，重用相同 ID/内容返回原记录，不能用同一 ID 改内容。桌面 App 在原终端有可识别的空输入框时粘贴并提交；已有草稿、陌生界面、批准窗口会等待，不清空输入、不重开会话。当前适配 Codex `›` 和 Claude `❯` 输入框；版本改变或不识别时不会强行发送。
 
-用 `shifu inbox <对话名>` 查看原对话最近 30 条排队消息的送达状态，加消息 ID 和 `--cancel` 可取消还没送出的消息。
+用 `bca inbox <对话名>` 查看原对话最近 30 条排队消息的送达状态，加消息 ID 和 `--cancel` 可取消还没送出的消息。
 
 回执依次区分 `queued`（排队）、`delivering`（尝试中）、`written`（已写入终端）和 `received`（原生用户消息或 UserPromptSubmit 确认接收）。`received` 也不代表任务已完成。发送不确定或中断成为 `unknown`，不会自动重发；应检查原终端。只有尚未发送的 `queued` 能取消。可选 `--stop-file /absolute/path/to/STOP` 和 `--expires-at` 阻止尚未提交的输入继续发送；已经写入的内容不会撤回。
 
@@ -134,9 +134,9 @@ App 的原 Task 下方显示“本轮 1/3”；超过阈值仍未新增则显示
 
 ## English
 
-The independent `scripts/autopilot.py` follows up on one or two existing Codex agents within reviewed goals and a deadline. It needs Python 3.9+, Shifu CLI and a signed-in Codex CLI; no Python packages are required. The preview package also includes the script under scripts/; there is no new desktop button.
+The independent `scripts/autopilot.py` follows up on one or two existing Codex agents within reviewed goals and a deadline. It needs Python 3.9+, BC Agents CLI and a signed-in Codex CLI; no Python packages are required. The preview package also includes the script under scripts/; there is no new desktop button.
 
-Save the JSON template above outside the repository in a private run directory, replacing every placeholder. Pin the exact internal agent name, session ID and working directory from the existing Shifu agent record. `authorized_user` must reference a user task the controller has reviewed and confirmed as authorization. The module's `latest_user_turn(transcript_path, session_id)` returns the latest complete user's offset and content hash; a pause or human takeover is not authorization. Set allowed edit paths, required text artifacts, preservation instructions and a fresh deadline. These constrain dispatch scope; they are not an OS sandbox.
+Save the JSON template above outside the repository in a private run directory, replacing every placeholder. Pin the exact internal agent name, session ID and working directory from the existing BC Agents agent record. `authorized_user` must reference a user task the controller has reviewed and confirmed as authorization. The module's `latest_user_turn(transcript_path, session_id)` returns the latest complete user's offset and content hash; a pause or human takeover is not authorization. Set allowed edit paths, required text artifacts, preservation instructions and a fresh deadline. These constrain dispatch scope; they are not an OS sandbox.
 
 Use the start/status/stop commands above with that reviewed configuration. Start returns once the detached process registers. Status is read-only and makes no model call. Stop and expiry end the controller and its own judgment children, leaving project agents and the app running. Expiry prevents new dispatches; it does not forcibly terminate work already assigned to a project agent. No system service is installed.
 
@@ -146,7 +146,7 @@ Simultaneous starts of the same run return the same process ID. A stop requested
 
 Only `idle` and `needs_reply` targets can receive follow-ups. Approval prompts are left for a person. The judge returns constrained JSON with development tools disabled; the original project agent performs the work. Human input persistently halts that target. Failed judgments and uncertain sends are not retried, including after restart. Inspect the original conversation and durable records before reviewing a new run; do not erase records to bypass a halt. A CLI receipt does not prove project completion.
 
-The controller reads complete recent replies and required UTF-8 artifacts, including local Markdown links inside the target's allowed paths. Images, PDFs, web pages and app internals require separately reviewed input. Defaults: an 8MiB transcript tail, 64KiB per artifact, up to 16 artifacts and 160,000 context bytes; oversized input stops rather than being truncated. Optional keys are `recent_messages` (6), `max_transcript_bytes`, `max_artifact_bytes`, `max_context_bytes`, `poll_seconds` (60), `judge_timeout_seconds` (90, maximum 300) and `command_timeout_seconds` (15). `shifu_bin`, `codex_bin` and `transcripts_dir` can override executable locations and the transcript directory.
+The controller reads complete recent replies and required UTF-8 artifacts, including local Markdown links inside the target's allowed paths. Images, PDFs, web pages and app internals require separately reviewed input. Defaults: an 8MiB transcript tail, 64KiB per artifact, up to 16 artifacts and 160,000 context bytes; oversized input stops rather than being truncated. Optional keys are `recent_messages` (6), `max_transcript_bytes`, `max_artifact_bytes`, `max_context_bytes`, `poll_seconds` (60), `judge_timeout_seconds` (90, maximum 300) and `command_timeout_seconds` (15). `bca_bin`, `codex_bin` and `transcripts_dir` can override executable locations and the transcript directory.
 
 File metadata is checked every 0.5 seconds; idle unchanged input does not repeatedly invoke CLIs/models or append logs. Two targets progress independently. New replies reuse complete unchanged artifacts, invalidating on path/device/inode/size/mtime/ctime changes and dropping obsolete delivery links. Restart rereads files. Identity, state, human input and evidence are still checked before dispatch.
 
@@ -162,10 +162,10 @@ Optional `supervisor` pins the original controller with the same identity and re
 
 ### Queued input and outcome progress (0.3.7 preview)
 
-`shifu inbox <conversation-name>` lists the delivery status of the last 30 queued inputs for that conversation; add a message ID and `--cancel` to withdraw one that is still queued.
+`bca inbox <conversation-name>` lists the delivery status of the last 30 queued inputs for that conversation; add a message ID and `--cancel` to withdraw one that is still queued.
 
 
-These additions are included in the matching app, CLI and script in the [0.3.7 preview package](https://github.com/Nalu-Lab/shifu/releases/tag/remote-v0.3.7-preview.1). Packages 0.3.6 and earlier do not include them. Installation does not start a run or change an active task goal.
+These additions are included in the matching app, CLI and script in the [0.3.7 preview package](https://github.com/victorlane/BC-Agents/releases/tag/remote-v0.3.7-preview.1). Packages 0.3.6 and earlier do not include them. Installation does not start a run or change an active task goal.
 
 The queue commands above pin the original Codex/Claude session, directory and pane. Ordinary `tell` retains its idle-only behavior. The app waits for a recognized empty native composer (`›` for Codex, `❯` for Claude), preserving drafts and approval prompts. Unrecognized versions/screens wait rather than forcing input. Stable message IDs make identical retries idempotent; conflicting content is rejected. Receipt phases distinguish queued, delivering, written and native received. Written bytes do not prove receipt, and receipt does not prove task completion. Ambiguous/interrupted sends become unknown and are never automatically resent. Only unsent queued entries can be cancelled. Optional absolute `--stop-file` and Unix-seconds `--expires-at` prevent pending submissions, without retracting input already submitted.
 
@@ -181,7 +181,7 @@ Each verified outcome ID retains the SHA256 of its receipt across restarts and b
 
 Expand task progress to inspect one receipt that contributes to each conversation's current count. The sidebar shows the outcome ID, file path and SHA256. Use the Finder button to locate that file. The receipt disappears from the sidebar while the evidence is invalid.
 
-When every recorded review for a conversation reports both input and output tokens and its current evidence is valid, Shifu divides their sum by the distinct outcomes verified for that conversation over the entire run. For example, 100 input tokens (including 40 cached) and 20 output tokens across two verified outcomes give 60 review tokens per outcome. The working agent's usage and any monetary charges come from its own client or provider.
+When every recorded review for a conversation reports both input and output tokens and its current evidence is valid, BC Agents divides their sum by the distinct outcomes verified for that conversation over the entire run. For example, 100 input tokens (including 40 cached) and 20 output tokens across two verified outcomes give 60 review tokens per outcome. The working agent's usage and any monetary charges come from its own client or provider.
 
 Expand the task’s progress in the sidebar to see the batch, last verified outcome and the model usage for reviewing that conversation. The review count includes recorded interruptions and rechecks. Coverage tells you how many reviews reported usage. A token category appears when all reporting reviews supplied it. Cached input is part of input. Consult the working agent’s client or provider for that session’s usage and billing.
 

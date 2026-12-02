@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Shifu",
+  "productName": "BC Agents",
   "version": "0.4.15",
-  "identifier": "dev.longado.shifu",
+  "identifier": "eu.bmlabs.bcagents",
   "build": {
     "beforeDevCommand": "npx -y npm@10 run dev",
     "devUrl": "http://localhost:1420",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Shifu",
+        "title": "BC Agents",
         "width": 1200,
         "height": 800,
         "minWidth": 720,
@@ -58,7 +58,7 @@
     "macOS": {
       "signingIdentity": "-",
       "hardenedRuntime": true,
-      "entitlements": "entitlements/Shifu.entitlements"
+      "entitlements": "entitlements/BCAgents.entitlements"
     },
     "resources": {
       "remote-bundle/": "remote/",
@@ -70,9 +70,9 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDBBNzQ0QzM2QkFGNjZFQ0QKUldUTmJ2YTZOa3gwQ3A3azg4bU42d1NJclFHMVZvUWtza3lTVkRveEp2TjRQSkY1OEFkT2JBQkkK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEE1RDI3RjFBQ0NGREI1ODAKUldTQXRmM01Hbi9TcFZXMUhvcGJjNHpNU2VENHZraWxkUXVEc21wNGtlYVg5T2FmRHV0ZG8yanIK",
       "endpoints": [
-        "https://github.com/Nalu-Lab/shifu/releases/download/update-feed-preview/latest.json"
+        "https://github.com/victorlane/BC-Agents/releases/download/update-feed-preview/latest.json"
       ],
       "requireSignedVersion": true
     }

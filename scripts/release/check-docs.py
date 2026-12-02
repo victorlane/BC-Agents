@@ -64,8 +64,8 @@ def check_versions(version):
     lock = json.loads(read("app/package-lock.json"))
     found["app/package-lock.json"] = lock.get("version")
     found['app/package-lock.json packages[""]'] = lock.get("packages", {}).get("", {}).get("version")
-    for rel, names in [("Cargo.lock", ["shifu"]), ("app/src-tauri/Cargo.lock", ["shifu", "shifu-app"]),
-                       ("remote/Cargo.lock", ["shifu", "shifu-remote"])]:
+    for rel, names in [("Cargo.lock", ["bca"]), ("app/src-tauri/Cargo.lock", ["bca", "bca-app"]),
+                       ("remote/Cargo.lock", ["bca", "bca-remote"])]:
         for name, v in lock_versions(rel, names).items():
             found[f"{rel} ({name})"] = v
     for where, v in found.items():
@@ -93,7 +93,7 @@ def section(text, start, end):
 
 def check_install_texts():
     """README's quick start must be the install guide's, word for word (links differ only by the docs/ prefix): from
-    Option A through the end of the folded "Use shifu in a terminal" block, the first </details>."""
+    Option A through the end of the folded "Use bca in a terminal" block, the first </details>."""
     for readme, guide, head in [("README.md", "docs/INSTALL.md", "### Option A"), ("README.zh-CN.md", "docs/INSTALL.zh-CN.md", "### 方式 A")]:
         try:
             r = re.sub(r"\]\(docs/", "](", section(read(readme), head, "</details>"))
@@ -106,7 +106,7 @@ def check_install_texts():
 
 
 def app_bundles_cli(tag, use_tree):
-    """Whether the release's Shifu.app carries its own CLI (tauri bundles cli-bundle/ as Resources/bin)."""
+    """Whether the release's BC Agents.app carries its own CLI (tauri bundles cli-bundle/ as Resources/bin)."""
     conf = None
     if not use_tree:
         r = subprocess.run(["git", "-C", ROOT, "show", f"{tag}:app/src-tauri/tauri.conf.json"], capture_output=True, text=True)
@@ -136,9 +136,9 @@ def check_cli_step(bundles, version):
     # Package notes ship with what this tree builds, so they follow this tree's tauri.conf.json.
     tree_bundles = app_bundles_cli(None, True)
     for rel in ["scripts/release/INSTALL.en.md", "scripts/release/INSTALL.zh-CN.md"]:
-        says_bundled = "Contents/Resources/bin/shifu" in read(rel)
+        says_bundled = "Contents/Resources/bin/bca" in read(rel)
         if says_bundled != tree_bundles:
-            fail(f"{rel}: {'mentions' if says_bundled else 'does not mention'} the CLI inside Shifu.app, "
+            fail(f"{rel}: {'mentions' if says_bundled else 'does not mention'} the CLI inside BC Agents.app, "
                  f"but this tree {'bundles' if tree_bundles else 'does not bundle'} it")
 
 

@@ -74,7 +74,7 @@ pub fn read_todos(root: &Path) -> Result<Vec<TodoRow>, String> {
 }
 
 pub fn root() -> PathBuf {
-    match std::env::var_os("SHIFU_GOALS_ROOT") {
+    match std::env::var_os("BCA_GOALS_ROOT") {
         Some(r) => PathBuf::from(r),
         None => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Desktop/Workspace"),
     }
@@ -181,7 +181,7 @@ mod tests {
     use super::*;
 
     fn todo_fixture(name: &str, sql: &str) -> PathBuf {
-        let root = std::env::temp_dir().join(format!("shifu-todos-{name}-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("bca-todos-{name}-{}", std::process::id()));
         std::fs::create_dir_all(root.join(".data")).unwrap();
         let out = std::process::Command::new("/usr/bin/sqlite3")
             .arg(root.join(".data/tasks.db"))
@@ -194,12 +194,14 @@ mod tests {
 
     #[test]
     fn optional_todo_database_can_be_absent() {
-        let root = std::env::temp_dir().join(format!("shifu-todos-absent-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("bca-todos-absent-{}", std::process::id()));
         assert!(read_todos(&root).unwrap().is_empty());
         assert!(!root.exists());
     }
 
     #[test]
+
+    #[cfg_attr(windows, ignore = "fixture runs /usr/bin/sqlite3")]
     fn todos_include_completed_work_only_in_projects_with_open_tasks() {
         let root = todo_fixture("open-projects", "\
             CREATE TABLE projects (id INTEGER PRIMARY KEY, name TEXT);\
@@ -221,6 +223,8 @@ mod tests {
     }
 
     #[test]
+
+    #[cfg_attr(windows, ignore = "fixture runs /usr/bin/sqlite3")]
     fn empty_todo_query_returns_an_empty_list() {
         let root = todo_fixture("empty", "\
             CREATE TABLE projects (id INTEGER PRIMARY KEY, name TEXT);\
@@ -230,6 +234,8 @@ mod tests {
     }
 
     #[test]
+
+    #[cfg_attr(windows, ignore = "fixture runs /usr/bin/sqlite3")]
     fn unreadable_todo_schema_is_reported_instead_of_becoming_empty_work() {
         let root = todo_fixture("bad-schema", "CREATE TABLE unrelated (id INTEGER);");
         assert!(read_todos(&root).err().unwrap().contains("no such table"));
@@ -237,15 +243,15 @@ mod tests {
     }
 
     fn dirs() -> Vec<String> {
-        vec!["/w".into(), "/w/01_项目/shifu".into(), "/w/01_项目/notes".into()]
+        vec!["/w".into(), "/w/01_项目/bca".into(), "/w/01_项目/notes".into()]
     }
 
     #[test]
     fn deepest_folder_wins_and_prefixes_must_end_at_a_slash() {
         let d = dirs();
-        assert_eq!(project_of("/w/01_项目/shifu/app/src", &d).unwrap(), "/w/01_项目/shifu");
-        assert_eq!(project_of("/w/01_项目/shifu", &d).unwrap(), "/w/01_项目/shifu");
-        assert_eq!(project_of("/w/01_项目/shifu-old/x", &d).unwrap(), "/w");
+        assert_eq!(project_of("/w/01_项目/bca/app/src", &d).unwrap(), "/w/01_项目/bca");
+        assert_eq!(project_of("/w/01_项目/bca", &d).unwrap(), "/w/01_项目/bca");
+        assert_eq!(project_of("/w/01_项目/bca-old/x", &d).unwrap(), "/w");
         assert_eq!(project_of("/elsewhere", &d), None);
     }
 
@@ -253,15 +259,17 @@ mod tests {
     fn last_file_in_a_project_decides() {
         let d = dirs();
         let t = r#"{"input":{"file_path":"/w/01_项目/notes/a.ts"}}
-{"input":{"file_path":"/w/01_项目/shifu/b.rs"}}
+{"input":{"file_path":"/w/01_项目/bca/b.rs"}}
 {"input":{"file_path":"/w/README.md"}}"#;
-        assert_eq!(last_project_in(t, &d, "/w").unwrap(), "/w/01_项目/shifu");
+        assert_eq!(last_project_in(t, &d, "/w").unwrap(), "/w/01_项目/bca");
         assert_eq!(last_project_in(r#""file_path":"/w/x.md""#, &d, "/w"), None);
     }
 
     #[test]
+
+    #[cfg_attr(windows, ignore = "expects forward-slash paths")]
     fn finds_goal_files_two_levels_down_and_skips_archive() {
-        let root = std::env::temp_dir().join(format!("shifu-goals-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("bca-goals-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         for d in ["01/a", "01/a-wt", "01/b/deep", "archive/c"] {
             std::fs::create_dir_all(root.join(d)).unwrap();

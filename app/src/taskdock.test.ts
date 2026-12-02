@@ -172,7 +172,7 @@ describe("TaskDock", () => {
   });
 
   it("repairs a legacy layout with three tabs when the task owns only two of them", async () => {
-    const owners = new Map([["work-claude", "work"], ["work-codex", "work"], ["moved-codex", "shifu"]]);
+    const owners = new Map([["work-claude", "work"], ["work-codex", "work"], ["moved-codex", "bca"]]);
     const { dock, store, td, errors } = setup(owners);
     store.files.set("work", JSON.stringify({ panels: {
       "work-claude": { contentComponent: "terminal" },
@@ -192,7 +192,7 @@ describe("TaskDock", () => {
     await td.show("A", ["a"]);
     dock.edit(["a", "b", "file:notes"]); // explicitly open another task's agent
     await td.show("B", ["b"]);
-    expect(JSON.parse(store.files.get("A")!).shifuAgentOwners).toEqual({ a: "A", b: "B" });
+    expect(JSON.parse(store.files.get("A")!).bcaAgentOwners).toEqual({ a: "A", b: "B" });
 
     const fresh = new FakeDock();
     const restarted = new TaskDock(fresh, store, (e) => errors.push(e), (name) => owners.get(name), 4);
@@ -227,7 +227,7 @@ describe("TaskDock", () => {
     await td.show("B", ["b"]);
     owners.set("a", "A");
     await td.moveAgent("a", "A", ["origin", "A", "B"]);
-    expect(JSON.parse(store.files.get("A")!).shifuPendingMoves.a).toBe(true);
+    expect(JSON.parse(store.files.get("A")!).bcaPendingMoves.a).toBe(true);
     // The later ownership write survived, but the app exited before its layout cleanup.
     owners.set("a", "B");
 
@@ -238,8 +238,8 @@ describe("TaskDock", () => {
     expect(fresh.panels).toEqual(["file:notes"]);
     const repaired = JSON.parse(store.files.get("A")!);
     expect(Object.keys(repaired.panels)).toEqual(["file:notes"]);
-    expect(repaired.shifuAgentOwners).toEqual({});
-    expect(repaired.shifuPendingMoves).toBeUndefined();
+    expect(repaired.bcaAgentOwners).toEqual({});
+    expect(repaired.bcaPendingMoves).toBeUndefined();
 
     const again = new FakeDock();
     const afterRestart = new TaskDock(again, store, (e) => errors.push(e), (name) => owners.get(name), 4);

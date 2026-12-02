@@ -2,10 +2,10 @@
 //! that pushes the whole list to the frontend whenever it changes.
 
 use serde::Serialize;
-use shifu::agent::{self, Agent, PaneInfo};
-use shifu::topic::{clean_title, hostname};
-use shifu::status::Status;
-use shifu::tmux::Tmux;
+use bca::agent::{self, Agent, PaneInfo};
+use bca::topic::{clean_title, hostname};
+use bca::status::Status;
+use bca::tmux::Tmux;
 use std::collections::HashMap;
 use std::path::Path;
 use std::process::Command;
@@ -41,7 +41,7 @@ pub struct AgentView {
     /// Claude's session id as the hooks recorded it; Jev's log names turns by it. `None` before the first hook.
     pub session_id: Option<String>,
     pub exited: bool,
-    pub progress: Option<shifu::supervision::Progress>,
+    pub progress: Option<bca::supervision::Progress>,
     pub progress_error: Option<String>,
 }
 
@@ -55,7 +55,7 @@ pub fn build_view(
     // The file says what the last hook reported; tmux knows if the pane is gone or dead.
     let status = agent.effective_status(panes);
     let dir_name = Path::new(&agent.cwd).file_name().and_then(|n| n.to_str()).unwrap_or(&agent.cwd).to_string();
-    let (progress, progress_error) = match shifu::supervision::read(&agent::shifu_home(), agent) {
+    let (progress, progress_error) = match bca::supervision::read(&agent::bca_home(), agent) {
         Ok(value) => (value, None), Err(error) => (None, Some(error)),
     };
     AgentView {
@@ -193,11 +193,11 @@ pub fn window_title(waiting: usize) -> String {
 pub fn show_waiting(app: &AppHandle, waiting: usize) {
     let Some(window) = app.get_webview_window("main") else { return };
     if let Err(e) = window.set_title(&window_title(waiting)) {
-        eprintln!("shifu-app: set title failed: {e}");
+        eprintln!("bca-app: set title failed: {e}");
     }
     let badge = (waiting > 0).then_some(waiting as i64);
     if let Err(e) = window.set_badge_count(badge) {
-        eprintln!("shifu-app: set badge failed: {e}");
+        eprintln!("bca-app: set badge failed: {e}");
     }
 }
 
@@ -208,18 +208,18 @@ pub fn spawn_watcher(app: AppHandle) {
         let pending = app.state::<PendingQuestions>();
         let mut last: Option<Vec<AgentView>> = None;
         let mut input_error = None;
-        let mut inbox = shifu::inbox::InboxPump::default();
+        let mut inbox = bca::inbox::InboxPump::default();
         let mut newcomers = crate::taskgoals::NewcomerWatcher::default();
         loop {
             let tmux = Tmux::from_env();
             let (records, views) = collect(&branches, &pending, &tmux);
             if last.as_ref() != Some(&views) {
                 if let Err(e) = app.emit("agents", &views) {
-                    eprintln!("shifu-app: emit agents failed: {e}");
+                    eprintln!("bca-app: emit agents failed: {e}");
                 }
                 last = Some(views);
             }
-            let result = inbox.tick(&agent::shifu_home(), &records, &tmux, |pane, send| {
+            let result = inbox.tick(&agent::bca_home(), &records, &tmux, |pane, send| {
                 // A pane whose gate is held (a keystroke still being written) keeps its message queued for a later
                 // tick; the other conversations are served meanwhile.
                 app.state::<crate::pty::Ptys>().try_serialize_input(pane, send).unwrap_or(Ok(()))
@@ -227,7 +227,7 @@ pub fn spawn_watcher(app: AppHandle) {
             let goals = newcomers.tick(&app.state::<crate::config::Config>(), &records);
             let error = result.and(goals).err();
             if error != input_error {
-                if let Some(ref message) = error { eprintln!("shifu-app: queued input: {message}"); }
+                if let Some(ref message) = error { eprintln!("bca-app: queued input: {message}"); }
                 input_error = error;
             }
             std::thread::sleep(POLL);
@@ -238,7 +238,7 @@ pub fn spawn_watcher(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shifu::agent::Kind;
+    use bca::agent::Kind;
     use std::sync::mpsc;
 
     fn eventually(mut check: impl FnMut() -> bool) -> bool {
@@ -382,7 +382,7 @@ mod tests {
     fn a_start_with_no_pane_and_no_launch_running_shows_as_exited() {
         // Since #195 such a record is abandoned (its launch died before its session existed), so the view offers
         // Resume. A start whose launch is still running stays Starting; the CLI's session_records tests hold a
-        // real launch lock in a temporary home, which this crate's tests cannot do without touching ~/.shifu.
+        // real launch lock in a temporary home, which this crate's tests cannot do without touching ~/.bca.
         let v = build_view(&agent("never-launched", Status::Starting, None), &panes(&[]), None, None);
         assert!(v.exited);
         assert_eq!(v.status, Status::Exited);
@@ -400,9 +400,9 @@ mod tests {
 
     #[test]
     fn window_title_counts_waiting_agents() {
-        assert_eq!(window_title(0), "Shifu");
-        assert_eq!(window_title(1), "Shifu — 1 个在等你");
-        assert_eq!(window_title(3), "Shifu — 3 个在等你");
+        assert_eq!(window_title(0), "BC Agents");
+        assert_eq!(window_title(1), "BC Agents — 1 个在等你");
+        assert_eq!(window_title(3), "BC Agents — 3 个在等你");
     }
 
     #[test]

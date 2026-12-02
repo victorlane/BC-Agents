@@ -1,4 +1,4 @@
-//! Git owns versions and worktrees. Shifu adds a bounded task note, references, and a read-only retirement plan.
+//! Git owns versions and worktrees. BC Agents adds a bounded task note, references, and a read-only retirement plan.
 
 use crate::platform::Canonical;
 use crate::agent::Res;
@@ -12,15 +12,15 @@ use std::{
     time::{Duration, Instant},
 };
 
-const NOTE: &str = "shifu-task.json";
+const NOTE: &str = "bca-task.json";
 const NOTE_LIMIT: usize = 16 * 1024;
-const GUIDE: &str = "shifu workspace — 共用 Git 历史，分别修改文件，按需读取接续说明
+const GUIDE: &str = "bca workspace — 共用 Git 历史，分别修改文件，按需读取接续说明
 
   list [--json]                         列出当前仓库所有 worktree 及登记的目标，没登记的会标出
   init --goal <目标> --scope <相对路径> [--scope ...] [--json]
                                         在现有工作区登记任务，不另建工作区，不覆盖已有记录
   create <名字> <目录> --goal <目标> --scope <相对路径> [--scope ...] [--base <提交>] [--json]
-                                        从已提交版本建 shifu/<名字> 分支；不复制缓存或未提交文件
+                                        从已提交版本建 bca/<名字> 分支；不复制缓存或未提交文件
   brief [--path <工作区>] [--json]        目标、范围、下一步、版本、改动路径；不复制对话或文件正文
   handoff --done <已做> --next <下一步> [--blocker <阻碍>] [--artifact <相对路径> ...] [--json]
                                         更新当前工作区的一份小接续记录，代码版本仍由 Git 保存
@@ -31,7 +31,7 @@ const GUIDE: &str = "shifu workspace — 共用 Git 历史，分别修改文件�
 
 并行规则：每项修改先 create 自己的工作区，main 只由 merge 前进；create 时范围与进行中的工作区重叠会提示。
 CHANGELOG 条目写在自己分支的 changelog.d/<分支名，/ 换成 ->.md，合并时按 CHANGELOG 现有日期标题的样式汇到今天下面。
-私有协作约定用 git config shifu.rules <文件> 登记；create 会在新工作区放不提交的 AGENTS.md／CLAUDE.md 指向它。
+私有协作约定用 git config bca.rules <文件> 登记；create 会在新工作区放不提交的 AGENTS.md／CLAUDE.md 指向它。
 做完、提交、自测后用 handoff --ready 标记；标记后再提交会被视为未就绪，需重新标记。
 
 接手时先用 brief 确认目录、分支、目标和范围，再读 AGENTS.md／HANDOFF.md 当前卡及需要的文件。
@@ -40,13 +40,13 @@ CHANGELOG 条目写在自己分支的 changelog.d/<分支名，/ 换成 ->.md，
 源码工作区放在构建目录之外；依赖下载沿用 Cargo 的缓存，编译输出与待交付候选保持隔离。
 plan 中 review 仅表示版本和文件检查通过，仍需确认没有运行中的进程并保存任务记录。";
 
-const GUIDE_EN: &str = "shifu workspace — shared Git history, separate file changes, handoff notes read on demand
+const GUIDE_EN: &str = "bca workspace — shared Git history, separate file changes, handoff notes read on demand
 
   list [--json]                         List every worktree of this repository and its registered goal; unregistered ones are marked
   init --goal <goal> --scope <relative path> [--scope ...] [--json]
                                         Register a task in the current workspace; no new workspace, never overwrites a record
   create <name> <folder> --goal <goal> --scope <relative path> [--scope ...] [--base <commit>] [--json]
-                                        Create branch shifu/<name> from a committed version; caches and uncommitted files are not copied
+                                        Create branch bca/<name> from a committed version; caches and uncommitted files are not copied
   brief [--path <workspace>] [--json]   Goal, scope, next step, version, changed paths; no conversation or file contents copied
   handoff --done <done> --next <next step> [--blocker <blocker>] [--artifact <relative path> ...] [--json]
                                         Update the small handoff note of the current workspace; Git still keeps the code versions
@@ -58,7 +58,7 @@ const GUIDE_EN: &str = "shifu workspace — shared Git history, separate file ch
 
 Parallel rule: every change starts with create in its own workspace; only merge moves main forward. create warns when its scope overlaps a workspace still in progress.
 CHANGELOG entries go in changelog.d/<branch name, / replaced by ->.md on your own branch; merge gathers them under today, in the style of the CHANGELOG's existing date headings.
-Register private working rules with git config shifu.rules <file>; create puts uncommitted AGENTS.md/CLAUDE.md files in the new workspace pointing to it.
+Register private working rules with git config bca.rules <file>; create puts uncommitted AGENTS.md/CLAUDE.md files in the new workspace pointing to it.
 When done, committed and self-checked, mark it with handoff --ready; a commit after marking counts as not ready and needs a new mark.
 
 When taking over, first use brief to confirm the folder, branch, goal and scope, then read AGENTS.md/HANDOFF.md, the current card, and the files you need.
@@ -122,7 +122,7 @@ fn parse(args: &[String]) -> Res<Args> {
     }
     let expected = if parsed.action == "create" { 2 } else { 0 };
     if parsed.positional.len() != expected {
-        return Err(crate::lang::tr("运行 shifu workspace help 查看参数。", "Run shifu workspace help to see the arguments.").into());
+        return Err(crate::lang::tr("运行 bca workspace help 查看参数。", "Run bca workspace help to see the arguments.").into());
     }
     Ok(parsed)
 }
@@ -176,7 +176,7 @@ fn git_output(cwd: &Path, args: &[&str]) -> Res<Output> {
                     Err(e) => crate::trf!("等待 git 失败：{e}", "Waiting for git failed: {e}"),
                     _ => crate::lang::tr(
                         "git 超时；创建操作可能已部分落盘，请先用 git worktree list 核对，不自动重试。",
-                        "git timed out; a create may be partly written to disk. Check with git worktree list first; Shifu does not retry by itself.",
+                        "git timed out; a create may be partly written to disk. Check with git worktree list first; BC Agents does not retry by itself.",
                     )
                     .into(),
                 });
@@ -407,9 +407,9 @@ fn show_brief(brief: &Brief, json: bool) -> Res<()> {
             println!("{}", crate::lang::tr("已标记可合并（ready）。", "Marked ready to merge."));
         }
     } else {
-        println!("{}", crate::lang::tr("当前工作区没有 Shifu 任务记录；先从现有交接文档确定任务，不推断目标。", "This workspace has no Shifu task note; settle the task from the existing handoff documents, and do not guess the goal."));
+        println!("{}", crate::lang::tr("当前工作区没有 BC Agents 任务记录；先从现有交接文档确定任务，不推断目标。", "This workspace has no BC Agents task note; settle the task from the existing handoff documents, and do not guess the goal."));
         if brief.branch == "main" && !brief.changes.is_empty() {
-            println!("{}", crate::lang::tr("注意：main 上有未提交改动。修改应在自己的工作区里做（shifu workspace create），main 只由 shifu workspace merge 前进。", "Note: main has uncommitted changes. Make changes in your own workspace (shifu workspace create); only shifu workspace merge moves main forward."));
+            println!("{}", crate::lang::tr("注意：main 上有未提交改动。修改应在自己的工作区里做（bca workspace create），main 只由 bca workspace merge 前进。", "Note: main has uncommitted changes. Make changes in your own workspace (bca workspace create); only bca workspace merge moves main forward."));
         }
     }
     for entry in &brief.entries {
@@ -478,7 +478,7 @@ fn create(cwd: &Path, args: &Args) -> Res<()> {
     if args.scope.is_empty() {
         return Err(crate::lang::tr("至少指定一处 --scope 修改范围。", "Give at least one --scope.").into());
     }
-    let branch = format!("shifu/{}", args.positional[0]);
+    let branch = format!("bca/{}", args.positional[0]);
     git(cwd, &["check-ref-format", "--branch", &branch])?;
     let base = value(
         cwd,
@@ -522,7 +522,7 @@ fn create(cwd: &Path, args: &Args) -> Res<()> {
     save_task(&dest, &task).map_err(|e| {
         crate::trf!(
             "工作区已建于 {}，但接续记录未保存：{e}；先检查现场，不自动重建。",
-            "The workspace was created at {}, but the handoff note was not saved: {e}. Check what is there first; Shifu does not recreate it by itself.",
+            "The workspace was created at {}, but the handoff note was not saved: {e}. Check what is there first; BC Agents does not recreate it by itself.",
             dest.display()
         )
     })?;
@@ -530,10 +530,10 @@ fn create(cwd: &Path, args: &Args) -> Res<()> {
     show_brief(&brief(&dest)?, args.json)
 }
 
-/// A public repository cannot carry private agent rules, so `git config shifu.rules <file>` names them and every new
+/// A public repository cannot carry private agent rules, so `git config bca.rules <file>` names them and every new
 /// workspace gets untracked AGENTS.md/CLAUDE.md pointers (kept out of commits through the shared info/exclude).
 fn point_to_rules(dest: &Path) -> Res<()> {
-    let Ok(rules) = value(dest, &["config", "--get", "shifu.rules"]) else { return Ok(()) };
+    let Ok(rules) = value(dest, &["config", "--get", "bca.rules"]) else { return Ok(()) };
     if rules.is_empty() {
         return Ok(());
     }
@@ -1036,8 +1036,8 @@ pub fn run(args: &[String]) -> Res<()> {
                     println!(
                         "{}",
                         crate::trf!(
-                            "{bare} 个工作区没有任务记录：在该目录运行 shifu workspace init --goal … --scope … 补登记。",
-                            "Workspaces with no task note: {bare}. Run shifu workspace init --goal … --scope … in that folder to register one."
+                            "{bare} 个工作区没有任务记录：在该目录运行 bca workspace init --goal … --scope … 补登记。",
+                            "Workspaces with no task note: {bare}. Run bca workspace init --goal … --scope … in that folder to register one."
                         )
                     );
                 }
@@ -1050,7 +1050,7 @@ pub fn run(args: &[String]) -> Res<()> {
         "handoff" => handoff(&cwd, &args),
         "plan" => plan(&cwd, &args),
         "merge" => merge(&cwd, &args),
-        _ => Err(crate::lang::tr("运行 shifu workspace help 查看命令。", "Run shifu workspace help to see the commands.").into()),
+        _ => Err(crate::lang::tr("运行 bca workspace help 查看命令。", "Run bca workspace help to see the commands.").into()),
     }
 }
 

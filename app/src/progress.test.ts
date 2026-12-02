@@ -58,8 +58,8 @@ describe("progress reads", () => {
 
 describe("parseGoals", () => {
   it("takes the first heading and every checkbox line, nested or not", () => {
-    const g = parseGoals("intro\n# Shifu 代替 Orca\n\n## 已做\n- [x] **A1** 桌面版\n  - [X] 子项\n* [ ] `C2` 花园\n- 普通列表\n", "/w/shifu");
-    expect(g.title).toBe("Shifu 代替 Orca");
+    const g = parseGoals("intro\n# BC Agents 代替 Orca\n\n## 已做\n- [x] **A1** 桌面版\n  - [X] 子项\n* [ ] `C2` 花园\n- 普通列表\n", "/w/bca");
+    expect(g.title).toBe("BC Agents 代替 Orca");
     expect(g.items).toEqual([
       { done: true, text: "A1 桌面版" },
       { done: true, text: "子项" },

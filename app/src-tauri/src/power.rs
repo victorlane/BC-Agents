@@ -1,4 +1,4 @@
-//! Steamcup controls inside Shifu. Idle assertions belong to this process;
+//! Steamcup controls inside BC Agents. Idle assertions belong to this process;
 //! lid holds additionally have an independent crash/heat/battery recovery job.
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
@@ -306,7 +306,7 @@ impl Assertion {
             Mode::Display => c"PreventUserIdleDisplaySleep",
             Mode::Off => return Err(crate::tr("正常睡眠不需要保持唤醒", "Normal sleep needs no keep-awake").into()),
         };
-        let name = std::ffi::CString::new(format!("Shifu keep awake {}", std::process::id())).unwrap();
+        let name = std::ffi::CString::new(format!("BC Agents keep awake {}", std::process::id())).unwrap();
         // Both CF strings are owned here and released after IOKit copies them.
         unsafe {
             let k = CFStringCreateWithCString(std::ptr::null(), kind.as_ptr(), 0x08000100);
@@ -365,7 +365,7 @@ mod tests {
 
     fn fixture(preferences: Option<Preferences>, ready: bool) -> (PathBuf, std::sync::Arc<FakeLid>, Power) {
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let home = std::env::temp_dir().join(format!("shifu-power-{}-{stamp}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("bca-power-{}-{stamp}", std::process::id()));
         std::fs::create_dir_all(&home).unwrap();
         if let Some(preferences) = preferences {
             std::fs::write(home.join("power-preferences.json"), serde_json::to_string(&preferences).unwrap()).unwrap();
@@ -384,7 +384,7 @@ mod tests {
     #[test]
     fn real_assertion_follows_mode_and_is_released_on_drop() {
         let _guard = ASSERTION_LOCK.lock().unwrap();
-        let name = format!("Shifu keep awake {}", std::process::id());
+        let name = format!("BC Agents keep awake {}", std::process::id());
         let (home, _, power) = fixture(Some(Preferences { mode: Mode::Off, lid_enabled: false, ..Preferences::default() }), true);
         assert_eq!(power.get().unwrap().mode, Mode::Off);
         assert_eq!(power.set(Mode::System).unwrap().mode, Mode::System);
@@ -506,7 +506,7 @@ mod tests {
 
     #[test]
     fn native_power_notification_wakes_the_watcher_without_changing_power() {
-        let name = std::ffi::CString::new(format!("dev.longado.shifu.test.power.{}", std::process::id())).unwrap();
+        let name = std::ffi::CString::new(format!("eu.bmlabs.bcagents.test.power.{}", std::process::id())).unwrap();
         let (mut fd, mut token) = (-1, 0);
         assert_eq!(unsafe { notify_register_file_descriptor(name.as_ptr(), &mut fd, 0, &mut token) }, 0);
         let mut changes = SettingsChanges { registration: Some((fd, token)) };

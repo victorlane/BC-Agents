@@ -29,7 +29,7 @@ describe("setup checklist", () => {
     expect(setupReady(report(true, [agent("claude", false)]))).toBe(false);
   });
 
-  it("ticks the tmux Shifu carries; only a build without it asks for brew", () => {
+  it("ticks the tmux BC Agents carries; only a build without it asks for brew", () => {
     expect(setupChecks(report(true, [], { tmux_bundled: true }))[0]).toMatchObject({ label: "tmux", state: "ok", detail: "内置" });
     expect(setupChecks(report(true, []))[0]).toMatchObject({ label: "tmux", state: "ok", detail: "已装" });
     const [tmux] = setupChecks(report(false, [agent("claude", true)]));
@@ -139,11 +139,11 @@ describe("startSetupRun", () => {
   });
 });
 
-describe("Shifu's own Node.js", () => {
-  const dir = "/Users/e/.shifu/runtime";
+describe("BC Agents' own Node.js", () => {
+  const dir = "/Users/e/.bca/runtime";
   const node = (version: string | null, agents: string[] = [], supported = true) => ({ supported, version, dir, agents });
 
-  it("lets npm agents install on a Mac with no Node: no Node.js row waits, and one row offers Shifu's own", () => {
+  it("lets npm agents install on a Mac with no Node: no Node.js row waits, and one row offers BC Agents' own", () => {
     const claude = agent("claude", false, { install_command: "curl -fsSL https://claude.ai/install.sh | bash" });
     const r = report(true, [agent("codex", false), claude], { npm: null, node: node(null) });
     expect(head(r).map((i) => [i.label, i.state, i.action?.do])).toEqual([
@@ -156,21 +156,21 @@ describe("Shifu's own Node.js", () => {
     // nodejs.org stays the way to do it by hand.
     expect(nodeItem(r)?.url).toContain("nodejs.org");
     expect(installItems(r).map((i) => i.label)).toEqual(["codex", "claude"]);
-    // Browser use can be set up too: Shifu's Node comes first.
+    // Browser use can be set up too: BC Agents' Node comes first.
     expect(setupChecks(r, { browser: false, computer: "ready" }).slice(-3)[0].action?.do).toBe("browser");
   });
 
   it("shows the installed version with Update and Remove", () => {
     const r = report(true, [agent("codex", true)], { npm: `${dir}/node/bin/npm`, node: node("v24.11.0", ["codex"]) });
     const item = nodeItem(r);
-    expect(item).toMatchObject({ label: "Node.js", state: "ok", detail: "v24.11.0，Shifu 自带" });
+    expect(item).toMatchObject({ label: "Node.js", state: "ok", detail: "v24.11.0，BC Agents 自带" });
     expect([item?.action?.do, item?.also?.do]).toEqual(["node-update", "node-remove"]);
     expect(head(r).map((i) => i.label)).toEqual(["tmux", "codex", "Node.js"]);
     // With the person's own Node too, theirs is the one used: the row says so.
     const both = report(true, [agent("codex", true)], { npm: "/opt/homebrew/bin/npm", node: node("v24.11.0") });
-    expect(nodeItem(both)?.detail).toBe("v24.11.0，Shifu 自带；你自己的 Node 优先");
+    expect(nodeItem(both)?.detail).toBe("v24.11.0，BC Agents 自带；你自己的 Node 优先");
     expect(removeWarning(["codex", "gemini"])).toBe("连同用它装的 codex、gemini 一起移除？");
-    expect(removeWarning([])).toBe("移除 Shifu 自带的 Node.js？");
+    expect(removeWarning([])).toBe("移除 BC Agents 自带的 Node.js？");
   });
 
   it("stays out of the way with the person's own Node, and off a Mac falls back to the nodejs.org link", () => {

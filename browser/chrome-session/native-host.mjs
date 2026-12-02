@@ -10,7 +10,7 @@ import { BrowserError } from './playwright.mjs';
 // stdout is exclusively Chrome's length-prefixed native messaging protocol.
 async function main() {
   if (process.argv[2] !== `chrome-extension://${await extensionId()}/`) throw new Error('调用来源与登记扩展不符。');
-  const home = process.env.SHIFU_BROWSER_HOME || join(homedir(), '.shifu/browser-chrome');
+  const home = process.env.BCA_BROWSER_HOME || join(homedir(), '.bca/browser-chrome');
   const loadFiles = async () => {
     try {
       const files = JSON.parse(await readFile(join(home, 'files.json'), 'utf8'));
@@ -44,4 +44,4 @@ async function main() {
 }
 
 try { await main(); }
-catch { process.stdin.destroy(); process.stderr.write('Shifu Chrome本地连接未启动；检查登记路径、扩展身份和私有运行目录。\n'); process.exitCode = 1; }
+catch { process.stdin.destroy(); process.stderr.write('BC Agents Chrome本地连接未启动；检查登记路径、扩展身份和私有运行目录。\n'); process.exitCode = 1; }

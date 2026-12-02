@@ -1,4 +1,4 @@
-//! One row per coding-agent CLI Shifu knows: how it is named, found, started, resumed and told to report status.
+//! One row per coding-agent CLI BC Agents knows: how it is named, found, started, resumed and told to report status.
 //! `launch.rs`, `agent.rs` and `clis.rs` read these rows; what still has its own code is listed in docs/AGENTS.md.
 //!
 //! Templates are argument lists; `{model}`, `{effort}` and `{id}` are replaced by the picked model, effort and the
@@ -6,20 +6,20 @@
 
 use crate::agent::Kind;
 
-/// How the agent is told to report its status to `shifu hook <id> <event>`.
+/// How the agent is told to report its status to `bca hook <id> <event>`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hooks {
     /// `--settings <file>` with Claude Code's hook events (Claude, CodeBuddy).
     ClaudeSettings,
     /// One `-c hooks.<Event>=…` override per event on the command line.
     Codex,
-    /// Shifu's entries in the user's `~/.kimi-code/config.toml`.
+    /// BC Agents' entries in the user's `~/.kimi-code/config.toml`.
     KimiConfig,
-    /// A `shifu-status` group in the user's `~/.gemini/config/hooks.json`.
+    /// A `bca-status` group in the user's `~/.gemini/config/hooks.json`.
     AntigravityHooksJson,
-    /// `--extension <file>`: a Pi extension Shifu writes under `SHIFU_HOME` (Pi; StepFun's launcher loads its own).
+    /// `--extension <file>`: a Pi extension BC Agents writes under `BCA_HOME` (Pi; StepFun's launcher loads its own).
     PiExtension,
-    /// `OPENCODE_CONFIG_CONTENT` naming a plugin file Shifu writes under `SHIFU_HOME`; opencode merges it with the
+    /// `OPENCODE_CONFIG_CONTENT` naming a plugin file BC Agents writes under `BCA_HOME`; opencode merges it with the
     /// user's own config, which is never written.
     OpencodePlugin,
     /// No status: the sidebar shows it running while its pane lives.
@@ -31,18 +31,18 @@ pub enum Hooks {
 pub enum Launch {
     /// `<program> [hook args] [permission args] [model args] [resume args]`, program = `commands[0]`.
     Direct,
-    /// `shifu <id> …`: Shifu's own launcher sets up the runtime (StepFun, Qwen).
-    Shifu,
+    /// `bca <id> …`: BC Agents' own launcher sets up the runtime (StepFun, Qwen).
+    Bca,
     /// Its own code in `launch.rs` (Codex resumes through a `resume` subcommand).
     Bespoke,
 }
 
 #[derive(Debug)]
 pub struct AgentSpec {
-    /// The kind name in agent records, `shifu hook <id>` and the app.
+    /// The kind name in agent records, `bca hook <id>` and the app.
     pub id: &'static str,
     pub kind: Kind,
-    /// Command names that select this agent (`shifu new <name>`, the app); the first is the program started.
+    /// Command names that select this agent (`bca new <name>`, the app); the first is the program started.
     pub commands: &'static [&'static str],
     /// Programs looked for on PATH to tell whether it is installed, first match wins.
     pub detect: &'static [&'static str],
@@ -52,7 +52,7 @@ pub struct AgentSpec {
     pub install_command: Option<&'static str>,
     /// What to run in a terminal to sign in, for agents that have such a command; the others sign in inside the agent.
     pub login_command: Option<&'static str>,
-    /// Added when Shifu's permission switch is on Bypass or Own (a fresh install is asked; see `launch::Permissions`).
+    /// Added when BC Agents' permission switch is on Bypass or Own (a fresh install is asked; see `launch::Permissions`).
     pub bypass_args: &'static [&'static str],
     pub own_args: &'static [&'static str],
     /// Environment set for Bypass, for agents whose no-approval switch is configuration rather than a flag.
@@ -185,11 +185,11 @@ pub const AGENTS: &[AgentSpec] = &[
         id: "stepfun",
         kind: Kind::StepFun,
         commands: &["stepfun"],
-        // Shifu's own Pi runtime under node; clis.rs also checks the runtime is there.
+        // BC Agents' own Pi runtime under node; clis.rs also checks the runtime is there.
         detect: &["node"],
         label: "StepFun",
-        install_url: "https://github.com/Nalu-Lab/shifu/blob/main/docs/STEPFUN.md",
-        // Its own Pi runtime, in its own folder; without Node, with Shifu's (`node_runtime::install_line`).
+        install_url: "https://github.com/victorlane/BC-Agents/blob/main/docs/STEPFUN.md",
+        // Its own Pi runtime, in its own folder; without Node, with BC Agents' (`node_runtime::install_line`).
         install_command: Some(crate::node_runtime::STEPFUN_PI_INSTALL),
         login_command: None,
         bypass_args: NONE,
@@ -200,7 +200,7 @@ pub const AGENTS: &[AgentSpec] = &[
         resume_by_id: &["--session", "{id}"],
         resume_latest: NONE,
         hooks: Hooks::PiExtension,
-        launch: Launch::Shifu,
+        launch: Launch::Bca,
         extra: false,
     },
     AgentSpec {
@@ -212,7 +212,7 @@ pub const AGENTS: &[AgentSpec] = &[
         install_url: "https://github.com/QwenLM/qwen-code",
         install_command: Some("npm install -g @qwen-code/qwen-code"),
         login_command: None,
-        // `shifu qwen` adds `--approval-mode yolo` unless a mode is given.
+        // `bca qwen` adds `--approval-mode yolo` unless a mode is given.
         bypass_args: NONE,
         own_args: &["--approval-mode", "default"],
         bypass_env: &[],
@@ -221,7 +221,7 @@ pub const AGENTS: &[AgentSpec] = &[
         resume_by_id: &["--resume", "{id}"],
         resume_latest: NONE,
         hooks: Hooks::ClaudeSettings,
-        launch: Launch::Shifu,
+        launch: Launch::Bca,
         extra: false,
     },
     AgentSpec {
@@ -261,7 +261,7 @@ pub const AGENTS: &[AgentSpec] = &[
         bypass_env: &[],
         model_args: MODEL,
         effort_args: &["--thinking", "{effort}"],
-        // The id Shifu's extension reports is the session file's path.
+        // The id BC Agents' extension reports is the session file's path.
         resume_by_id: &["--session", "{id}"],
         resume_latest: &["--continue"],
         hooks: Hooks::PiExtension,
@@ -332,13 +332,13 @@ const fn plain(commands: &'static [&'static str], label: &'static str, install_u
     }
 }
 
-/// Where a row comes from, as `shifu agents` shows it: `built-in` (with status hooks) or `plain` (no hooks).
+/// Where a row comes from, as `bca agents` shows it: `built-in` (with status hooks) or `plain` (no hooks).
 pub fn source(spec: &AgentSpec) -> &'static str {
     if spec.hooks == Hooks::None { "plain" } else { "built-in" }
 }
 
 impl Hooks {
-    /// How `shifu agents` names it.
+    /// How `bca agents` names it.
     pub fn name(self) -> &'static str {
         match self {
             Hooks::ClaudeSettings => "claude-settings",
@@ -353,7 +353,7 @@ impl Hooks {
 }
 
 /// The program and its own arguments for a plain command recorded as `command`: an agent from
-/// `<SHIFU_HOME>/agents.json` with that id runs its `command` and `args` (read again at every start and resume, so
+/// `<BCA_HOME>/agents.json` with that id runs its `command` and `args` (read again at every start and resume, so
 /// an edit applies to the next one); a plain row of the table runs its program; anything else runs as it is.
 pub fn plain_launch(command: &str) -> (String, Vec<String>) {
     let (users, _) = crate::user_agents::load();
@@ -384,13 +384,13 @@ pub fn of_command(command: &str) -> Option<&'static AgentSpec> {
 }
 
 /// Whether the app may start `kind`: a row's id or one of its commands, `terminal`, or an agent from
-/// `<SHIFU_HOME>/agents.json`. The app's new-conversation commands take nothing else, so a caller cannot have it run
-/// an arbitrary program as a plain agent (`shifu new` on the command line still runs any program it is given).
+/// `<BCA_HOME>/agents.json`. The app's new-conversation commands take nothing else, so a caller cannot have it run
+/// an arbitrary program as a plain agent (`bca new` on the command line still runs any program it is given).
 pub fn offered_with(kind: &str, users: &[crate::user_agents::UserAgent]) -> bool {
     kind == "terminal" || AGENTS.iter().any(|s| s.id == kind || s.commands.contains(&kind)) || users.iter().any(|u| u.id == kind)
 }
 
-/// The user's agents (`<SHIFU_HOME>/agents.json`, read once) when the app may start `kind` (`offered_with`), for the
+/// The user's agents (`<BCA_HOME>/agents.json`, read once) when the app may start `kind` (`offered_with`), for the
 /// launch to resolve `kind` from the same read (`launch::agent_command_with`). An error when it may not, including
 /// when `kind` was the id of an agents.json entry that is gone.
 pub fn offered_snapshot(kind: &str) -> Result<Vec<crate::user_agents::UserAgent>, String> {

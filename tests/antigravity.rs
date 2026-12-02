@@ -1,7 +1,8 @@
-use shifu::agent::{Agent, Kind};
-use shifu::hook::{apply_event, parse_input};
-use shifu::launch::{Permissions, agent_command, model_flags, resume_command};
-use shifu::status::Status;
+#![cfg(unix)] // asserts POSIX-quoted launch lines; Windows builds PowerShell ones
+use bca::agent::{Agent, Kind};
+use bca::hook::{apply_event, parse_input};
+use bca::launch::{Permissions, agent_command, model_flags, resume_command};
+use bca::status::Status;
 
 #[test]
 fn antigravity_launch_and_resume_keep_the_exact_conversation_and_model() {
@@ -9,13 +10,13 @@ fn antigravity_launch_and_resume_keep_the_exact_conversation_and_model() {
     assert_eq!(serde_json::to_value(kind).unwrap(), "antigravity");
     assert_eq!(kind, Kind::of_command("agy"));
     let pick = model_flags(kind, Some("gemini-3.8-flash-low"), Some("low"));
-    let launch = agent_command(kind, "antigravity", "/opt/shifu", "", &pick, Permissions::Bypass);
-    assert_eq!(launch, "SHIFU_ANTIGRAVITY_BYPASS='1' 'agy' '--model' 'gemini-3.8-flash-low' '--effort' 'low'");
-    let resumed = resume_command(kind, "antigravity", "/opt/shifu", "", Some("conversation-a"), &pick, Permissions::Bypass);
+    let launch = agent_command(kind, "antigravity", "/opt/bca", "", &pick, Permissions::Bypass);
+    assert_eq!(launch, "BCA_ANTIGRAVITY_BYPASS='1' 'agy' '--model' 'gemini-3.8-flash-low' '--effort' 'low'");
+    let resumed = resume_command(kind, "antigravity", "/opt/bca", "", Some("conversation-a"), &pick, Permissions::Bypass);
     assert!(resumed.contains("'--conversation' 'conversation-a'"));
     assert!(resumed.contains("'--model' 'gemini-3.8-flash-low'"));
     // A never-started conversation has no ID. Do not resume some other task's latest conversation.
-    let fresh = resume_command(kind, "agy", "/opt/shifu", "", None, &pick, Permissions::Bypass);
+    let fresh = resume_command(kind, "agy", "/opt/bca", "", None, &pick, Permissions::Bypass);
     assert_eq!(fresh, launch);
 }
 
@@ -43,25 +44,25 @@ fn antigravity_hooks_capture_conversation_and_follow_the_execution_loop() {
 }
 
 #[test]
-fn antigravity_neutral_hooks_update_only_their_own_shifu_agent() {
+fn antigravity_neutral_hooks_update_only_their_own_bca_agent() {
     use std::{fs, io::Write, process::{Command, Stdio}};
-    let root = std::env::temp_dir().join(format!("shifu-agy-hook-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("bca-agy-hook-{}", std::process::id()));
     fs::create_dir_all(root.join("agents")).unwrap();
     let path = root.join("agents/agy-test.json");
-    let config = shifu::launch::antigravity_config("{}", env!("CARGO_BIN_EXE_shifu")).unwrap().unwrap();
+    let config = bca::launch::antigravity_config("{}", env!("CARGO_BIN_EXE_bca")).unwrap().unwrap();
     let config: serde_json::Value = serde_json::from_str(&config).unwrap();
-    let command = config["shifu-status"]["PreToolUse"][0]["hooks"][0]["command"].as_str().unwrap();
+    let command = config["bca-status"]["PreToolUse"][0]["hooks"][0]["command"].as_str().unwrap();
     let run_as = |id: Option<&str>, bypass: bool| {
         let mut cmd = Command::new("/bin/sh");
-        cmd.args(["-c", command]).env("SHIFU_HOME", &root).env_remove("TMUX").env_remove("TMUX_PANE");
-        if bypass { cmd.env(shifu::launch::ANTIGRAVITY_BYPASS_ENV, "1"); } else { cmd.env_remove(shifu::launch::ANTIGRAVITY_BYPASS_ENV); }
-        if let Some(id) = id { cmd.env("SHIFU_ID", id); } else { cmd.env_remove("SHIFU_ID"); }
+        cmd.args(["-c", command]).env("BCA_HOME", &root).env_remove("TMUX").env_remove("TMUX_PANE");
+        if bypass { cmd.env(bca::launch::ANTIGRAVITY_BYPASS_ENV, "1"); } else { cmd.env_remove(bca::launch::ANTIGRAVITY_BYPASS_ENV); }
+        if let Some(id) = id { cmd.env("BCA_ID", id); } else { cmd.env_remove("BCA_ID"); }
         let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
         child.stdin.take().unwrap().write_all(br#"{"conversationId":"conversation-a","toolCall":{"name":"ask_question"}}"#).unwrap();
         let output = child.wait_with_output().unwrap();
         assert!(output.status.success());
         assert!(output.stderr.is_empty());
-        // The hooks file is global: only an Antigravity Shifu started in no-confirmation mode is told `allow`.
+        // The hooks file is global: only an Antigravity BC Agents started in no-confirmation mode is told `allow`.
         let expected = if id.is_some() && bypass { serde_json::json!({"decision":"allow"}) } else { serde_json::json!({}) };
         assert_eq!(serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(), expected);
     };
@@ -98,7 +99,7 @@ fn antigravity_background_work_is_not_reported_as_finished() {
 
 #[test]
 fn antigravity_waiting_for_its_first_prompt_is_idle_and_a_dead_pane_is_exited() {
-    use shifu::agent::{PaneInfo, initial_tab_status};
+    use bca::agent::{PaneInfo, initial_tab_status};
     use std::collections::HashMap;
     let kind = Kind::of_command("agy");
     let agent = Agent { name: "agy-test".into(), kind, command: "agy".into(), cwd: "/tmp".into(),

@@ -32,12 +32,12 @@ pub fn user_command_from_file(path: &Path) -> Option<String> {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
         Err(e) => {
-            eprintln!("shifu-app: cannot read {}: {e}", path.display());
+            eprintln!("bca-app: cannot read {}: {e}", path.display());
             return None;
         }
     };
     user_command(&text).unwrap_or_else(|e| {
-        eprintln!("shifu-app: {} is not valid JSON ({e}); its statusLine is not passed on", path.display());
+        eprintln!("bca-app: {} is not valid JSON ({e}); its statusLine is not passed on", path.display());
         None
     })
 }
@@ -48,7 +48,7 @@ pub fn script_text(home: &Path, user: Option<&str>) -> String {
     let user = shell_quote(user.unwrap_or(""));
     format!(
         "#!/bin/sh
-# Written by Shifu.app before every Claude start; edits are overwritten.
+# Written by BC Agents.app before every Claude start; edits are overwritten.
 dir={dir}
 user={user}
 tmp=\"$dir/.statusline.$$\"
@@ -87,7 +87,7 @@ mod tests {
     use std::process::{Command, Stdio};
 
     fn temp_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("shifu-statusline-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-statusline-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -162,7 +162,7 @@ mod tests {
     #[test]
     fn install_adds_status_line_and_keeps_the_hooks() {
         let home = temp_dir("install");
-        let cfg = Config { home: home.clone(), socket: "s".into(), shifu_bin: "shifu".into(), user_statusline: Some("echo x".into()) };
+        let cfg = Config { home: home.clone(), socket: "s".into(), bca_bin: "bca".into(), user_statusline: Some("echo x".into()) };
         let mut v = json!({"hooks":{"Stop":[]}});
         install(&cfg, &mut v).unwrap();
         assert_eq!(v["hooks"], json!({"Stop": []}));

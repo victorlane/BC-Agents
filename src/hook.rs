@@ -1,4 +1,4 @@
-//! `shifu hook <kind> <事件>`：agent 的 hook 回调。永远 exit 0，不写 stderr。
+//! `bca hook <kind> <事件>`：agent 的 hook 回调。永远 exit 0，不写 stderr。
 //! 默认 stdout 静默；三家新会话的首次启动可收到一次指南入口。
 
 use crate::agent::{self, Agent, Res, now_secs};
@@ -57,7 +57,7 @@ pub fn parse_input(raw: &str) -> HookInput {
 }
 
 /// Codex runs background threads of its own (memory consolidation in `~/.codex/memories`) in the same process, so
-/// their hooks carry the conversation's SHIFU_ID. A Codex thread keeps the folder it started in, so another folder
+/// their hooks carry the conversation's BCA_ID. A Codex thread keeps the folder it started in, so another folder
 /// means another thread; its events must not replace the conversation's session or mark it exited.
 pub fn foreign_thread(kind: &str, agent_cwd: &str, input: &HookInput) -> bool {
     let Some(cwd) = input.cwd.as_deref() else { return false };
@@ -69,7 +69,7 @@ pub fn foreign_thread(kind: &str, agent_cwd: &str, input: &HookInput) -> bool {
 const OWN_RECORDS_ONLY: [&str; 5] = ["antigravity", "stepfun", "qwen", "opencode", "pi"];
 
 /// An agy, StepFun, Qwen, opencode or Pi process started by another kind's agent (from its shell tool) inherits that
-/// agent's SHIFU_ID; its events must not overwrite the parent's conversation ID or status. Qwen also ignores its
+/// agent's BCA_ID; its events must not overwrite the parent's conversation ID or status. Qwen also ignores its
 /// sub-agents.
 pub fn foreign_caller(kind: &str, agent: &Agent, input: &HookInput) -> bool {
     (OWN_RECORDS_ONLY.contains(&kind) && agent.kind.as_str() != kind) || (kind == "qwen" && input.from_sub_agent)
@@ -280,11 +280,11 @@ pub fn run(kind: &str, event: &str) {
 }
 
 fn handle(kind: &str, event: &str) -> Res<()> {
-    let Some(name) = std::env::var("SHIFU_ID").ok().filter(|n| !n.is_empty()) else {
+    let Some(name) = std::env::var("BCA_ID").ok().filter(|n| !n.is_empty()) else {
         return Ok(());
     };
     if !agent::is_safe_name(&name) {
-        return Err(crate::trf!("SHIFU_ID 不是合法名字: {name:?}", "SHIFU_ID is not a valid name: {name:?}"));
+        return Err(crate::trf!("BCA_ID 不是合法名字: {name:?}", "BCA_ID is not a valid name: {name:?}"));
     }
     let mut raw = String::new();
     if let Err(e) = std::io::stdin().read_to_string(&mut raw) {
@@ -302,7 +302,7 @@ fn handle(kind: &str, event: &str) -> Res<()> {
     drop(lock);
     if event == "UserPromptSubmit" && !input.from_sub_agent {
         if let Some(prompt) = input.prompt.as_deref() {
-            crate::inbox::acknowledge(&agent::shifu_home(), &updated, prompt)?;
+            crate::inbox::acknowledge(&agent::bca_home(), &updated, prompt)?;
         }
     }
     if updated.status != agent.status {
@@ -324,7 +324,7 @@ fn guide_context(kind: &str, event: &str, name: &str, registered: &Agent, input:
     let Some(session) = input.session_id.as_deref().filter(|s| !s.trim().is_empty()) else {
         return Ok(None);
     };
-    let home = agent::shifu_home();
+    let home = agent::bca_home();
     // A brand-new conversation gets the computer guide and its task. A started one gets only its task again after
     // /clear, compaction or resume, which drop what it was told; any other start under its name (a CLI run inside
     // the conversation) gets nothing.
@@ -372,21 +372,21 @@ fn guide_context(kind: &str, event: &str, name: &str, registered: &Agent, input:
 }
 
 fn computer_note() -> Res<String> {
-    // `shifu` is spelled out once, at the start of the context (`talk_note`).
-    let (command, browser, find) = ("shifu computer guide", "shifu browser guide", "shifu find");
+    // `bca` is spelled out once, at the start of the context (`talk_note`).
+    let (command, browser, find) = ("bca computer guide", "bca browser guide", "bca find");
     Ok(crate::trf!(
-        "优先用已有 API/CLI；网页先读 {browser}，本机窗口先读 {command}；用户提到“我发的、之前那份、微信里的”文件时先用 {find} 查候选。Shifu 自带后台截图、点击、输入和滚动，不依赖 Orca；前台操作遇 user_active 改走后台，不绕过。--background-only 仅允许读取和文本框赋值，不得去掉限制重试。截图路径须打开查看；不扩大前台接管、发送或交易授权。",
-        "Prefer existing APIs and CLIs; for web pages read {browser} first, for windows on this Mac {command}; when the user mentions a file they sent, an earlier one or one from WeChat, look for candidates with {find} first. Shifu has its own background screenshots, clicks, typing and scrolling, without Orca; when a foreground action meets user_active, switch to the background, do not work around it. --background-only allows only reading and setting text fields; do not retry without the limit. Open every screenshot path to look at it; do not widen foreground takeover, sending or transaction permission.",
+        "优先用已有 API/CLI；网页先读 {browser}，本机窗口先读 {command}；用户提到“我发的、之前那份、微信里的”文件时先用 {find} 查候选。BC Agents 自带后台截图、点击、输入和滚动，不依赖 Orca；前台操作遇 user_active 改走后台，不绕过。--background-only 仅允许读取和文本框赋值，不得去掉限制重试。截图路径须打开查看；不扩大前台接管、发送或交易授权。",
+        "Prefer existing APIs and CLIs; for web pages read {browser} first, for windows on this Mac {command}; when the user mentions a file they sent, an earlier one or one from WeChat, look for candidates with {find} first. BC Agents has its own background screenshots, clicks, typing and scrolling, without Orca; when a foreground action meets user_active, switch to the background, do not work around it. --background-only allows only reading and setting text fields; do not retry without the limit. Open every screenshot path to look at it; do not widen foreground takeover, sending or transaction permission.",
     ))
 }
 
 /// How to reach the other conversations. Without it agents opened them by clicking through the window.
 fn talk_note() -> Res<String> {
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
-    let shifu = crate::launch::sh_quote(executable.to_str().ok_or_else(|| crate::lang::tr("Shifu 程序路径不是 UTF-8", "the Shifu program path is not UTF-8"))?);
+    let bca = crate::launch::sh_quote(executable.to_str().ok_or_else(|| crate::lang::tr("BC Agents 程序路径不是 UTF-8", "the BC Agents program path is not UTF-8"))?);
     Ok(crate::trf!(
-        "下面的 shifu 指 {shifu}。找 Shifu 里别的对话用命令，别截图点开：shifu status 看有谁；shifu read <对话> 看它最近输出；shifu ask <对话> <问题> 问并等回复；shifu tell <对话> <话> 只通知。收到带「编号 ask-…」的提问，答完用 shifu reply <编号> <答复>。",
-        "Below, shifu means {shifu}. Reach the other conversations in Shifu with commands, not by screenshots and clicks: shifu status shows who is there; shifu read <conversation> shows its recent output; shifu ask <conversation> <question> asks and waits for the answer; shifu tell <conversation> <message> only tells. When a question comes with \"id ask-…\", answer it with shifu reply <id> <answer>.",
+        "下面的 bca 指 {bca}。找 BC Agents 里别的对话用命令，别截图点开：bca status 看有谁；bca read <对话> 看它最近输出；bca ask <对话> <问题> 问并等回复；bca tell <对话> <话> 只通知。收到带「编号 ask-…」的提问，答完用 bca reply <编号> <答复>。",
+        "Below, bca means {bca}. Reach the other conversations in BC Agents with commands, not by screenshots and clicks: bca status shows who is there; bca read <conversation> shows its recent output; bca ask <conversation> <question> asks and waits for the answer; bca tell <conversation> <message> only tells. When a question comes with \"id ask-…\", answer it with bca reply <id> <answer>.",
     ))
 }
 
@@ -425,19 +425,19 @@ fn task_note(home: &std::path::Path, name: &str) -> Res<Option<String>> {
     let goal = match crate::app_session::read_optional_text(&file) {
         Ok(text) => text.unwrap_or_default(),
         Err(e) => return Ok(Some(crate::trf!(
-            "你在 Shifu 里属于任务「{task_name}」，你的名字是 `{name}`。任务文件 {path} 暂时无法读取（{e}）。保留原文件，继续处理用户当前交代的工作。",
-            "In Shifu you belong to the task \"{task_name}\", and your name is `{name}`. The task file {path} cannot be read right now ({e}). Leave the file as it is and carry on with what the user asked.",
+            "你在 BC Agents 里属于任务「{task_name}」，你的名字是 `{name}`。任务文件 {path} 暂时无法读取（{e}）。保留原文件，继续处理用户当前交代的工作。",
+            "In BC Agents you belong to the task \"{task_name}\", and your name is `{name}`. The task file {path} cannot be read right now ({e}). Leave the file as it is and carry on with what the user asked.",
         ))),
     };
     Ok(Some(if written(&goal) {
         crate::trf!(
-            "你在 Shifu 里属于任务「{task_name}」，你的名字是 `{name}`。这个任务的终点、重点和清单在 {path}，动手前先读。做完清单里的一步，把那一行的 `- [ ]` 改成 `- [x]`；行末标了别的 `@名字` 的不要做，没标的等我交给你再做。别的对话需要知道的发现和决定，在「# 记录」下面追加一行 `- 日期 内容`。要改终点或重点，先跟我说。用户交代的工作和这个终点对不上时，照用户说的做，不按文件推进也不改它，并告诉我一声。",
-            "In Shifu you belong to the task \"{task_name}\", and your name is `{name}`. The task's end point, focus and checklist are in {path}; read it before you start. When you finish a checklist step, change that line's `- [ ]` to `- [x]`; leave steps marked with another `@name` at the end, and wait for me to hand you the unmarked ones. Findings and decisions other conversations need go under \"# 记录\" as one line `- date content`. Ask me before changing the end point or focus. When what the user asks does not match this end point, do as the user says, do not follow or change the file, and tell me.",
+            "你在 BC Agents 里属于任务「{task_name}」，你的名字是 `{name}`。这个任务的终点、重点和清单在 {path}，动手前先读。做完清单里的一步，把那一行的 `- [ ]` 改成 `- [x]`；行末标了别的 `@名字` 的不要做，没标的等我交给你再做。别的对话需要知道的发现和决定，在「# 记录」下面追加一行 `- 日期 内容`。要改终点或重点，先跟我说。用户交代的工作和这个终点对不上时，照用户说的做，不按文件推进也不改它，并告诉我一声。",
+            "In BC Agents you belong to the task \"{task_name}\", and your name is `{name}`. The task's end point, focus and checklist are in {path}; read it before you start. When you finish a checklist step, change that line's `- [ ]` to `- [x]`; leave steps marked with another `@name` at the end, and wait for me to hand you the unmarked ones. Findings and decisions other conversations need go under \"# 记录\" as one line `- date content`. Ask me before changing the end point or focus. When what the user asks does not match this end point, do as the user says, do not follow or change the file, and tell me.",
         )
     } else {
         crate::trf!(
-            "你在 Shifu 里属于任务「{task_name}」，你的名字是 `{name}`。这个任务的终点、重点和清单还没写，文件是 {path}（可能还不存在）。等你从对话里弄清这个任务要做成什么样，就起草它：「# 终点」一两句写做完是什么样子，「# 重点」写现在最该推的一件事，「# 清单」每步一行 `- [ ] `，「# 记录」先留空。起草前再读一次这个文件，别的对话已经写了就照它做，不要覆盖。写完告诉我，我来确认；不要为了起草打断我交代的事。如果别的对话已经写了，而你手上的工作和它对不上，照用户说的做，不改它，告诉我一声。",
-            "In Shifu you belong to the task \"{task_name}\", and your name is `{name}`. The task's end point, focus and checklist are not written yet; the file is {path} (it may not exist yet). Once the conversation makes clear what this task should achieve, draft it: \"# 终点\" says in a sentence or two what done looks like, \"# 重点\" the one thing to push now, \"# 清单\" one step per line `- [ ] `, and \"# 记录\" stays empty. Read the file again just before drafting; if another conversation has written it, follow that and do not overwrite it. Tell me when it is written and I will confirm; do not interrupt what I asked you to do for the draft. If another conversation wrote it and your work does not match it, do as the user says, leave it unchanged and tell me.",
+            "你在 BC Agents 里属于任务「{task_name}」，你的名字是 `{name}`。这个任务的终点、重点和清单还没写，文件是 {path}（可能还不存在）。等你从对话里弄清这个任务要做成什么样，就起草它：「# 终点」一两句写做完是什么样子，「# 重点」写现在最该推的一件事，「# 清单」每步一行 `- [ ] `，「# 记录」先留空。起草前再读一次这个文件，别的对话已经写了就照它做，不要覆盖。写完告诉我，我来确认；不要为了起草打断我交代的事。如果别的对话已经写了，而你手上的工作和它对不上，照用户说的做，不改它，告诉我一声。",
+            "In BC Agents you belong to the task \"{task_name}\", and your name is `{name}`. The task's end point, focus and checklist are not written yet; the file is {path} (it may not exist yet). Once the conversation makes clear what this task should achieve, draft it: \"# 终点\" says in a sentence or two what done looks like, \"# 重点\" the one thing to push now, \"# 清单\" one step per line `- [ ] `, and \"# 记录\" stays empty. Read the file again just before drafting; if another conversation has written it, follow that and do not overwrite it. Tell me when it is written and I will confirm; do not interrupt what I asked you to do for the draft. If another conversation wrote it and your work does not match it, do as the user says, leave it unchanged and tell me.",
         )
     }))
 }
@@ -447,7 +447,7 @@ fn written(text: &str) -> bool {
     text.lines().map(str::trim).any(|l| !l.is_empty() && !l.starts_with('#'))
 }
 
-/// 状态真的变了才写窗格选项 `@shifu_status`，标签栏靠它画圆点。
+/// 状态真的变了才写窗格选项 `@bca_status`，标签栏靠它画圆点。
 /// 用环境里 `TMUX` 指的那个服务（`-S <socket 路径>`）；没有 TMUX 或 TMUX_PANE 就跳过。
 /// 这是 hook 唯一会调的 tmux 命令。
 fn announce_status(status: Status) -> Res<()> {
@@ -459,13 +459,13 @@ fn announce_status(status: Status) -> Res<()> {
     let mut cmd = Command::new(find_tmux_bin());
     // psmux (Windows) cannot be reached by socket path; its `TMUX` path ends in the server's `-L` name.
     let (flag, socket) = if cfg!(windows) { ("-L", socket.rsplit(['/', '\\']).next().unwrap_or(socket)) } else { ("-S", socket) };
-    cmd.args([flag, socket, "set-option", crate::tmux::USER_PANE_SCOPE, "-t", &pane, "@shifu_status", status.name()]).stdin(Stdio::null());
+    cmd.args([flag, socket, "set-option", crate::tmux::USER_PANE_SCOPE, "-t", &pane, "@bca_status", status.name()]).stdin(Stdio::null());
     run_command(cmd).map(|_| ())
 }
 
 fn log_error(event: &str, message: &str) {
-    let path = agent::shifu_home().join("hook-errors.log");
-    let _ = std::fs::create_dir_all(agent::shifu_home());
+    let path = agent::bca_home().join("hook-errors.log");
+    let _ = std::fs::create_dir_all(agent::bca_home());
     // 写日志本身失败时没有别的地方可报，只能放弃
     if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(path) {
         let _ = writeln!(f, "{} {event}: {}", now_secs(), message.replace('\n', " "));
@@ -517,7 +517,7 @@ mod tests {
         assert!(foreign_caller("qwen", &a, &HookInput { from_sub_agent: true, ..HookInput::default() }));
     }
 
-    /// What Shifu's opencode plugin and Pi extension send (integrations/*/shifu-status.*), through the usual rules.
+    /// What BC Agents' opencode plugin and Pi extension send (integrations/*/bca-status.*), through the usual rules.
     #[test]
     fn opencode_plugin_events_walk_start_run_done_ask_and_approval() {
         let mut a = agent(Status::Starting);
@@ -529,8 +529,8 @@ mod tests {
         assert_eq!((a2.status, a2.session_id.as_deref()), (Status::Idle, Some("ses_1")));
         let a3 = step(&a2, "UserPromptSubmit", r#"{"session_id":"ses_1"}"#);
         assert_eq!(a3.status, Status::Running);
-        let a4 = step(&a3, "PermissionRequest", r#"{"session_id":"ses_1","tool_name":"bash","tool_input":{"command":"echo shifu-mock"}}"#);
-        assert_eq!((a4.status, a4.waiting_for.as_deref()), (Status::NeedsApproval, Some("bash：echo shifu-mock")));
+        let a4 = step(&a3, "PermissionRequest", r#"{"session_id":"ses_1","tool_name":"bash","tool_input":{"command":"echo bca-mock"}}"#);
+        assert_eq!((a4.status, a4.waiting_for.as_deref()), (Status::NeedsApproval, Some("bash：echo bca-mock")));
         let a5 = step(&a4, "PermissionResult", r#"{"session_id":"ses_1","tool_name":"permission"}"#);
         assert_eq!(a5.status, Status::Running);
         let a6 = step(&a5, "Stop", r#"{"session_id":"ses_1","last_assistant_message":"I can do either.\n\nWhich option do you prefer?"}"#);
@@ -667,7 +667,7 @@ mod tests {
         assert_eq!(apply_event(&agent(Status::NeedsReply), "PostToolUse", &sub, 5).status, Status::NeedsReply);
         let own = parse_input(r#"{"tool_name":"Bash"}"#);
         assert_eq!(apply_event(&agent(Status::NeedsReply), "PostToolUse", &own, 5).status, Status::Running);
-        // Kimi Code names its own agent "main" when it stops to ask (11-09: Shifu kept showing running).
+        // Kimi Code names its own agent "main" when it stops to ask (11-09: BC Agents kept showing running).
         let kimi_asks = parse_input(r#"{"hook_event_name":"PermissionRequest","tool_name":"Bash","agent_id":"main"}"#);
         assert_eq!(apply_event(&agent(Status::Running), "PermissionRequest", &kimi_asks, 5).status, Status::NeedsApproval);
     }
@@ -710,7 +710,7 @@ mod tests {
 
     #[test]
     fn codex_background_thread_in_another_folder_leaves_the_conversation_alone() {
-        // 11-22: Codex's memory consolidation ran in ~/.codex/memories under the conversation's SHIFU_ID; its events
+        // 11-22: Codex's memory consolidation ran in ~/.codex/memories under the conversation's BCA_ID; its events
         // replaced the session ID and its end marked the live conversation exited.
         let memories = parse_input(r#"{"session_id":"memory","cwd":"/Users/x/.codex/memories","hook_event_name":"SessionEnd"}"#);
         assert_eq!(memories.cwd.as_deref(), Some("/Users/x/.codex/memories"));
@@ -726,7 +726,7 @@ mod tests {
         assert!(!foreign_thread("claude", "/tmp", &memories));
     }
 
-    /// Walk one conversation through hook payloads, as `shifu hook` would apply them one after another.
+    /// Walk one conversation through hook payloads, as `bca hook` would apply them one after another.
     fn walk(start: &Agent, steps: &[(&str, &str)]) -> Agent {
         steps.iter().enumerate().fold(start.clone(), |a, (i, (event, raw))| apply_event(&a, event, &parse_input(raw), 200 + i as u64))
     }
@@ -735,7 +735,7 @@ mod tests {
     fn a_sub_agents_approval_request_puts_the_conversation_in_the_waiting_list() {
         // Claude Code and Codex mark a sub-agent's hooks with agent_id, PermissionRequest included (Claude's common
         // hook fields carry `agent_id`; Codex's permission-request schema lists it). The prompt still blocks on the
-        // user: before, Shifu dropped the event and kept showing 运行中.
+        // user: before, BC Agents dropped the event and kept showing 运行中.
         for (kind, raw) in [
             (Kind::Claude, r#"{"session_id":"s","hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"git push"},"agent_id":"a7f","agent_type":"general-purpose"}"#),
             (Kind::Codex, r#"{"session_id":"s","turn_id":"t","hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"git push"},"agent_id":"a7f","agent_type":"worker"}"#),
@@ -787,7 +787,7 @@ mod tests {
 
     #[test]
     fn an_approval_ends_when_its_owner_moves_on_even_without_a_result() {
-        // Claude reports a failed call with PostToolUseFailure, which Shifu does not hook: the approved command
+        // Claude reports a failed call with PostToolUseFailure, which BC Agents does not hook: the approved command
         // failed and the agent started its next tool. That next start ends the approval.
         let asked = walk(&agent(Status::Running), &[("PermissionRequest", r#"{"tool_name":"Bash","tool_input":{"command":"npm test"}}"#)]);
         let next = walk(&asked, &[("PreToolUse", r#"{"tool_name":"Edit","tool_input":{"file_path":"/r/a.rs"}}"#)]);
@@ -821,7 +821,7 @@ mod tests {
     }
 
     #[test]
-    fn a_record_from_an_older_shifu_keeps_the_plain_rules() {
+    fn a_record_from_an_older_bca_keeps_the_plain_rules() {
         // Written before `approval` existed: any tool result ends the approval, as it used to.
         let mut old = agent(Status::NeedsApproval);
         old.waiting_for = Some("Bash：git push".into());

@@ -1,10 +1,10 @@
 /**
- * Showing content Shifu did not write (previewed files, a pairing QR code) without letting it reach anything else.
+ * Showing content BC Agents did not write (previewed files, a pairing QR code) without letting it reach anything else.
  *
  * A web page is untrusted: it runs its own scripts so charts and reports still work, but never with an origin of
  * its own. Without `allow-same-origin` the frame gets an opaque origin, so its scripts cannot read files over the
  * `preview:` protocol (preview.rs answers that origin only for the .js/.mjs module scripts in the page's own grant), cannot touch
- * the Shifu window or its storage, and a page it navigates to (even the app's own) stays opaque and out of reach
+ * the BC Agents window or its storage, and a page it navigates to (even the app's own) stays opaque and out of reach
  * of the IPC.
  */
 export const PAGE_SANDBOX = ["allow-scripts", "allow-forms", "allow-modals"] as const;

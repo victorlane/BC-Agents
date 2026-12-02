@@ -1,8 +1,8 @@
-//! 给 Shifu 外面的人用的两条命令：`shifu status` 看每个对话在干什么，`shifu tell` 往一个对话里发一句话。
-//! 项目经理（Shifu 里常驻的那个 Claude）和 Grok Bot 这类能在本机跑命令的助手都靠它们跟 Shifu 协作。
-//! 没设 SHIFU_HOME 时看的是桌面应用（`~/.shifu/app`，tmux 服务 `shifu-app`），不是旧的终端版。
+//! 给 BC Agents 外面的人用的两条命令：`bca status` 看每个对话在干什么，`bca tell` 往一个对话里发一句话。
+//! 项目经理（BC Agents 里常驻的那个 Claude）和 Grok Bot 这类能在本机跑命令的助手都靠它们跟 BC Agents 协作。
+//! 没设 BCA_HOME 时看的是桌面应用（`~/.bca/app`，tmux 服务 `bca-app`），不是旧的终端版。
 
-use crate::agent::{self, Res, now_secs, shifu_home};
+use crate::agent::{self, Res, now_secs, bca_home};
 use crate::status::{Status, format_age};
 use crate::tmux::Tmux;
 use crate::topic::{clean_title, hostname};
@@ -13,7 +13,7 @@ use std::path::Path;
 
 #[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct Row {
-    /// Shifu 内部名（`claude-Workspace-3`），`tell` 用它最稳。
+    /// BC Agents 内部名（`claude-Workspace-3`），`tell` 用它最稳。
     pub name: String,
     pub kind: String,
     /// 显示名：用户起的名字，否则对话话题，否则内部名。
@@ -31,7 +31,7 @@ pub struct Row {
     pub cwd: String,
     pub progress: Option<crate::supervision::Progress>,
     pub progress_error: Option<String>,
-    /// What its pane's process tree takes (#285); filled by `shifu status` only, `null` when it has no live pane.
+    /// What its pane's process tree takes (#285); filled by `bca status` only, `null` when it has no live pane.
     #[serde(default)]
     pub memory: Option<crate::memory::Usage>,
     #[serde(skip)]
@@ -41,18 +41,18 @@ pub struct Row {
     pub pane_pid: Option<i32>,
 }
 
-/// Set when `default_to_app` chose the app's home because SHIFU_HOME was not set: `shifu status` then also shows
-/// the terminal workbench's conversations (`terminal_rows`), which `shifu new` outside the app starts in `~/.shifu`.
+/// Set when `default_to_app` chose the app's home because BCA_HOME was not set: `bca status` then also shows
+/// the terminal workbench's conversations (`terminal_rows`), which `bca new` outside the app starts in `~/.bca`.
 static CHOSE_APP_HOME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// 没设 SHIFU_HOME 就指向桌面应用。只在单线程的命令行开头调用。
+/// 没设 BCA_HOME 就指向桌面应用。只在单线程的命令行开头调用。
 pub fn default_to_app() {
-    if std::env::var_os("SHIFU_HOME").is_none_or(|v| v.is_empty()) {
-        let home = std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".shifu/app");
+    if std::env::var_os("BCA_HOME").is_none_or(|v| v.is_empty()) {
+        let home = std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".bca/app");
         // SAFETY: 命令行在派发命令之前调用，那时只有主线程。
         unsafe {
-            std::env::set_var("SHIFU_HOME", home);
-            std::env::set_var("SHIFU_SOCKET", "shifu-app");
+            std::env::set_var("BCA_HOME", home);
+            std::env::set_var("BCA_SOCKET", "bca-app");
         }
         CHOSE_APP_HOME.store(true, std::sync::atomic::Ordering::Relaxed);
     }
@@ -61,7 +61,7 @@ pub fn default_to_app() {
 /// How long `status` waits for the terminal workbench's list: it is extra, and never holds back the app's.
 const TERMINAL_DEADLINE: std::time::Duration = std::time::Duration::from_secs(1);
 
-/// The terminal workbench's part of `shifu status`: its conversations, and a note when some or all of them could not
+/// The terminal workbench's part of `bca status`: its conversations, and a note when some or all of them could not
 /// be listed (so "none" is never said for a list that was not read).
 #[derive(Debug, Default)]
 pub struct TerminalPart {
@@ -81,7 +81,7 @@ struct TerminalReport {
 /// `TerminalReport` for this process's home. A missing `agents/` folder is an empty list; any other error reading
 /// it is reported, as is each record `agent::list` could not use.
 fn terminal_report() -> TerminalReport {
-    let dir = shifu_home().join("agents");
+    let dir = bca_home().join("agents");
     match std::fs::read_dir(&dir) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return TerminalReport::default(),
         Err(e) => return TerminalReport { error: Some(format!("{}: {e}", dir.display())), ..TerminalReport::default() },
@@ -94,28 +94,28 @@ fn terminal_report() -> TerminalReport {
     TerminalReport { rows, unreadable: problems.len(), error: None }
 }
 
-/// The conversations `shifu new` started in the terminal workbench (`~/.shifu`, tmux server `shifu`), when this run
-/// looks at the app's home only because SHIFU_HOME was unset. Everything about its records is read by this same CLI
+/// The conversations `bca new` started in the terminal workbench (`~/.bca`, tmux server `bca`), when this run
+/// looks at the app's home only because BCA_HOME was unset. Everything about its records is read by this same CLI
 /// with that home set (`status --terminal-part`), within `TERMINAL_DEADLINE`, so nothing here switches homes or
 /// reads them unbounded; only a missing `agents/` folder is known here, without starting anything.
 fn terminal_part() -> TerminalPart {
     if !CHOSE_APP_HOME.load(std::sync::atomic::Ordering::Relaxed) {
         return TerminalPart::default();
     }
-    let home = std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".shifu");
+    let home = std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".bca");
     if matches!(home.join("agents").try_exists(), Ok(false)) {
         return TerminalPart::default();
     }
     let failed = |why: String| TerminalPart {
         rows: Vec::new(),
-        note: Some(crate::trf!("终端工作台的对话这次没列出来（{why}）；运行 shifu ls 看。", "The terminal workbench's conversations could not be listed this time ({why}); run shifu ls to see them.")),
+        note: Some(crate::trf!("终端工作台的对话这次没列出来（{why}）；运行 bca ls 看。", "The terminal workbench's conversations could not be listed this time ({why}); run bca ls to see them.")),
     };
     let exe = match std::env::current_exe() {
         Ok(exe) => exe,
         Err(e) => return failed(e.to_string()),
     };
     let mut cmd = std::process::Command::new(exe);
-    cmd.args(["status", TERMINAL_PART_ARG]).env("SHIFU_HOME", &home).env("SHIFU_SOCKET", "shifu").stdin(std::process::Stdio::null());
+    cmd.args(["status", TERMINAL_PART_ARG]).env("BCA_HOME", &home).env("BCA_SOCKET", "bca").stdin(std::process::Stdio::null());
     let limits = crate::subprocess::Limits { timeout: TERMINAL_DEADLINE, max_bytes: 4 * 1024 * 1024, own_group: true };
     let out = match crate::subprocess::run(&mut cmd, &limits) {
         Ok(out) => out,
@@ -126,7 +126,7 @@ fn terminal_part() -> TerminalPart {
     }
     if !out.status.is_some_and(|s| s.success()) || out.stdout_truncated {
         let err = String::from_utf8_lossy(&out.stderr);
-        let first = err.lines().next().unwrap_or("").trim().trim_start_matches("shifu: ");
+        let first = err.lines().next().unwrap_or("").trim().trim_start_matches("bca: ");
         return failed(if first.is_empty() { crate::lang::tr("出错了", "it failed").to_string() } else { first.to_string() });
     }
     let report = match serde_json::from_slice::<TerminalReport>(&out.stdout) {
@@ -138,8 +138,8 @@ fn terminal_part() -> TerminalPart {
     }
     let unreadable = report.unreadable;
     let note = (unreadable > 0).then(|| crate::trf!(
-        "{} 里有 {unreadable} 条对话记录读不了；shifu ls 会说明原因。",
-        "{unreadable} conversation record(s) in {} could not be read; shifu ls says why.",
+        "{} 里有 {unreadable} 条对话记录读不了；bca ls 会说明原因。",
+        "{unreadable} conversation record(s) in {} could not be read; bca ls says why.",
         home.join("agents").display()
     ));
     TerminalPart { rows: report.rows, note }
@@ -149,15 +149,15 @@ fn terminal_part() -> TerminalPart {
 const TERMINAL_PART_ARG: &str = "--terminal-part";
 
 /// `status_text` for the app's conversations, then the terminal workbench's under their own heading, with its note.
-/// With none in the app, only the terminal's part: a newcomer who ran `shifu new` sees the conversation they just
+/// With none in the app, only the terminal's part: a newcomer who ran `bca new` sees the conversation they just
 /// started, and a terminal list that could not be read is never summed up as "no conversations".
 pub fn status_text_with_terminal(app: &[Row], terminal: &TerminalPart, now: u64) -> String {
     if terminal.rows.is_empty() && terminal.note.is_none() {
         return status_text(app, now);
     }
     let mut section = crate::lang::tr(
-        "终端工作台里的对话（shifu new 开的；运行 shifu 打开它）：",
-        "In the terminal workbench (started with shifu new; run shifu to open it):",
+        "终端工作台里的对话（bca new 开的；运行 bca 打开它）：",
+        "In the terminal workbench (started with bca new; run bca to open it):",
     ).to_string();
     if !terminal.rows.is_empty() {
         section.push('\n');
@@ -212,7 +212,7 @@ fn rows_of(agents: Vec<agent::Agent>) -> Vec<Row> {
             {
                 status = Status::Idle;
             }
-            let (progress, progress_error) = match crate::supervision::read(&shifu_home(), &a) {
+            let (progress, progress_error) = match crate::supervision::read(&bca_home(), &a) {
                 Ok(value) => (value, None), Err(error) => (None, Some(error)),
             };
             Row {
@@ -234,7 +234,7 @@ fn rows_of(agents: Vec<agent::Agent>) -> Vec<Row> {
             }
         })
         .collect();
-    if let Ok(text) = std::fs::read_to_string(shifu_home().join("tasks.json"))
+    if let Ok(text) = std::fs::read_to_string(bca_home().join("tasks.json"))
         && let Ok(file) = serde_json::from_str::<Value>(&text)
     {
         apply_tasks(&mut rows, &file);
@@ -275,7 +275,7 @@ fn one_line(text: &str, max: usize) -> String {
 /// 按急迫程度分组，组里等得最久的在前。
 pub fn status_text(rows: &[Row], now: u64) -> String {
     if rows.is_empty() {
-        return crate::lang::tr("Shifu 里没有对话。", "No conversations in Shifu.").to_string();
+        return crate::lang::tr("BC Agents 里没有对话。", "No conversations in BC Agents.").to_string();
     }
     let mut out = String::new();
     for (status, zh, en) in GROUPS {
@@ -327,7 +327,7 @@ pub fn resolve<'a>(rows: &'a [Row], query: &str) -> Res<&'a Row> {
         .collect();
     match hits.as_slice() {
         [one] => Ok(one),
-        [] => Err(crate::trf!("没有叫「{query}」的对话。shifu status 看全部。", "No conversation called \"{query}\". shifu status lists them all.")),
+        [] => Err(crate::trf!("没有叫「{query}」的对话。bca status 看全部。", "No conversation called \"{query}\". bca status lists them all.")),
         many => Err(crate::trf!(
             "「{query}」对上了 {} 个对话，用方括号里的名字指定：{}",
             "\"{query}\" matches {} conversations; name one by what is in brackets: {}",
@@ -357,7 +357,7 @@ pub fn message(from: Option<&str>, text: &str) -> String {
 
 /// 用括号粘贴把整段话放进输入框（多行也不会提前提交），再按回车。
 pub fn send(tmux: &Tmux, pane: &str, text: &str) -> Res<()> {
-    let buffer = format!("shifu-tell-{}", pane.trim_start_matches('%'));
+    let buffer = format!("bca-tell-{}", pane.trim_start_matches('%'));
     tmux.run(["set-buffer", "-b", &buffer, "--", text])?;
     tmux.run(["paste-buffer", "-p", "-d", "-b", &buffer, "-t", pane])?;
     // 粘贴和回车贴得太近时，有的输入框还没收完粘贴就收到回车。
@@ -380,7 +380,7 @@ pub fn cmd_status(args: &[String]) -> Res<()> {
             let host = crate::memory::Host::read();
             if host.pressure == crate::memory::Pressure::Normal { text } else { format!("{text}\n\n{}", host.summary()) }
         }
-        Some(other) => return Err(crate::trf!("shifu status 不认识 {other:?}；可以加 --json", "shifu status does not know {other:?}; it takes --json")),
+        Some(other) => return Err(crate::trf!("bca status 不认识 {other:?}；可以加 --json", "bca status does not know {other:?}; it takes --json")),
     };
     crate::commands::write_report(|out| writeln!(out, "{report}"))
 }
@@ -409,7 +409,7 @@ pub fn cmd_tell(args: &[String]) -> Res<()> {
         }
     }
     let (Some(target), true) = (rest.first(), rest.len() > 1) else {
-        return Err(crate::lang::tr("用法: shifu tell <对话名或话题里的几个字> [--from 谁] <要说的话>", "usage: shifu tell <conversation name or words from its topic> [--from who] <message>").to_string());
+        return Err(crate::lang::tr("用法: bca tell <对话名或话题里的几个字> [--from 谁] <要说的话>", "usage: bca tell <conversation name or words from its topic> [--from who] <message>").to_string());
     };
     let text = rest[1..].join(" ");
     let rows = rows();
@@ -418,7 +418,7 @@ pub fn cmd_tell(args: &[String]) -> Res<()> {
         let mut agent = agent::load(&row.name)?.ok_or("conversation disappeared")?;
         agent.status = row.status;
         let id = id.unwrap_or_else(|| format!("{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos()));
-        let input = crate::inbox::enqueue(&shifu_home(), &agent, &id, &message(from.as_deref(), &text), expires_at, stop_file.as_deref())?;
+        let input = crate::inbox::enqueue(&bca_home(), &agent, &id, &message(from.as_deref(), &text), expires_at, stop_file.as_deref())?;
         return print_input_receipt(&input);
     }
     if id.is_some() || expires_at.is_some() || stop_file.is_some() { return Err("--id, --expires-at and --stop-file require --queue".into()); }
@@ -445,7 +445,7 @@ fn new_id(prefix: &str) -> String {
 fn enqueue_to(row: &Row, text: &str) -> Res<crate::inbox::Input> {
     let mut agent = agent::load(&row.name)?.ok_or("conversation disappeared")?;
     agent.status = row.status;
-    crate::inbox::enqueue(&shifu_home(), &agent, &new_id("tell"), text, None, None)
+    crate::inbox::enqueue(&bca_home(), &agent, &new_id("tell"), text, None, None)
 }
 
 /// The desktop app sends queued messages; wait a little for it so the sender learns whether it went in.
@@ -453,7 +453,7 @@ fn await_delivery(input: &crate::inbox::Input, seconds: u64) -> crate::inbox::In
     let end = std::time::Instant::now() + std::time::Duration::from_secs(seconds);
     let mut last = input.clone();
     while std::time::Instant::now() < end {
-        match crate::inbox::receipt(&shifu_home(), &input.agent, &input.id) {
+        match crate::inbox::receipt(&bca_home(), &input.agent, &input.id) {
             Ok(now) if now.phase != crate::inbox::Phase::Queued && now.phase != crate::inbox::Phase::Delivering => return now,
             Ok(now) => last = now,
             Err(_) => break,
@@ -468,7 +468,7 @@ fn delivery_report(row: &Row, input: &crate::inbox::Input) -> String {
     let who = format!("「{}」[{}]", row.title, row.name);
     match input.phase {
         Phase::Written | Phase::Received => crate::trf!("已送进{who}", "Delivered to {who}"),
-        Phase::Queued | Phase::Delivering => crate::trf!("已排队，{who}输入框空出来、Shifu 桌面版开着时送进去（编号 {}，shifu inbox {} {} 查）", "Queued; it goes into {who} when its input box is free and the Shifu app is open (id {}, check with shifu inbox {} {})", input.id, input.agent, input.id),
+        Phase::Queued | Phase::Delivering => crate::trf!("已排队，{who}输入框空出来、BC Agents 桌面版开着时送进去（编号 {}，bca inbox {} {} 查）", "Queued; it goes into {who} when its input box is free and the BC Agents app is open (id {}, check with bca inbox {} {})", input.id, input.agent, input.id),
         Phase::Cancelled => crate::trf!("没送进{who}：{}", "Not delivered to {who}: {}", input.reason.as_deref().unwrap_or(crate::lang::tr("已取消", "cancelled"))),
         Phase::Unknown => crate::trf!("不确定是否送进{who}：{}。去那个对话看一眼，别重发", "Not sure it reached {who}: {}. Look at that conversation before sending again", input.reason.as_deref().unwrap_or(crate::lang::tr("送的过程被打断", "delivery was interrupted"))),
     }
@@ -477,20 +477,20 @@ fn delivery_report(row: &Row, input: &crate::inbox::Input) -> String {
 #[derive(Serialize, serde::Deserialize)]
 struct Ask {
     id: String,
-    /// The asking conversation, when the question came from inside Shifu.
+    /// The asking conversation, when the question came from inside BC Agents.
     asker: Option<String>,
     asker_title: String,
     target_title: String,
     /// The start of the question, so a late answer says what it answers.
     #[serde(default)]
     question: String,
-    /// The `shifu ask` process that asked. Kept for reading by hand; whether it still waits is told by its lock
+    /// The `bca ask` process that asked. Kept for reading by hand; whether it still waits is told by its lock
     /// on `<id>.wait`, not by this PID, which the system can give to another process.
     pid: u32,
 }
 
 fn asks_dir() -> Res<std::path::PathBuf> {
-    let dir = shifu_home().join("asks");
+    let dir = bca_home().join("asks");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     crate::platform::set_mode(&dir, 0o700).map_err(|e| e.to_string())?;
     Ok(dir)
@@ -505,14 +505,14 @@ fn ask_files(id: &str) -> Res<(std::path::PathBuf, std::path::PathBuf)> {
 }
 
 fn self_command() -> String {
-    std::env::current_exe().ok().and_then(|p| p.to_str().map(crate::launch::sh_quote)).unwrap_or_else(|| "shifu".into())
+    std::env::current_exe().ok().and_then(|p| p.to_str().map(crate::launch::sh_quote)).unwrap_or_else(|| "bca".into())
 }
 
 fn question_text(asker_title: &str, id: &str, question: &str) -> String {
     crate::trf!("（{asker_title}问你，编号 {id}）{question}\n\n答完运行 {} reply {id} \"你的答复\"，答复会直接回到它那里。", "({asker_title} asks you, id {id}) {question}\n\nWhen you have the answer, run {} reply {id} \"your answer\"; it goes straight back to the one who asked.", self_command())
 }
 
-/// `shifu ask`: put a question to another conversation and wait for its `shifu reply`.
+/// `bca ask`: put a question to another conversation and wait for its `bca reply`.
 pub fn cmd_ask(args: &[String]) -> Res<()> {
     let mut wait = 100u64;
     let mut rest = Vec::new();
@@ -525,21 +525,21 @@ pub fn cmd_ask(args: &[String]) -> Res<()> {
         }
     }
     let (Some(target), true) = (rest.first(), rest.len() > 1) else {
-        return Err(crate::lang::tr("用法: shifu ask <对话> [--wait 秒] <问题>", "usage: shifu ask <conversation> [--wait seconds] <question>").into());
+        return Err(crate::lang::tr("用法: bca ask <对话> [--wait 秒] <问题>", "usage: bca ask <conversation> [--wait seconds] <question>").into());
     };
     let question = rest[1..].join(" ");
     let rows = rows();
     let row = resolve(&rows, target)?;
-    let asker = std::env::var("SHIFU_ID").ok().filter(|n| !n.is_empty());
+    let asker = std::env::var("BCA_ID").ok().filter(|n| !n.is_empty());
     if asker.as_deref() == Some(row.name.as_str()) {
         return Err(crate::lang::tr("不能问自己", "cannot ask yourself").into());
     }
     let asker_title = asker.as_deref()
         .map(|n| rows.iter().find(|r| r.name == n && r.title != n).map_or(n.to_string(), |r| format!("{n}（{}）", r.title)))
-        .unwrap_or_else(|| crate::lang::tr("Shifu 外的程序", "a program outside Shifu").into());
+        .unwrap_or_else(|| crate::lang::tr("BC Agents 外的程序", "a program outside BC Agents").into());
     let id = new_id("ask");
     let (record, reply) = ask_files(&id)?;
-    // Held until this process ends: while it is held, `shifu reply` knows someone may still take the answer.
+    // Held until this process ends: while it is held, `bca reply` knows someone may still take the answer.
     let waiting = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(reply.with_extension("wait"))
         .map_err(|e| e.to_string())?;
     waiting.lock().map_err(|e| e.to_string())?;
@@ -555,14 +555,14 @@ pub fn cmd_ask(args: &[String]) -> Res<()> {
     let end = std::time::Instant::now() + std::time::Duration::from_secs(wait);
     loop {
         // Checked once more after the deadline, still under the lock: a reply is either claimed here (marked
-        // `.got`) or, once the lock is released, handed on by `shifu reply`; never neither, never both.
+        // `.got`) or, once the lock is released, handed on by `bca reply`; never neither, never both.
         if let Ok(answer) = std::fs::read_to_string(&reply) {
             if let Err(e) = std::fs::write(reply.with_extension("got"), "") {
-                // Not claimed: `shifu reply` hands it on once the lock is released.
+                // Not claimed: `bca reply` hands it on once the lock is released.
                 drop(waiting);
                 return Err(e.to_string());
             }
-            // Released before printing, so a reader slow to drain this output never holds up `shifu reply`.
+            // Released before printing, so a reader slow to drain this output never holds up `bca reply`.
             drop(waiting);
             let text = crate::trf!("「{}」回复：\n{answer}", "\"{}\" replied:\n{answer}", row.title);
             let mut out = std::io::stdout().lock();
@@ -591,8 +591,8 @@ fn late_answer(ask: &Ask, answer: &str, reply: &Path) -> String {
         ask.target_title, ask.question, reply.display())
 }
 
-/// The asker claimed the answer but could not print it (its output was closed): `shifu reply` already counts it
-/// as taken, so the asker itself queues it into its conversation, as a late answer would be; outside Shifu it
+/// The asker claimed the answer but could not print it (its output was closed): `bca reply` already counts it
+/// as taken, so the asker itself queues it into its conversation, as a late answer would be; outside BC Agents it
 /// stays saved in the reply file.
 fn hand_on_unprinted(ask: &Ask, answer: &str, reply: &Path, error: std::io::Error) -> Res<()> {
     let saved = crate::trf!("答复没能输出（{error}），存在 {}", "Could not print the answer ({error}); it is saved in {}", reply.display());
@@ -620,7 +620,7 @@ fn write_reply(id: &str, reply: &Path, answer: &str) -> Res<()> {
     }
 }
 
-/// Whether the asking `shifu ask` took the answer. Waits for it to finish its current look (it holds the lock
+/// Whether the asking `bca ask` took the answer. Waits for it to finish its current look (it holds the lock
 /// while it looks, never while it prints), so an answer that lands right at its deadline is decided one way or
 /// the other. Once it has claimed the answer, getting it to the asker (printed, or queued) is the asker's job. A dead or
 /// reused PID cannot fool this: the lock goes away with the process that held it.
@@ -633,10 +633,10 @@ fn asker_took(reply: &Path) -> Res<bool> {
     Ok(reply.with_extension("got").exists())
 }
 
-/// `shifu reply`: answer a `shifu ask`. A waiting asker gets it at once; otherwise it is queued to the asker.
+/// `bca reply`: answer a `bca ask`. A waiting asker gets it at once; otherwise it is queued to the asker.
 pub fn cmd_reply(args: &[String]) -> Res<()> {
     let (Some(id), true) = (args.first(), args.len() > 1) else {
-        return Err(crate::lang::tr("用法: shifu reply <提问编号> <答复>", "usage: shifu reply <question id> <answer>").into());
+        return Err(crate::lang::tr("用法: bca reply <提问编号> <答复>", "usage: bca reply <question id> <answer>").into());
     };
     let answer = args[1..].join(" ");
     if answer.trim().is_empty() { return Err(crate::lang::tr("答复是空的", "the answer is empty").into()); }
@@ -659,10 +659,10 @@ pub fn cmd_reply(args: &[String]) -> Res<()> {
     Ok(())
 }
 
-/// `shifu read`: the last lines another conversation shows, so an agent never has to open it on screen.
+/// `bca read`: the last lines another conversation shows, so an agent never has to open it on screen.
 pub fn cmd_read(args: &[String]) -> Res<()> {
     let (Some(target), true) = (args.first(), args.len() <= 2) else {
-        return Err(crate::lang::tr("用法: shifu read <对话> [行数]", "usage: shifu read <conversation> [lines]").into());
+        return Err(crate::lang::tr("用法: bca read <对话> [行数]", "usage: bca read <conversation> [lines]").into());
     };
     let lines: u32 = match args.get(1) { Some(n) => n.parse().map_err(|_| crate::lang::tr("行数要是数字", "lines must be a number"))?, None => 80 };
     let rows = rows();
@@ -681,15 +681,15 @@ fn print_input_receipt(input: &crate::inbox::Input) -> Res<()> {
 
 pub fn cmd_inbox(args: &[String]) -> Res<()> {
     if args.len() == 1 {
-        let rows = crate::inbox::recent(&shifu_home(), &args[0])?;
+        let rows = crate::inbox::recent(&bca_home(), &args[0])?;
         println!("{}", serde_json::to_string_pretty(&rows).map_err(|e| e.to_string())?);
         return Ok(());
     }
     if !(args.len() == 2 || args.len() == 3 && args[2] == "--cancel") {
-        return Err("usage: shifu inbox <exact conversation name> [message id] [--cancel]".into());
+        return Err("usage: bca inbox <exact conversation name> [message id] [--cancel]".into());
     }
-    let input = if args.len() == 3 { crate::inbox::cancel(&shifu_home(), &args[0], &args[1])? }
-        else { crate::inbox::receipt(&shifu_home(), &args[0], &args[1])? };
+    let input = if args.len() == 3 { crate::inbox::cancel(&bca_home(), &args[0], &args[1])? }
+        else { crate::inbox::receipt(&bca_home(), &args[0], &args[1])? };
     print_input_receipt(&input)
 }
 

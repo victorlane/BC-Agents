@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { call } from './service.mjs';
 import { MAX_REQUEST } from './broker.mjs';
 
-const help = `Shifu Chrome 一次性接入
+const help = `BC Agents Chrome 一次性接入
 
   node <CLI> status        查看任务、占用、等待和未决结果
   node <CLI> chrome-prepare --output /absolute/new-directory
@@ -14,7 +14,7 @@ const help = `Shifu Chrome 一次性接入
   node <CLI> request --control
                               本人控制入口：暂停、核对后恢复、复核释放、停止
 
-运行目录：SHIFU_BROWSER_HOME，默认~/.shifu/browser-chrome。
+运行目录：BCA_BROWSER_HOME，默认~/.bca/browser-chrome。
 关键词正文查找：request的JSON使用method:"find"、queries:["关键词"]。
 Chrome一次接入：全局开启后，attach携带bindingId:"chrome_实际tabID"和expectedUrl；不用逐页点击。
 任务协议与例子见docs/CHROME-BRIDGE.md。Chrome组件只需Node.js。`;
@@ -24,10 +24,10 @@ async function main() {
   if (['help', '--help', '-h'].includes(command)) { console.log(help); return; }
   if (command === 'chrome-prepare' && args.length === 2 && args[0] === '--output') {
     const { prepareChrome } = await import('./chrome-setup.mjs');
-    console.log(JSON.stringify(await prepareChrome({ output: args[1], home: process.env.SHIFU_BROWSER_HOME })));
+    console.log(JSON.stringify(await prepareChrome({ output: args[1], home: process.env.BCA_BROWSER_HOME })));
     return;
   }
-  const home = process.env.SHIFU_BROWSER_HOME || join(homedir(), '.shifu/browser-chrome');
+  const home = process.env.BCA_BROWSER_HOME || join(homedir(), '.bca/browser-chrome');
   let request;
   if (command === 'status' && !args.length) request = { method: 'status' };
   else if (command === 'bindings' && !args.length) request = { method: 'bindings' };

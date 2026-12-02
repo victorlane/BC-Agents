@@ -244,13 +244,13 @@ async fn packet(output: &mpsc::Sender<Message>, id: u64, bytes: Vec<u8>) -> supe
         .await
         .map_err(|_| tr("中继已断开", "The relay disconnected").into())
 }
-/// Largest plaintext one encrypted frame carries (`shifu_channel::Channel::write`).
+/// Largest plaintext one encrypted frame carries (`bca_channel::Channel::write`).
 const FRAME_PLAINTEXT: usize = 65519;
 /// Room left in each part for the envelope (`type`, `id`, `part`, `more`) and the brackets.
 const PART_BUDGET: usize = FRAME_PLAINTEXT - 256;
 
 /// What answers a `list` request. A controller that asked for `parts` gets `agent_parts`. One that did not
-/// (older Shifu) reads exactly one `agents` reply as the whole list and would take a further part for the answer
+/// (older BC Agents) reads exactly one `agents` reply as the whole list and would take a further part for the answer
 /// to its next request, so it gets the list in one reply as before, or, when that does not fit one frame, a
 /// `request_error`: the old browser client shows it, the old CLI waits for an `agents` reply until it times out.
 /// Never a partial list that could look whole (a title unique in the first part may not be unique at all).
@@ -263,7 +263,7 @@ fn list_replies(request: u32, parts: bool, rows: &[Value]) -> Vec<Value> {
         return vec![whole];
     }
     vec![json!({"type":"request_error","id":request,
-        "message":"远端会话太多，这个版本的 Shifu 一次收不下：请更新本机 Shifu。The remote has more sessions than this version of Shifu can receive at once; update Shifu here."})]
+        "message":"远端会话太多，这个版本的 BC Agents 一次收不下：请更新本机 BC Agents。The remote has more sessions than this version of BC Agents can receive at once; update BC Agents here."})]
 }
 
 /// The session list as one or more `agents` replies to request `request`, each small enough for one frame: every
@@ -300,7 +300,7 @@ fn brief_row(row: &Value) -> Value {
 async fn encrypted(
     output: &mpsc::Sender<Message>,
     id: u64,
-    cipher: &mut shifu_channel::Channel,
+    cipher: &mut bca_channel::Channel,
     value: Value,
 ) -> super::Result<()> {
     packet(
@@ -376,10 +376,10 @@ async fn client(
         let credential = credential.to_string();
         blocking(move || store().credential(&credential)).await?
     };
-    let mut cipher = shifu_channel::Channel::new(
+    let mut cipher = bca_channel::Channel::new(
         false,
         &super::pairing::key(&key)?,
-        &format!("shifu-relay-v1/{}/{}", cfg.host, credential),
+        &format!("bca-relay-v1/{}/{}", cfg.host, credential),
     )?;
     if !cipher.read(&receive(&mut input).await?)?.is_empty() {
         return Err(tr("握手负载无效", "Invalid handshake payload").into());
@@ -444,7 +444,7 @@ async fn client(
             let command:Operation=serde_json::from_slice(&clear).map_err(|e|e.to_string())?;
             match command {
                 Operation::List{id:request,parts}=>{
-                    let rows=tokio::task::spawn_blocking(||shifu::bridge::rows().into_iter().map(|mut row|{row.last_message=None;row}).collect::<Vec<_>>()).await.map_err(|e|e.to_string())?;
+                    let rows=tokio::task::spawn_blocking(||bca::bridge::rows().into_iter().map(|mut row|{row.last_message=None;row}).collect::<Vec<_>>()).await.map_err(|e|e.to_string())?;
                     let rows=serde_json::to_value(rows).map_err(|e|e.to_string())?;
                     let rows=rows.as_array().map(Vec::as_slice).unwrap_or_default();
                     for reply in list_replies(request,parts,rows){encrypted(&output,id,&mut cipher,reply).await?;}
@@ -469,12 +469,12 @@ async fn client(
                     if let Some(mut old)=local.take(){let _=old.close(None).await;}
                     if let Some(old)=cookie.take(){g.revoke_session(&old);}
                     let wanted=name.clone();
-                    if !tokio::task::spawn_blocking(move||shifu::bridge::rows().iter().any(|r|r.name==wanted)).await.map_err(|e|e.to_string())?{return Err(tr("会话不存在", "No such session").into())}
+                    if !tokio::task::spawn_blocking(move||bca::bridge::rows().iter().any(|r|r.name==wanted)).await.map_err(|e|e.to_string())?{return Err(tr("会话不存在", "No such session").into())}
                     let token=g.grant()?;
                     let encoded:String=name.bytes().map(|b|if b.is_ascii_alphanumeric()||b==b'-'||b==b'_' {(b as char).to_string()}else{format!("%{b:02X}")}).collect();
                     let mut request=format!("ws://127.0.0.1:{}/api/terminal/{encoded}",g.port).into_client_request().map_err(|e|e.to_string())?;
                     request.headers_mut().insert(header::ORIGIN,format!("http://127.0.0.1:{}",g.port).parse().unwrap());
-                    request.headers_mut().insert(header::COOKIE,format!("shifu_remote={token}").parse().unwrap());cookie=Some(token);
+                    request.headers_mut().insert(header::COOKIE,format!("bca_remote={token}").parse().unwrap());cookie=Some(token);
                     local=Some(connect_async(request).await.map_err(|e|e.to_string())?.0);
                 },
                 Operation::Input{data} if data.len()<=128*1024=>{if let Some(local)=&mut local{local.send(Message::Text(data.into())).await.map_err(|e|e.to_string())?;}},
@@ -508,7 +508,7 @@ async fn client(
 mod tests {
     use super::*;
 
-    /// Rows shaped like `shifu::bridge::Row` after `last_message` is dropped, most of them exited.
+    /// Rows shaped like `bca::bridge::Row` after `last_message` is dropped, most of them exited.
     fn history(count: usize) -> Vec<Value> {
         (0..count).map(|i| json!({
             "name": format!("claude-Workspace-{i}"), "kind": "claude",
@@ -728,10 +728,10 @@ mod tests {
         assert_eq!(end, Ok(true), "the relay saw no Close frame");
     }
 
-    fn pair() -> (shifu_channel::Channel, shifu_channel::Channel) {
+    fn pair() -> (bca_channel::Channel, bca_channel::Channel) {
         let key = [3u8; 32];
-        let mut viewer = shifu_channel::Channel::new(true, &key, "shifu-relay-v1/test").unwrap();
-        let mut host = shifu_channel::Channel::new(false, &key, "shifu-relay-v1/test").unwrap();
+        let mut viewer = bca_channel::Channel::new(true, &key, "bca-relay-v1/test").unwrap();
+        let mut host = bca_channel::Channel::new(false, &key, "bca-relay-v1/test").unwrap();
         host.read(&viewer.write(&[]).unwrap()).unwrap();
         viewer.read(&host.write(&[]).unwrap()).unwrap();
         (host, viewer)

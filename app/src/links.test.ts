@@ -1,6 +1,6 @@
 import type { CodexFileLink } from "./api";
 import { describe, expect, it } from "vitest";
-import { type Cell, CodexFileLinkLabelCache, fileUris, findLinks, glueRows, linkColumns, linkChoices, needsCodexFileLinkLabels, opensOutsideShifu, parseLinkTarget, pathCandidates, shellEscape, underlinedFileLinks } from "./links";
+import { type Cell, CodexFileLinkLabelCache, fileUris, findLinks, glueRows, linkColumns, linkChoices, needsCodexFileLinkLabels, opensOutsideBca, parseLinkTarget, pathCandidates, shellEscape, underlinedFileLinks } from "./links";
 
 const texts = (line: string) => findLinks(line).map((l) => [l.kind, l.target, l.line ?? null]);
 
@@ -34,8 +34,8 @@ describe("findLinks", () => {
   });
 
   it("finds web links and does not also read them as paths", () => {
-    expect(texts("open https://github.com/Longado/shifu/pull/3). done")).toEqual([
-      ["url", "https://github.com/Longado/shifu/pull/3", null],
+    expect(texts("open https://github.com/Longado/bca/pull/3). done")).toEqual([
+      ["url", "https://github.com/Longado/bca/pull/3", null],
     ]);
   });
 
@@ -454,12 +454,12 @@ describe("dropped files", () => {
   });
 });
 
-describe("opensOutsideShifu", () => {
+describe("opensOutsideBca", () => {
   it("sends Office documents and archives to their own app, keeps what the file tab can show", () => {
     for (const p of ["/a/报告.docx", "/a/B.XLSX", "/a/c.pptx", "/a/d.doc", "/a/e.key", "/a/f.pages", "/a/g.zip"])
-      expect(opensOutsideShifu(p)).toBe(true);
+      expect(opensOutsideBca(p)).toBe(true);
     for (const p of ["/a/r.pdf", "/a/r.md", "/a/r.png", "/a/r.mp4", "/a/r.ts", "/a/Makefile", "/a/v1.2/notes"])
-      expect(opensOutsideShifu(p)).toBe(false);
+      expect(opensOutsideBca(p)).toBe(false);
   });
 });
 

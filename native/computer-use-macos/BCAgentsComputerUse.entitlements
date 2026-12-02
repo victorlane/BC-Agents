@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  BC Agents Computer Use runs with the hardened runtime and needs no exceptions:
+  - Accessibility and Screen Recording (ScreenCaptureKit) are permissions the person grants, not entitlements.
+  - It sends no Apple Events (no NSAppleScript, ScriptingBridge or osascript), so no automation.apple-events.
+  - The private symbols it resolves with dlopen/dlsym come from Apple's own frameworks (SkyLight, HIServices),
+    which pass library validation, so no disable-library-validation.
+  Add a key here only with the reason next to it (docs/RELEASING.md, "Entitlements").
+-->
+<plist version="1.0">
+<dict/>
+</plist>

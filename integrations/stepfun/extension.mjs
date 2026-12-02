@@ -1,6 +1,6 @@
-// Shifu's StepFun provider and status extension for its isolated Pi runtime. `shifu stepfun` writes this file
-// under SHIFU_HOME/stepfun at every start; edits here are overwritten. The status part behaves like Pi's own
-// (integrations/pi/shifu-status.mjs): it only reports to `shifu hook stepfun <event>` while running as a Shifu
+// BC Agents' StepFun provider and status extension for its isolated Pi runtime. `bca stepfun` writes this file
+// under BCA_HOME/stepfun at every start; edits here are overwritten. The status part behaves like Pi's own
+// (integrations/pi/bca-status.mjs): it only reports to `bca hook stepfun <event>` while running as a BC Agents
 // agent, and only from the outermost session.
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -22,12 +22,12 @@ export default function (pi) {
     })),
   });
 
-  // A StepFun session started from inside this agent (its bash tool) inherits SHIFU_ID; only the outermost one
+  // A StepFun session started from inside this agent (its bash tool) inherits BCA_ID; only the outermost one
   // reports, so a nested one cannot replace this agent's status or session.
-  const shifu = process.env.SHIFU_STEPFUN_BIN;
-  const owner = process.env.SHIFU_STATUS_OWNER;
-  if (!process.env.SHIFU_ID || !shifu || (owner && owner !== String(process.pid))) return;
-  process.env.SHIFU_STATUS_OWNER = String(process.pid);
+  const bca = process.env.BCA_STEPFUN_BIN;
+  const owner = process.env.BCA_STATUS_OWNER;
+  if (!process.env.BCA_ID || !bca || (owner && owner !== String(process.pid))) return;
+  process.env.BCA_STATUS_OWNER = String(process.pid);
 
   // A hook gets HOOK_TIMEOUT, then SIGTERM, then SIGKILL after KILL_GRACE; the queue moves on regardless.
   // Failures stay silent: anything written here would land in Pi's terminal UI.
@@ -35,7 +35,7 @@ export default function (pi) {
     return new Promise((resolve) => {
       let child;
       try {
-        child = spawn(shifu, ["hook", "stepfun", event], { stdio: ["pipe", "ignore", "ignore"] });
+        child = spawn(bca, ["hook", "stepfun", event], { stdio: ["pipe", "ignore", "ignore"] });
       } catch {
         return resolve();
       }

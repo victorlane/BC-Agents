@@ -4,11 +4,11 @@ import { decodeOsc52, OSC52_MAX_PAYLOAD, OSC52_USER_MS, osc52Allowed } from "./c
 // What tmux sends after a mouse selection: `ESC ] 52 ; c ; <base64 of UTF-8> BEL`; xterm.js hands us the part after `52;`.
 describe("decodeOsc52", () => {
   it("decodes ASCII", () => {
-    expect(decodeOsc52("c;aGVsbG8gc2hpZnU=")).toBe("hello shifu");
+    expect(decodeOsc52("c;aGVsbG8gYmNh")).toBe("hello bca");
   });
 
   it("decodes Chinese as UTF-8, not Latin-1", () => {
-    expect(decodeOsc52("c;5L2g5aW9IHNoaWZ1")).toBe("你好 shifu");
+    expect(decodeOsc52("c;5L2g5aW9IGJjYQ==")).toBe("你好 bca");
   });
 
   it("accepts an empty or multi-letter selection field", () => {

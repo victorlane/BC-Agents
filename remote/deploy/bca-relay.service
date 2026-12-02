@@ -1,0 +1,23 @@
+[Unit]
+Description=BC Agents encrypted terminal relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=bca-remote
+Group=bca-remote
+WorkingDirectory=/var/lib/bca-remote
+Environment=BCA_REMOTE_HOME=/var/lib/bca-remote
+ExecStart=/opt/bca-remote/current/bin/bca-remote relay --bind 127.0.0.1 --port 3843 --key-file /var/lib/bca-remote/join-key --web-root /opt/bca-remote/current/web
+Restart=on-failure
+RestartSec=3
+KillSignal=SIGINT
+UMask=0077
+NoNewPrivileges=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/bca-remote
+
+[Install]
+WantedBy=multi-user.target

@@ -2,13 +2,13 @@
 //! Records of live agents survive a tmux query that failed, and simultaneous launches each get their own name.
 //! Only tmux is replaced: a script that answers like tmux and counts what it was asked.
 
-use shifu::{actions::{self, Action}, agent::{self, Agent, Kind}, app_session::{self, Config}, status::Status, tmux::Tmux};
+use bca::{actions::{self, Action}, agent::{self, Agent, Kind}, app_session::{self, Config}, status::Status, tmux::Tmux};
 use std::{fs, os::unix::fs::PermissionsExt, path::{Path, PathBuf}, process::Command};
 
 const TEST: &str = "session_records";
 
 fn config(home: &Path) -> Config {
-    Config { home: home.to_path_buf(), socket: "isolated-test".into(), shifu_bin: env!("CARGO_BIN_EXE_shifu").into(), user_statusline: None }
+    Config { home: home.to_path_buf(), socket: "isolated-test".into(), bca_bin: env!("CARGO_BIN_EXE_bca").into(), user_statusline: None }
 }
 
 fn live(home: &Path, name: &str, pane: &str) -> Agent {
@@ -20,9 +20,9 @@ fn live(home: &Path, name: &str, pane: &str) -> Agent {
     }
 }
 
-/// One scenario, run in a child process with its own `SHIFU_HOME` and fake tmux.
+/// One scenario, run in a child process with its own `BCA_HOME` and fake tmux.
 fn scenario(name: &str) {
-    let home = agent::shifu_home();
+    let home = agent::bca_home();
     let project = home.join("proj");
     fs::create_dir_all(&project).unwrap();
     let cfg = config(&home);
@@ -40,7 +40,7 @@ fn scenario(name: &str) {
             assert!(err.contains("could not list panes"), "{err}");
             assert_eq!(agent::load("claude-first").unwrap().unwrap(), first);
             assert!(!home.join("new-session.log").exists(), "a session was started");
-            let close = actions::run(&Tmux::from_env(), &cfg.shifu_bin, Action::Close, &first.name, "@1");
+            let close = actions::run(&Tmux::from_env(), &cfg.bca_bin, Action::Close, &first.name, "@1");
             assert!(close.unwrap_err().contains("could not list panes"));
             assert_eq!(agent::load(&first.name).unwrap().unwrap(), first);
             assert!(app_session::kill_agent(&first.name).unwrap_err().contains("could not list panes"));
@@ -65,7 +65,7 @@ fn scenario(name: &str) {
         "cli-cold-start" | "workbench-cold-start" => {
             let first = live(&home, "claude-first", "%2");
             agent::save(&first).unwrap();
-            let mut cli = Command::new(&cfg.shifu_bin);
+            let mut cli = Command::new(&cfg.bca_bin);
             if name == "cli-cold-start" {
                 cli.args(["new", "sh", project.to_str().unwrap()]);
             } else {
@@ -85,7 +85,7 @@ fn scenario(name: &str) {
         "close-fails" => {
             agent::save(&first).unwrap();
             fs::write(home.join("reject-close"), "").unwrap();
-            let close = || actions::run(&Tmux::from_env(), &cfg.shifu_bin, Action::Close, &first.name, "@1");
+            let close = || actions::run(&Tmux::from_env(), &cfg.bca_bin, Action::Close, &first.name, "@1");
             assert!(close().unwrap_err().contains("close failed"));
             assert_eq!(agent::load(&first.name).unwrap().unwrap(), first);
             assert!(app_session::kill_agent(&first.name).unwrap_err().contains("close failed"));
@@ -184,21 +184,21 @@ fn scenario(name: &str) {
     }
 }
 
-/// tmux stand-in. `list-panes` follows `$SHIFU_HOME/list-panes` (fail, fail-once, none, or a pane table);
+/// tmux stand-in. `list-panes` follows `$BCA_HOME/list-panes` (fail, fail-once, none, or a pane table);
 /// `new-session` refuses a session name that already exists, like tmux, after a pause that lets launches overlap.
 const FAKE_TMUX: &str = r#"#!/bin/sh
-state="$SHIFU_HOME/list-panes"
+state="$BCA_HOME/list-panes"
 case " $* " in
   *" list-panes "*)
     mode=$(cat "$state" 2>/dev/null)
     if [ "$mode" = cold ]; then
       # A real server: none until a session exists, then one live pane per session.
-      if [ -z "$(ls "$SHIFU_HOME/sessions")" ]; then
+      if [ -z "$(ls "$BCA_HOME/sessions")" ]; then
         # The launcher that holds this answer while another starts the server (see `cold_start_race`).
-        if [ -n "$SHIFU_TEST_SLOW_PROBE" ]; then sleep "$SHIFU_TEST_SLOW_PROBE"; fi
+        if [ -n "$BCA_TEST_SLOW_PROBE" ]; then sleep "$BCA_TEST_SLOW_PROBE"; fi
         echo "no server running on /private/tmp/tmux-501/isolated-test" >&2; exit 1
       fi
-      for s in "$SHIFU_HOME"/sessions/*; do cat "$s/pane"; done
+      for s in "$BCA_HOME"/sessions/*; do cat "$s/pane"; done
       exit 0
     fi
     case "$mode" in
@@ -208,38 +208,38 @@ case " $* " in
       *) printf '%s\n' "$mode" ;;
     esac ;;
   *" has-session "*)
-    if [ "$(cat "$state")" = cold ]; then [ -d "$SHIFU_HOME/sessions/shifu" ]; fi ;;
+    if [ "$(cat "$state")" = cold ]; then [ -d "$BCA_HOME/sessions/bca" ]; fi ;;
   *" new-session "*)
     session=""; prev=""
     for a do [ "$prev" = "-s" ] && session="$a"; prev="$a"; done
     sleep 0.2
     # The launch held just before its session exists (see `resume_waits_for_a_launch_in_progress`).
-    if [ -n "$SHIFU_TEST_SLOW_NEW" ]; then sleep 0.8; fi
-    mkdir "$SHIFU_HOME/sessions/$session" 2>/dev/null || { echo "duplicate session: $session" >&2; exit 1; }
-    echo "$session" >> "$SHIFU_HOME/new-session.log"
+    if [ -n "$BCA_TEST_SLOW_NEW" ]; then sleep 0.8; fi
+    mkdir "$BCA_HOME/sessions/$session" 2>/dev/null || { echo "duplicate session: $session" >&2; exit 1; }
+    echo "$session" >> "$BCA_HOME/new-session.log"
     if [ "$(cat "$state")" = cold ]; then
-      n=$(ls "$SHIFU_HOME/sessions" | wc -l | tr -d ' ')
-      echo "%$n 0 @$n 0" > "$SHIFU_HOME/sessions/$session/pane"
+      n=$(ls "$BCA_HOME/sessions" | wc -l | tr -d ' ')
+      echo "%$n 0 @$n 0" > "$BCA_HOME/sessions/$session/pane"
       printf '%%%s @%s\n' "$n" "$n"
     else
       printf '%%new @new\n'
     fi ;;
   *" new-window "*)
     if [ "$(cat "$state")" = cold ]; then
-      n=$(( $(ls "$SHIFU_HOME/sessions" | wc -l | tr -d ' ') + 1 ))
-      mkdir "$SHIFU_HOME/sessions/window-$n"; echo "%$n 0 @$n 0" > "$SHIFU_HOME/sessions/window-$n/pane"
+      n=$(( $(ls "$BCA_HOME/sessions" | wc -l | tr -d ' ') + 1 ))
+      mkdir "$BCA_HOME/sessions/window-$n"; echo "%$n 0 @$n 0" > "$BCA_HOME/sessions/window-$n/pane"
       printf '@%s %%%s\n' "$n" "$n"
     else
       printf '@7 %%7\n'
     fi ;;
   *" split-window "*)
-    if [ -n "$SHIFU_TEST_SPLIT_FAILS" ]; then echo "create pane failed: pane too small" >&2; exit 1; fi ;;
+    if [ -n "$BCA_TEST_SPLIT_FAILS" ]; then echo "create pane failed: pane too small" >&2; exit 1; fi ;;
   *" kill-pane "*|*" kill-session "*)
-    if [ -e "$SHIFU_HOME/reject-close" ]; then echo "close failed" >&2; exit 1; fi
-    echo "$*" >> "$SHIFU_HOME/killed.log"
+    if [ -e "$BCA_HOME/reject-close" ]; then echo "close failed" >&2; exit 1; fi
+    echo "$*" >> "$BCA_HOME/killed.log"
     # As in tmux, the killed pane is no longer listed (one-pane servers here; `cold` lists its sessions).
     if [ "$(cat "$state")" != cold ]; then : > "$state"; fi ;;
-  *" kill-window "*) echo "$*" >> "$SHIFU_HOME/killed.log" ;;
+  *" kill-window "*) echo "$*" >> "$BCA_HOME/killed.log" ;;
 esac
 "#;
 
@@ -247,7 +247,7 @@ struct Fixture { root: PathBuf, tmux: PathBuf }
 
 impl Fixture {
     fn new(tag: &str) -> Fixture {
-        let root = std::env::temp_dir().join(format!("shifu-{tag}-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("bca-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
         let tmux = root.join("tmux");
@@ -266,8 +266,8 @@ impl Fixture {
     fn child(&self, scenario: &str, home: &Path) -> Command {
         let mut cmd = Command::new(std::env::current_exe().unwrap());
         cmd.args(["--exact", TEST, "--nocapture"])
-            .env("SHIFU_TEST_SESSION_RECORDS", scenario).env("SHIFU_HOME", home).env("SHIFU_SOCKET", "isolated-test")
-            .env("SHIFU_TMUX", &self.tmux).env_remove("TMUX").env_remove("TMUX_PANE").env_remove("SHIFU_ID");
+            .env("BCA_TEST_SESSION_RECORDS", scenario).env("BCA_HOME", home).env("BCA_SOCKET", "isolated-test")
+            .env("BCA_TMUX", &self.tmux).env_remove("TMUX").env_remove("TMUX_PANE").env_remove("BCA_ID");
         cmd
     }
 }
@@ -278,7 +278,7 @@ impl Drop for Fixture {
 
 #[test]
 fn session_records() {
-    if let Ok(name) = std::env::var("SHIFU_TEST_SESSION_RECORDS") {
+    if let Ok(name) = std::env::var("BCA_TEST_SESSION_RECORDS") {
         return scenario(&name);
     }
     let fx = Fixture::new("session-records");
@@ -295,7 +295,7 @@ fn session_records() {
 
 #[test]
 fn concurrent_launches_get_distinct_names() {
-    if std::env::var_os("SHIFU_TEST_SESSION_RECORDS").is_some() {
+    if std::env::var_os("BCA_TEST_SESSION_RECORDS").is_some() {
         return;
     }
     let fx = Fixture::new("concurrent-launch");
@@ -323,13 +323,13 @@ fn concurrent_launches_get_distinct_names() {
 /// its pane; then A goes on. A must not take B for lost (review #2, follow-up to item 1).
 #[test]
 fn cold_start_race() {
-    if std::env::var_os("SHIFU_TEST_SESSION_RECORDS").is_some() {
+    if std::env::var_os("BCA_TEST_SESSION_RECORDS").is_some() {
         return;
     }
     let fx = Fixture::new("cold-start-race");
     let home = fx.home("launch", "cold");
     let mut slow = fx.child("launch", &home);
-    let a = slow.env("SHIFU_TEST_SLOW_PROBE", "0.8").stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+    let a = slow.env("BCA_TEST_SLOW_PROBE", "0.8").stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
     std::thread::sleep(std::time::Duration::from_millis(200));
     let b = fx.child("launch", &home).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
     for child in [a, b] {
@@ -344,11 +344,11 @@ fn cold_start_race() {
     assert_ne!(load("claude-proj").pane_id, load("claude-proj-2").pane_id);
 }
 
-/// `shifu new` whose window fails after its pane was recorded (the sidebar split): the window is rolled back and
+/// `bca new` whose window fails after its pane was recorded (the sidebar split): the window is rolled back and
 /// so is the record, and the next launch takes the same name (review #2, follow-up to item 2).
 #[test]
 fn cli_launch_that_fails_after_its_pane_leaves_no_record() {
-    if std::env::var_os("SHIFU_TEST_SESSION_RECORDS").is_some() {
+    if std::env::var_os("BCA_TEST_SESSION_RECORDS").is_some() {
         return;
     }
     let fx = Fixture::new("cli-rollback");
@@ -356,10 +356,10 @@ fn cli_launch_that_fails_after_its_pane_leaves_no_record() {
     let project = home.join("cat-demo");
     fs::create_dir_all(&project).unwrap();
     for _ in 0..2 {
-        let out = Command::new(env!("CARGO_BIN_EXE_shifu"))
+        let out = Command::new(env!("CARGO_BIN_EXE_bca"))
             .args(["new", "sh", project.to_str().unwrap()])
-            .env("SHIFU_TEST_SPLIT_FAILS", "1").env("SHIFU_HOME", &home).env("SHIFU_SOCKET", "isolated-test").env("SHIFU_TMUX", &fx.tmux)
-            .env_remove("TMUX").env_remove("TMUX_PANE").env_remove("SHIFU_ID")
+            .env("BCA_TEST_SPLIT_FAILS", "1").env("BCA_HOME", &home).env("BCA_SOCKET", "isolated-test").env("BCA_TMUX", &fx.tmux)
+            .env_remove("TMUX").env_remove("TMUX_PANE").env_remove("BCA_ID")
             .output().unwrap();
         assert!(!out.status.success());
         assert!(String::from_utf8_lossy(&out.stderr).contains("split") || String::from_utf8_lossy(&out.stderr).contains("pane"), "{}", String::from_utf8_lossy(&out.stderr));
@@ -372,21 +372,21 @@ fn cli_launch_that_fails_after_its_pane_leaves_no_record() {
     assert!(killed.lines().all(|l| l.contains("@7")));
 }
 
-/// The same as `cold_start_race`, with the second launch made by `shifu new` (the CLI) on the same home and socket.
+/// The same as `cold_start_race`, with the second launch made by `bca new` (the CLI) on the same home and socket.
 #[test]
 fn cold_start_race_between_desktop_and_cli() {
-    if std::env::var_os("SHIFU_TEST_SESSION_RECORDS").is_some() {
+    if std::env::var_os("BCA_TEST_SESSION_RECORDS").is_some() {
         return;
     }
     let fx = Fixture::new("cold-start-mixed");
     let home = fx.home("launch", "cold");
-    let desktop = fx.child("launch", &home).env("SHIFU_TEST_SLOW_PROBE", "0.8")
+    let desktop = fx.child("launch", &home).env("BCA_TEST_SLOW_PROBE", "0.8")
         .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
     std::thread::sleep(std::time::Duration::from_millis(200));
-    let cli = Command::new(env!("CARGO_BIN_EXE_shifu"))
+    let cli = Command::new(env!("CARGO_BIN_EXE_bca"))
         .args(["new", "sh", home.join("proj").to_str().unwrap()])
-        .env("SHIFU_HOME", &home).env("SHIFU_SOCKET", "isolated-test").env("SHIFU_TMUX", &fx.tmux)
-        .env_remove("TMUX").env_remove("TMUX_PANE").env_remove("SHIFU_ID")
+        .env("BCA_HOME", &home).env("BCA_SOCKET", "isolated-test").env("BCA_TMUX", &fx.tmux)
+        .env_remove("TMUX").env_remove("TMUX_PANE").env_remove("BCA_ID")
         .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
     for child in [desktop, cli] {
         let out = child.wait_with_output().unwrap();
@@ -411,15 +411,15 @@ fn results(home: &Path) -> Vec<String> {
 /// looks at tmux (no server yet) meanwhile. Resume must wait for that launch and then see the agent running.
 #[test]
 fn resume_waits_for_a_launch_in_progress() {
-    if std::env::var_os("SHIFU_TEST_SESSION_RECORDS").is_some() {
+    if std::env::var_os("BCA_TEST_SESSION_RECORDS").is_some() {
         return;
     }
     let fx = Fixture::new("resume-vs-create");
     let home = fx.home("launch", "cold");
-    let create = fx.child("launch", &home).env("SHIFU_TEST_SLOW_NEW", "1")
+    let create = fx.child("launch", &home).env("BCA_TEST_SLOW_NEW", "1")
         .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
     // Resume's "no server" answer is held until well after the create has finished.
-    let resume = fx.child("resume", &home).env("SHIFU_TEST_SLOW_PROBE", "2")
+    let resume = fx.child("resume", &home).env("BCA_TEST_SLOW_PROBE", "2")
         .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
     for child in [create, resume] {
         let out = child.wait_with_output().unwrap();
@@ -436,7 +436,7 @@ fn resume_waits_for_a_launch_in_progress() {
 /// must not take the first one's Starting record for abandoned and start it again.
 #[test]
 fn two_resumes_start_the_agent_once() {
-    if std::env::var_os("SHIFU_TEST_SESSION_RECORDS").is_some() {
+    if std::env::var_os("BCA_TEST_SESSION_RECORDS").is_some() {
         return;
     }
     let fx = Fixture::new("resume-vs-resume");
@@ -444,7 +444,7 @@ fn two_resumes_start_the_agent_once() {
     fs::create_dir_all(home.join("agents")).unwrap();
     let exited = Agent { name: "claude-proj".into(), pane_id: None, window_id: None, status: Status::Exited, ..live(&home, "", "") };
     fs::write(home.join("agents/claude-proj.json"), serde_json::to_string(&exited).unwrap()).unwrap();
-    let first = fx.child("resume", &home).env("SHIFU_TEST_SLOW_NEW", "1")
+    let first = fx.child("resume", &home).env("BCA_TEST_SLOW_NEW", "1")
         .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
     std::thread::sleep(std::time::Duration::from_millis(300));
     let second = fx.child("resume", &home)

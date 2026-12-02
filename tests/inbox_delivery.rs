@@ -1,6 +1,6 @@
 #![cfg(unix)] // drives tmux and fake sh agents
 //! The real CLI, disk queue, tmux adapter and hook acknowledgement, with only the terminal boundary isolated.
-use shifu::{
+use bca::{
     agent::{Agent, Kind},
     inbox::{self, Phase},
     status::Status,
@@ -12,7 +12,7 @@ use std::process::{Command, Stdio};
 
 #[test]
 fn queued_native_input_preserves_drafts_and_never_retries_an_ambiguous_send() {
-    let root = std::env::temp_dir().join(format!("shifu-inbox-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("bca-inbox-{}", std::process::id()));
     fs::create_dir_all(root.join("home/agents")).unwrap();
     fs::create_dir_all(root.join("codex/sessions")).unwrap();
     let native_log = root.join("codex/sessions/rollout-native-demo.jsonl");
@@ -79,14 +79,14 @@ elif a[0]=='send-keys':
     .unwrap();
     // This test binary has one test; other integration binaries have separate environments.
     unsafe {
-        std::env::set_var("SHIFU_HOME", &home);
-        std::env::set_var("SHIFU_SOCKET", "inbox-fixture");
-        std::env::set_var("SHIFU_TMUX", &fake);
+        std::env::set_var("BCA_HOME", &home);
+        std::env::set_var("BCA_SOCKET", "inbox-fixture");
+        std::env::set_var("BCA_TMUX", &fake);
         std::env::set_var("INBOX_FIXTURE", &root);
         std::env::set_var("CODEX_HOME", root.join("codex"));
     }
     let cli = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_shifu"))
+        Command::new(env!("CARGO_BIN_EXE_bca"))
             .args(args)
             .output()
             .unwrap()
@@ -123,9 +123,9 @@ elif a[0]=='send-keys':
         Phase::Written
     );
     // Native acknowledgement is a separate event; it cannot be inferred from a successful write.
-    let mut child = Command::new(env!("CARGO_BIN_EXE_shifu"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_bca"))
         .args(["hook", "codex", "UserPromptSubmit"])
-        .env("SHIFU_ID", &agent.name)
+        .env("BCA_ID", &agent.name)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .spawn()
@@ -313,7 +313,7 @@ elif a[0]=='send-keys':
     assert_eq!(inbox::receipt(&home, &agent.name, "overlap-4").unwrap().phase, Phase::Received);
     // A draft holds this conversation's first message but must not starve a different conversation.
     let busy = Agent { name: "codex-busy".into(), pane_id: Some("%2".into()), ..agent.clone() };
-    shifu::agent::save(&busy).unwrap();
+    bca::agent::save(&busy).unwrap();
     inbox::enqueue(&home, &busy, "on-hold", "after your draft", None, None).unwrap();
     enqueue("free", "ready for the other conversation");
     inbox::pump_one(&home, &[busy.clone(), agent.clone()], &Tmux::from_env()).unwrap();
@@ -349,7 +349,7 @@ elif a[0]=='send-keys':
         status: Status::Starting,
         ..agents[0].clone()
     };
-    shifu::agent::save(&fresh).unwrap();
+    bca::agent::save(&fresh).unwrap();
     let welcome = ">_ OpenAI Codex (v0.200.0)\nTo get started, describe a task\n\n» Ask Codex to do anything\n\n← for agents · ? for shortcuts\n";
     fs::write(root.join("welcome"), welcome).unwrap();
     fs::write(root.join("welcome-pid"), "333").unwrap();
@@ -375,9 +375,9 @@ elif a[0]=='send-keys':
     assert_eq!(fs::read(root.join("enters")).unwrap(), [before, b"Enter\n".to_vec()].concat());
     fs::remove_file(root.join("edit-after-paste")).unwrap();
     let hook = |event, payload: &[u8]| {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_shifu"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_bca"))
             .args(["hook", "codex", event])
-            .env("SHIFU_ID", &fresh.name)
+            .env("BCA_ID", &fresh.name)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .spawn()
@@ -391,7 +391,7 @@ elif a[0]=='send-keys':
     assert_eq!((first.phase, first.session_id.as_deref()), (Phase::Received, Some("native-fresh")));
     pump_fresh(); // The watcher can still have a snapshot from before the submit hook.
     assert_eq!(inbox::receipt(&home, &fresh.name, &asked).unwrap().phase, Phase::Queued);
-    let native = shifu::agent::load(&fresh.name).unwrap().unwrap();
+    let native = bca::agent::load(&fresh.name).unwrap().unwrap();
     inbox::pump_one(&home, &[native], &Tmux::from_env()).unwrap();
     let followup = inbox::receipt(&home, &fresh.name, &asked).unwrap();
     assert_eq!(followup.phase, Phase::Written);
@@ -400,7 +400,7 @@ elif a[0]=='send-keys':
 
     // Retrying a dead launch can keep the same pane ID but starts a different process.
     let replacement = Agent { created_at: 3, ..fresh };
-    shifu::agent::save(&replacement).unwrap();
+    bca::agent::save(&replacement).unwrap();
     fs::write(root.join("welcome"), welcome).unwrap();
     let out = cli(&["tell", &replacement.name, "--queue", "--id", "stale", "For that launch only."]);
     assert!(out.status.success(), "{out:?}");

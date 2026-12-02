@@ -14,18 +14,18 @@ impl Client {
 
     fn initialize(self) -> Value {
         match self {
-            Self::Codex => json!({"id":"shifu-init","method":"initialize","params":{
-                "clientInfo":{"name":"shifu_usage","version":"0.1.0"},
+            Self::Codex => json!({"id":"bca-init","method":"initialize","params":{
+                "clientInfo":{"name":"bca_usage","version":"0.1.0"},
                 "capabilities":{"explicitGatewayOauth":true}
             }}),
-            Self::Claude => json!({"type":"control_request","request_id":"shifu-init","request":{"subtype":"initialize"}}),
+            Self::Claude => json!({"type":"control_request","request_id":"bca-init","request":{"subtype":"initialize"}}),
         }
     }
 
     fn request(self) -> Value {
         match self {
-            Self::Codex => json!({"id":"shifu-usage","method":"account/rateLimits/read","params":{"excludeResetCreditDetails":true}}),
-            Self::Claude => json!({"type":"control_request","request_id":"shifu-usage","request":{"subtype":"get_usage","skip_behaviors":true}}),
+            Self::Codex => json!({"id":"bca-usage","method":"account/rateLimits/read","params":{"excludeResetCreditDetails":true}}),
+            Self::Claude => json!({"type":"control_request","request_id":"bca-usage","request":{"subtype":"get_usage","skip_behaviors":true}}),
         }
     }
 }
@@ -52,14 +52,14 @@ fn probe(client: Client, program: &Path, directory: &Path, timeout: Duration) ->
     }
     command.current_dir(directory)
         .env("DISABLE_AUTOUPDATER", "1").env("BROWSER", if cfg!(windows) { "cmd /c exit 1" } else { "/usr/bin/false" })
-        .env_remove("CLAUDECODE").env_remove("SHIFU_ID")
+        .env_remove("CLAUDECODE").env_remove("BCA_ID")
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
-    shifu::platform::own_process_group(&mut command);
+    bca::platform::own_process_group(&mut command);
     let mut child = command.spawn().map_err(|_| crate::trf!("无法启动 {name} 客户端查询用量", "Could not start the {name} client to check usage"))?;
     let result = (|| {
         let mut input = child.stdin.take().ok_or_else(failure)?;
         // Nonblocking reads bound the whole exchange, including a client that never prints a newline.
-        let mut output = shifu::platform::nonblocking(child.stdout.take().ok_or_else(failure)?);
+        let mut output = bca::platform::nonblocking(child.stdout.take().ok_or_else(failure)?);
         writeln!(input, "{}", client.initialize()).map_err(|_| failure())?;
         let start = Instant::now();
         let mut pending = Vec::new();
@@ -91,16 +91,16 @@ fn probe(client: Client, program: &Path, directory: &Path, timeout: Duration) ->
                     Client::Claude => continue,
                 };
                 let id = match client { Client::Codex => &response["id"], Client::Claude => &response["request_id"] };
-                if id != "shifu-init" && id != "shifu-usage" { continue; }
+                if id != "bca-init" && id != "bca-usage" { continue; }
                 // Never surface raw client output: it may include account or authentication details.
                 if !response["error"].is_null() || response["subtype"] == "error" { return Err(failure()); }
-                if id == "shifu-init" && !requested {
+                if id == "bca-init" && !requested {
                     if matches!(client, Client::Codex) {
                         writeln!(input, "{}", json!({"method":"initialized"})).map_err(|_| failure())?;
                     }
                     writeln!(input, "{}", client.request()).map_err(|_| failure())?;
                     requested = true;
-                } else if id == "shifu-usage" && requested {
+                } else if id == "bca-usage" && requested {
                     let payload = match client { Client::Codex => &response["result"], Client::Claude => &response["response"] };
                     let now = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|_| crate::tr("系统时间无效", "Invalid system time"))?.as_secs();
                     return parse(client, payload, now);
@@ -109,7 +109,7 @@ fn probe(client: Client, program: &Path, directory: &Path, timeout: Duration) ->
         }
     })();
     // Only this probe and its descendants belong to the dedicated process group.
-    shifu::platform::kill_group_pid(child.id());
+    bca::platform::kill_group_pid(child.id());
     let _ = child.wait();
     result
 }
@@ -156,7 +156,7 @@ mod tests {
 
     #[test]
     fn both_protocols_use_account_usage_without_starting_a_turn() {
-        let root = std::env::temp_dir().join(format!("shifu-quota-protocol-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("bca-quota-protocol-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         let fixture = root.join("client");
         std::fs::write(&fixture, r#"#!/usr/bin/env python3
@@ -210,7 +210,7 @@ for line in sys.stdin:
     #[test]
     #[ignore = "read-only quota requests through the user's installed clients; never sends a prompt"]
     fn live_installed_clients() {
-        let root = std::env::temp_dir().join(format!("shifu-quota-live-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("bca-quota-live-{}", std::process::id()));
         for client in [Client::Codex, Client::Claude] {
             let started = Instant::now();
             let data = read(client, &root.join(client.name())).unwrap();

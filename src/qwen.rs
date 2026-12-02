@@ -1,6 +1,6 @@
 //! Qwen Code with an isolated home and the user's Bailian Token Plan subscription.
 
-use crate::agent::{Res, shifu_home};
+use crate::agent::{Res, bca_home};
 use crate::launch::hook_command;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -9,12 +9,12 @@ use std::process::Command;
 pub const MODELS: &str = include_str!("../integrations/qwen/models.json");
 pub const BASE_URL: &str = "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1";
 
-pub fn settings(shifu: &str) -> Value {
+pub fn settings(bca: &str) -> Value {
     let mut hooks = serde_json::Map::new();
     for event in ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "StopFailure", "SessionEnd"] {
         hooks.insert(event.to_string(), json!([{"hooks":[{
-            "type":"command", "name":format!("shifu-{event}"),
-            "command":hook_command(shifu, "qwen", event), "timeout":5
+            "type":"command", "name":format!("bca-{event}"),
+            "command":hook_command(bca, "qwen", event), "timeout":5
         }]}]));
     }
     let models: Vec<Value> = serde_json::from_str(MODELS).expect("embedded Qwen catalog");
@@ -59,9 +59,9 @@ fn key_from_env_file() -> Option<String> {
     None
 }
 
-/// The Qwen Code program `shifu qwen` runs: `SHIFU_QWEN_BIN` (a path or a command name) when set, else `qwen`.
+/// The Qwen Code program `bca qwen` runs: `BCA_QWEN_BIN` (a path or a command name) when set, else `qwen`.
 pub fn program() -> std::ffi::OsString {
-    std::env::var_os("SHIFU_QWEN_BIN").filter(|p| !p.is_empty()).unwrap_or_else(|| "qwen".into())
+    std::env::var_os("BCA_QWEN_BIN").filter(|p| !p.is_empty()).unwrap_or_else(|| "qwen".into())
 }
 
 pub fn run(args: &[String]) -> Res<()> {
@@ -85,12 +85,12 @@ pub fn run(args: &[String]) -> Res<()> {
     if env_key_missing && file_key.is_none() {
         let vault = PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/bin/hk");
         let mut cmd = Command::new(vault);
-        cmd.args(["run", "Qwen · Shifu", "--"]).arg(executable).arg("qwen").args(args);
+        cmd.args(["run", "Qwen · BC Agents", "--"]).arg(executable).arg("qwen").args(args);
         return execute(cmd);
     }
-    let home = shifu_home().join("qwen");
+    let home = bca_home().join("qwen");
     std::fs::create_dir_all(&home).map_err(|e| e.to_string())?;
-    let config = home.join("shifu-settings.json");
+    let config = home.join("bca-settings.json");
     write_settings(&config, &serde_json::to_string_pretty(&settings(&executable.to_string_lossy())).map_err(|e| e.to_string())?)?;
     let mut cmd = Command::new(program);
     if let Some(key) = &file_key {
@@ -108,8 +108,8 @@ pub fn run(args: &[String]) -> Res<()> {
     execute(cmd)
 }
 
-/// The approval mode added in front of `args`: none when they pick one (Shifu's own launches pass
-/// `--approval-mode default` for `Own`); otherwise the saved choice decides, so a direct `shifu qwen` with
+/// The approval mode added in front of `args`: none when they pick one (BC Agents' own launches pass
+/// `--approval-mode default` for `Own`); otherwise the saved choice decides, so a direct `bca qwen` with
 /// `agent_permissions: "own"` (or a damaged setting) keeps Qwen's own prompts and only `bypass` gets `yolo`.
 fn approval_args(args: &[String], perms: crate::launch::Permissions) -> &'static [&'static str] {
     if args.iter().any(|a| a == "--approval-mode" || a.starts_with("--approval-mode=")) {

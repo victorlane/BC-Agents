@@ -1,4 +1,4 @@
-//! Agents the user adds themselves in `<SHIFU_HOME>/agents.json` (the app's is `~/.shifu/app/agents.json`):
+//! Agents the user adds themselves in `<BCA_HOME>/agents.json` (the app's is `~/.bca/app/agents.json`):
 //!
 //! ```json
 //! [{"id": "mybot", "label": "My Bot", "command": "mybot", "args": ["--foo"], "install_url": "https://…"}]
@@ -28,9 +28,9 @@ pub fn path_in(home: &Path) -> PathBuf {
     home.join(FILE)
 }
 
-/// The agents in `<SHIFU_HOME>/agents.json` and a warning per entry left out. No file: nothing, no warning.
+/// The agents in `<BCA_HOME>/agents.json` and a warning per entry left out. No file: nothing, no warning.
 pub fn load() -> (Vec<UserAgent>, Vec<String>) {
-    load_from(&path_in(&crate::agent::shifu_home()))
+    load_from(&path_in(&crate::agent::bca_home()))
 }
 
 pub fn load_from(file: &Path) -> (Vec<UserAgent>, Vec<String>) {
@@ -44,9 +44,9 @@ pub fn load_from(file: &Path) -> (Vec<UserAgent>, Vec<String>) {
     }
 }
 
-/// Names a user agent may not take: the built-in rows' ids and programs, and what Shifu itself uses.
+/// Names a user agent may not take: the built-in rows' ids and programs, and what BC Agents itself uses.
 fn reserved(id: &str) -> bool {
-    matches!(id, "terminal" | "other" | "shifu")
+    matches!(id, "terminal" | "other" | "bca")
         || crate::agents_spec::AGENTS.iter().any(|s| s.id == id || s.commands.contains(&id) || s.detect.contains(&id))
 }
 
@@ -186,7 +186,7 @@ mod tests {
         assert!(parse("{nope").1[0].contains("not valid JSON"));
         assert!(parse(r#"{"id":"x"}"#).1[0].contains("JSON array"));
         assert_eq!(parse("[]"), (Vec::new(), Vec::new()));
-        let missing = std::env::temp_dir().join(format!("shifu-no-agents-{}/agents.json", std::process::id()));
+        let missing = std::env::temp_dir().join(format!("bca-no-agents-{}/agents.json", std::process::id()));
         assert_eq!(load_from(&missing), (Vec::new(), Vec::new()));
     }
 

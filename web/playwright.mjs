@@ -130,7 +130,7 @@ export class PlaywrightProvider {
   // (DOMParser, querySelector, ...). The page still shares the thread, so this is bounded too.
   async isolated(resource, fn, arg) {
     const { frameTree } = await this.cdp(resource, 'Page.getFrameTree');
-    const { executionContextId } = await this.cdp(resource, 'Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: 'shifu-read' });
+    const { executionContextId } = await this.cdp(resource, 'Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: 'bca-read' });
     const { result, exceptionDetails } = await this.cdp(resource, 'Runtime.evaluate',
       { expression: `(${fn})(${JSON.stringify(arg)})`, contextId: executionContextId, returnByValue: true });
     if (exceptionDetails) throw new Error('isolated read failed');

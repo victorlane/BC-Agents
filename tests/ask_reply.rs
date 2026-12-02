@@ -1,5 +1,5 @@
 #![cfg(unix)] // drives tmux and fake sh agents
-//! `shifu ask` / `shifu reply` through the real CLI: a reply is read whole or not at all, and an answer is never
+//! `bca ask` / `bca reply` through the real CLI: a reply is read whole or not at all, and an answer is never
 //! lost around the asker's timeout. Only tmux is replaced; nothing pumps the inbox, so queued rows stay on disk.
 
 use serde_json::json;
@@ -20,7 +20,7 @@ impl Drop for Home {
 
 impl Home {
     fn new(case: &str) -> Home {
-        let root = std::env::temp_dir().join(format!("shifu-ask-reply-{case}-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("bca-ask-reply-{case}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("agents")).unwrap();
         fs::create_dir_all(root.join("asks")).unwrap();
@@ -37,19 +37,19 @@ impl Home {
     }
 
     fn cli(&self, args: &[&str]) -> Command {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_shifu"));
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_bca"));
         cmd.args(args)
-            .env("SHIFU_HOME", &self.root)
-            .env("SHIFU_SOCKET", "ask-reply-test")
-            .env("SHIFU_TMUX", self.root.join("tmux"))
-            .env_remove("SHIFU_ID")
+            .env("BCA_HOME", &self.root)
+            .env("BCA_SOCKET", "ask-reply-test")
+            .env("BCA_TMUX", self.root.join("tmux"))
+            .env_remove("BCA_ID")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         cmd
     }
 
-    /// An ask record as `shifu ask` leaves it, with the given waiting PID and no asker of ours holding it.
+    /// An ask record as `bca ask` leaves it, with the given waiting PID and no asker of ours holding it.
     fn record(&self, id: &str, asker: Option<&str>, pid: u32) {
         let ask = json!({"id": id, "asker": asker, "asker_title": "Asker", "target_title": "Target",
             "question": "Which file?", "pid": pid});
@@ -80,7 +80,7 @@ impl Home {
     fn queued_texts(&self, name: &str) -> Vec<String> {
         fs::read_dir(self.root.join("inbox").join(name)).into_iter().flatten().flatten()
             .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
-            .map(|e| shifu::inbox::original_text(&serde_json::from_slice(&fs::read(e.path()).unwrap()).unwrap()).unwrap())
+            .map(|e| bca::inbox::original_text(&serde_json::from_slice(&fs::read(e.path()).unwrap()).unwrap()).unwrap())
             .collect()
     }
 
@@ -156,7 +156,7 @@ fn a_late_reply_reaches_the_asker_even_when_its_pid_now_belongs_to_another_proce
 #[test]
 fn a_waiting_asker_gets_the_reply_as_its_result() {
     let home = Home::new("waiting");
-    let ask = home.cli(&["ask", "claude-target", "--wait", "3", "Which file?"]).env("SHIFU_ID", "claude-asker").spawn().unwrap();
+    let ask = home.cli(&["ask", "claude-target", "--wait", "3", "Which file?"]).env("BCA_ID", "claude-asker").spawn().unwrap();
     let id = home.asked_id();
     let reply = output(home.cli(&["reply", &id, "use the blue file"]).spawn().unwrap());
     assert!(reply.contains("it is waiting"), "{reply}");
@@ -173,7 +173,7 @@ fn a_reply_around_the_asker_deadline_is_taken_once_never_dropped() {
     let runs: Vec<_> = offsets.iter().map(|&offset| std::thread::spawn(move || {
         let home = Home::new(&format!("deadline-{offset}"));
         let start = Instant::now();
-        let ask = home.cli(&["ask", "claude-target", "--wait", "1", "Which file?"]).env("SHIFU_ID", "claude-asker").spawn().unwrap();
+        let ask = home.cli(&["ask", "claude-target", "--wait", "1", "Which file?"]).env("BCA_ID", "claude-asker").spawn().unwrap();
         let id = home.asked_id();
         std::thread::sleep(Duration::from_millis(offset).saturating_sub(start.elapsed()));
         let mut reply = home.cli(&["reply", &id, "use the blue file"]).spawn().unwrap();
@@ -213,14 +213,14 @@ fn a_reply_returns_even_while_nobody_reads_the_askers_output_yet() {
     let home = Home::new("undrained");
     // Longer than a pipe holds, so the asker's print waits for its reader.
     let answer = "x".repeat(100_000);
-    let mut ask = home.cli(&["ask", "claude-target", "--wait", "3", "Which file?"]).env("SHIFU_ID", "claude-asker").spawn().unwrap();
+    let mut ask = home.cli(&["ask", "claude-target", "--wait", "3", "Which file?"]).env("BCA_ID", "claude-asker").spawn().unwrap();
     let id = home.asked_id();
-    // A caller that reads the answer only after `shifu reply` returns.
+    // A caller that reads the answer only after `bca reply` returns.
     let reply = finish_within(home.cli(&["reply", &id, &answer]).spawn().unwrap(), 20);
     let mut printed = String::new();
     std::io::Read::read_to_string(&mut ask.stdout.take().unwrap(), &mut printed).unwrap();
     assert!(ask.wait().unwrap().success());
-    let reply = reply.expect("shifu reply blocked until the asker's output was read");
+    let reply = reply.expect("bca reply blocked until the asker's output was read");
     assert!(String::from_utf8_lossy(&reply.stdout).contains("it is waiting"), "{reply:?}");
     assert!(printed.contains(&answer), "the asker did not print the whole answer");
     assert!(!home.queued_to("claude-asker", "xxxxxxxxxx"));
@@ -229,8 +229,8 @@ fn a_reply_returns_even_while_nobody_reads_the_askers_output_yet() {
 #[test]
 fn an_asker_that_cannot_print_the_answer_still_gets_it_once_in_its_conversation() {
     let home = Home::new("closed");
-    let mut ask = home.cli(&["ask", "claude-target", "--wait", "3", "Which file?"]).env("SHIFU_ID", "claude-asker").spawn().unwrap();
-    drop(ask.stdout.take()); // Whoever ran `shifu ask` stopped reading: printing fails with a broken pipe.
+    let mut ask = home.cli(&["ask", "claude-target", "--wait", "3", "Which file?"]).env("BCA_ID", "claude-asker").spawn().unwrap();
+    drop(ask.stdout.take()); // Whoever ran `bca ask` stopped reading: printing fails with a broken pipe.
     let id = home.asked_id();
     let reply = finish_within(home.cli(&["reply", &id, "use the blue file"]).spawn().unwrap(), 20).expect("reply hung");
     assert!(reply.status.success(), "{reply:?}");
@@ -253,7 +253,7 @@ fn assert_pointed_once(home: &Home, id: &str, answer: &str) {
 fn a_long_answer_the_asker_cannot_print_reaches_its_conversation_as_a_pointer() {
     let home = Home::new("closed-long");
     let answer = "y".repeat(20 * 1024);
-    let mut ask = home.cli(&["ask", "claude-target", "--wait", "3", "Which file?"]).env("SHIFU_ID", "claude-asker").spawn().unwrap();
+    let mut ask = home.cli(&["ask", "claude-target", "--wait", "3", "Which file?"]).env("BCA_ID", "claude-asker").spawn().unwrap();
     drop(ask.stdout.take());
     let id = home.asked_id();
     let reply = finish_within(home.cli(&["reply", &id, &answer]).spawn().unwrap(), 20).expect("reply hung");

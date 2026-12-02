@@ -1,5 +1,5 @@
 // Concurrency, timeout and recovery: slot reservation, hung pages, failed connections, large status, the
-// run lock and the sysctl fallback. Most run without a browser; the last ones need SHIFU_TEST_CONNECTOR.
+// run lock and the sysctl fallback. Most run without a browser; the last ones need BCA_TEST_CONNECTOR.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -16,9 +16,9 @@ import { BrowserError, PlaywrightProvider } from '../playwright.mjs';
 import { createService, call } from '../service.mjs';
 import { fixture } from './fixture.mjs';
 
-const connector = process.env.SHIFU_TEST_CONNECTOR;
+const connector = process.env.BCA_TEST_CONNECTOR;
 const connect = connector ? createRequire(import.meta.url)(connector).connect : null;
-const required = { skip: !connect && '需要SHIFU_TEST_CONNECTOR指向共用无界面浏览器连接器；未执行真实浏览器测试。', timeout: 30000 };
+const required = { skip: !connect && '需要BCA_TEST_CONNECTOR指向共用无界面浏览器连接器；未执行真实浏览器测试。', timeout: 30000 };
 const ok = response => { assert.equal(response.ok, true, JSON.stringify(response)); return response.result; };
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 // Waits for a fake provider to be reached: the broker saves its state first, which can take a while on a slow disk.
@@ -197,7 +197,7 @@ test('运行锁：旧进程留下的锁和socket只被一个新服务接管；�
     for (let round = 0; round < 5; round++) {
       const pid = await deadPid(socketPath);
       assert((await lstat(socketPath)).isSocket());
-      await writeFile(lockPath, JSON.stringify({ kind: 'shifu-browser-v1', pid, nonce: randomUUID() }));
+      await writeFile(lockPath, JSON.stringify({ kind: 'bca-browser-v1', pid, nonce: randomUUID() }));
       const started = await Promise.allSettled([createService(options), createService(options), createService(options)]);
       const winners = started.filter(result => result.status === 'fulfilled').map(result => result.value);
       assert.equal(winners.length, 1, started.map(result => result.reason?.message).join(' | '));
@@ -376,7 +376,7 @@ test('启动保护由进程持有：再旧也不会被按路径抢走，持有�
   let holder;
   try {
     const pid = await deadPid(join(home, 'browser.sock'));
-    await writeFile(lockPath, JSON.stringify({ kind: 'shifu-browser-v1', pid, nonce: randomUUID() }));
+    await writeFile(lockPath, JSON.stringify({ kind: 'bca-browser-v1', pid, nonce: randomUUID() }));
     // A holder in this process that is merely slow: however old, its guard is not taken away.
     const release = await service.takeoverGuard(home);
     const old = new Date(Date.now() - 3600000);

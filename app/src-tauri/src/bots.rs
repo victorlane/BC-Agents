@@ -1,12 +1,12 @@
 //! Personal bots keep their own folders and return to the same task on every open.
-use shifu::platform::Canonical;
+use bca::platform::Canonical;
 use crate::config::{write_atomic, Config};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::Mutex;
 
 const JOINED: &str = ".joined";
-const PROFILE: &str = ".shifu-cat.json";
+const PROFILE: &str = ".bca-cat.json";
 /// Set when the user removes a bot from 我的 Bot; its folder and conversation stay for when it is added back.
 const LEFT: &str = ".left";
 
@@ -142,7 +142,7 @@ fn clear_left(dir: &Path) -> Result<(), String> {
 }
 
 fn instructions(name: &str, purpose: &str) -> String {
-    format!("# {}\n\n你是用户在 Shifu 中的常驻 Bot「{}」。{}\n\n这个目录是你的独立工作区。按用户当次的话开始工作，只读取相关材料。\n", name, name, purpose)
+    format!("# {}\n\n你是用户在 BC Agents 中的常驻 Bot「{}」。{}\n\n这个目录是你的独立工作区。按用户当次的话开始工作，只读取相关材料。\n", name, name, purpose)
 }
 
 /// A single app-owned gate covers joining and the load/create sequence of opening a resident task.
@@ -231,9 +231,9 @@ mod tests {
     use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
 
     fn config(tag: &str) -> Config {
-        let home = std::env::temp_dir().join(format!("shifu-resident-bot-{tag}-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("bca-resident-bot-{tag}-{}", std::process::id()));
         assert!(!home.exists());
-        Config { home, socket: "unused-bot-test".into(), shifu_bin: "unused-shifu".into(), user_statusline: None }
+        Config { home, socket: "unused-bot-test".into(), bca_bin: "unused-bca".into(), user_statusline: None }
     }
 
     #[test]

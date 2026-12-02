@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 fn home(tag: &str, kind: &str, session: Option<&str>) -> PathBuf {
-    let path = std::env::temp_dir().join(format!("shifu-guide-hook-{}-{tag}", std::process::id()));
+    let path = std::env::temp_dir().join(format!("bca-guide-hook-{}-{tag}", std::process::id()));
     let _ = fs::remove_dir_all(&path);
     fs::create_dir_all(path.join("agents")).unwrap();
     fs::write(path.join("agents/agent.json"), json!({
@@ -18,8 +18,8 @@ fn home(tag: &str, kind: &str, session: Option<&str>) -> PathBuf {
 }
 
 fn hook(home: &Path, kind: &str, event: &str, input: Value) -> String {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_shifu"));
-    command.args(["hook", kind, event]).env("SHIFU_HOME", home).env("SHIFU_ID", "agent")
+    let mut command = Command::new(env!("CARGO_BIN_EXE_bca"));
+    command.args(["hook", kind, event]).env("BCA_HOME", home).env("BCA_ID", "agent")
         .env_remove("TMUX").env_remove("TMUX_PANE")
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn().unwrap();
@@ -38,9 +38,9 @@ fn new_claude_and_codex_receive_a_short_session_context() {
         let value: Value = serde_json::from_str(&output).expect("SessionStart must return structured context");
         assert_eq!(value["hookSpecificOutput"]["hookEventName"], "SessionStart");
         let context = value["hookSpecificOutput"]["additionalContext"].as_str().unwrap();
-        let expected = format!("shifu 指 {}", shifu::launch::sh_quote(env!("CARGO_BIN_EXE_shifu")));
-        assert!(context.contains(&expected) && context.contains("shifu computer guide"), "{context}");
-        assert!(context.contains("shifu ask") && context.contains("shifu reply"), "{context}");
+        let expected = format!("bca 指 {}", bca::launch::sh_quote(env!("CARGO_BIN_EXE_bca")));
+        assert!(context.contains(&expected) && context.contains("bca computer guide"), "{context}");
+        assert!(context.contains("bca ask") && context.contains("bca reply"), "{context}");
         assert!(context.contains("browser guide"), "{context}");
         assert!(context.contains("API/CLI") && context.contains("截图"));
         assert!(context.chars().count() < 500);
@@ -98,7 +98,7 @@ fn put_in_task(home: &Path, goal: Option<&str>) -> PathBuf {
         {"id":"t-0","project":"/tmp","name":"别的事","auto_name":false,"created_at":1,"agents":["other"]},
         {"id":"t-1","project":"/tmp","name":"求职","auto_name":false,"created_at":1,"agents":["agent"]}
     ]}).to_string()).unwrap();
-    let file = home.join("goals/t-1.md");
+    let file = home.join("goals").join("t-1.md");
     if let Some(text) = goal {
         fs::create_dir_all(home.join("goals")).unwrap();
         fs::write(&file, text).unwrap();

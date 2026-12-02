@@ -107,7 +107,7 @@ export interface AgentModels {
   error: string | null;
 }
 
-const MODELS_KEY = "shifu.models";
+const MODELS_KEY = "bca.models";
 
 const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every((s) => typeof s === "string");
 const isModel = (m: unknown): m is ModelInfo =>
@@ -173,7 +173,7 @@ export interface Pick {
   effort: string;
 }
 
-const PICKS_KEY = "shifu.picks";
+const PICKS_KEY = "bca.picks";
 
 function loadPicks(): Record<string, Pick> {
   return parsePicks(storedItem(PICKS_KEY));

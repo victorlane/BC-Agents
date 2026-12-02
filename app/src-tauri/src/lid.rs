@@ -1,4 +1,4 @@
-//! Steamcup's lid safety and crash recovery, owned by Shifu's session.
+//! Steamcup's lid safety and crash recovery, owned by BC Agents' session.
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -162,7 +162,7 @@ impl System {
         let bundle = objc2_foundation::NSBundle::mainBundle().bundleIdentifier().map(|s| s.to_string());
         #[cfg(not(target_os = "macos"))]
         let bundle: Option<String> = None;
-        Self { home: home.to_path_buf(), service: format!("{}.power.recovery", bundle.as_deref().unwrap_or("dev.longado.shifu")) }
+        Self { home: home.to_path_buf(), service: format!("{}.power.recovery", bundle.as_deref().unwrap_or("eu.bmlabs.bcagents")) }
     }
 
     fn disabled() -> Result<bool, String> {
@@ -177,7 +177,7 @@ impl System {
         PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Library/LaunchAgents").join(format!("{}.plist", self.service))
     }
 
-    fn service_target(&self) -> String { format!("gui/{}/{}", shifu::platform::user_id(), self.service) }
+    fn service_target(&self) -> String { format!("gui/{}/{}", bca::platform::user_id(), self.service) }
 }
 
 impl Platform for System {
@@ -222,9 +222,9 @@ impl Platform for System {
         std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
         crate::config::write_atomic(&path, &plist)?;
         if loaded { run("/bin/launchctl", &["bootout", &target], true)?; }
-        let domain = format!("gui/{}", shifu::platform::user_id());
+        let domain = format!("gui/{}", bca::platform::user_id());
         run("/bin/launchctl", &["bootstrap", &domain, &path.to_string_lossy()], true)?;
-        run("/bin/launchctl", &["print", &target], true).map_err(|_| crate::tr("合盖恢复任务没有启动，请允许 Shifu 的后台项目后重试", "The lid recovery job did not start; allow Shifu's background item, then try again").to_string())?;
+        run("/bin/launchctl", &["print", &target], true).map_err(|_| crate::tr("合盖恢复任务没有启动，请允许 BC Agents 的后台项目后重试", "The lid recovery job did not start; allow BC Agents' background item, then try again").to_string())?;
         Ok(())
     }
 
@@ -283,8 +283,8 @@ fn run(program: &str, args: &[&str], bounded: bool) -> Result<String, String> {
         match child.try_wait() {
             Ok(Some(status)) => break Ok(status),
             Ok(None) if !bounded || started.elapsed() < std::time::Duration::from_secs(5) => std::thread::sleep(std::time::Duration::from_millis(25)),
-            Ok(None) => { shifu::platform::kill_group_pid(child.id()); let _ = child.wait(); break Err(crate::trf!("{program} {} 执行超时，请重新读取合盖状态", "{program} {} timed out; read the lid status again", args.join(" "))); }
-            Err(e) => { shifu::platform::kill_group_pid(child.id()); let _ = child.wait(); break Err(e.to_string()); }
+            Ok(None) => { bca::platform::kill_group_pid(child.id()); let _ = child.wait(); break Err(crate::trf!("{program} {} 执行超时，请重新读取合盖状态", "{program} {} timed out; read the lid status again", args.join(" "))); }
+            Err(e) => { bca::platform::kill_group_pid(child.id()); let _ = child.wait(); break Err(e.to_string()); }
         }
     };
     let out = output.join().map_err(|_| crate::tr("读取系统输出失败", "Could not read the system output"))?.map_err(|e| e.to_string())?;
@@ -333,7 +333,7 @@ pub(crate) fn recover(file: &Path, platform: &dyn Platform) -> Result<(), String
     };
     let mut record: Record = serde_json::from_str(&text).map_err(|e| e.to_string())?;
     if !record.active { return Ok(()); }
-    let alive = owner_pid(record.pid).is_some_and(|pid| shifu::platform::process_alive(pid as u32));
+    let alive = owner_pid(record.pid).is_some_and(|pid| bca::platform::process_alive(pid as u32));
     let observed = observe_with_retry(file, platform);
     let restore = match &observed {
         Ok(o) => needs_recovery(&record, alive, o.health, crate::power::now_millis()),
@@ -392,7 +392,7 @@ mod tests {
         fn authorize(&self) -> Result<(), String> { panic!("tests must never request admin permission") }
     }
     fn fixture(name: &str) -> (Lid, Arc<Mutex<FakeState>>) {
-        let home = std::env::temp_dir().join(format!("shifu-lid-{}-{name}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("bca-lid-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&home).unwrap();
         let state = Arc::new(Mutex::new(FakeState { disabled: false, health: SAFE, switches: vec![], fail_restore: false, read_failures: 0 }));
         (Lid::new(home.join("lid.json"), Arc::new(Fake { state: state.clone() })), state)
@@ -565,7 +565,7 @@ mod tests {
 
     #[test]
     fn recovery_keeps_the_record_of_an_app_that_took_over_meanwhile() {
-        let home = std::env::temp_dir().join(format!("shifu-lid-{}-takeover", std::process::id()));
+        let home = std::env::temp_dir().join(format!("bca-lid-{}-takeover", std::process::id()));
         std::fs::create_dir_all(&home).unwrap();
         let file = home.join("lid.json");
         // pid 0x7ffffffe is not a running process.

@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Count interruptions caused by shifu browser / shifu computer on disposable targets only.
+"""Count interruptions caused by bca browser / bca computer on disposable targets only.
 
-    python3 scripts/verify-quiet.py NEW_DIR --cli /abs/shifu [--fixture /abs/compiled-Fixture]
+    python3 scripts/verify-quiet.py NEW_DIR --cli /abs/bca [--fixture /abs/compiled-Fixture]
         [--scenarios browser-default,browser-headless,browser-show,computer-background,computer-paste,
                      computer-foreground,computer-gate]
 
 Every scenario runs under measure_interruptions.Monitor (app activations, frontmost-window owner,
 Space switches, pointer movement, clipboard writes). Targets: a localhost page this script serves,
-an isolated SHIFU_BROWSER_HOME, and the AppKit Fixture process it starts (addressed by PID only).
+an isolated BCA_BROWSER_HOME, and the AppKit Fixture process it starts (addressed by PID only).
 Foreground scenarios run only after the person has been idle for --idle-seconds (default 15); otherwise
-they are reported as not_run. Use a candidate helper with SHIFU_COMPUTER_HELPER; SHIFU_COMPUTER_HOME is
+they are reported as not_run. Use a candidate helper with BCA_COMPUTER_HELPER; BCA_COMPUTER_HOME is
 always a fresh short directory so the person's own helper connection is untouched.
 """
 import argparse
@@ -50,13 +50,13 @@ class Run:
         self.idle = args.idle_seconds
         self.step = 0
         self.env = dict(os.environ)
-        self.env['SHIFU_BROWSER_HOME'] = str(self.out / 'browser-home')
-        self.env.setdefault('SHIFU_BROWSER_RUNTIME', str(pathlib.Path.home() / '.shifu/browser/runtime'))
+        self.env['BCA_BROWSER_HOME'] = str(self.out / 'browser-home')
+        self.env.setdefault('BCA_BROWSER_RUNTIME', str(pathlib.Path.home() / '.bca/browser/runtime'))
         self.computer_home = pathlib.Path(tempfile.mkdtemp(prefix='shq-', dir='/tmp'))
-        self.env['SHIFU_COMPUTER_HOME'] = str(self.computer_home)
-        self.env.pop('SHIFU_COMPUTER_FOREGROUND', None)
-        self.env.pop('SHIFU_COMPUTER_IDLE_SECONDS', None)
-        self.report = {'cli': self.cli, 'helper': self.env.get('SHIFU_COMPUTER_HELPER', 'installed'), 'scenarios': {}}
+        self.env['BCA_COMPUTER_HOME'] = str(self.computer_home)
+        self.env.pop('BCA_COMPUTER_FOREGROUND', None)
+        self.env.pop('BCA_COMPUTER_IDLE_SECONDS', None)
+        self.report = {'cli': self.cli, 'helper': self.env.get('BCA_COMPUTER_HELPER', 'installed'), 'scenarios': {}}
 
     def call(self, tool, *args, env=None, timeout=90):
         self.step += 1
@@ -137,7 +137,7 @@ def main():
             if not args.fixture:
                 sys.exit('computer scenarios need --fixture')
             fixture = subprocess.Popen([str(pathlib.Path(args.fixture).resolve())], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                       env=dict(os.environ, SHIFU_FIXTURE_PASTE='1'))
+                                       env=dict(os.environ, BCA_FIXTURE_PASTE='1'))
             app = f'pid:{fixture.pid}'
             deadline = time.time() + 10
             while True:
@@ -172,10 +172,10 @@ def main():
 
             def gate(call):
                 call('computer', 'click', *base, '--element-index', button, '--restore-window',
-                     env={'SHIFU_COMPUTER_IDLE_SECONDS': '86400'})
-                call('computer', 'paste-text', *base, '--text', 'x', env={'SHIFU_COMPUTER_FOREGROUND': 'never'})
+                     env={'BCA_COMPUTER_IDLE_SECONDS': '86400'})
+                call('computer', 'paste-text', *base, '--text', 'x', env={'BCA_COMPUTER_FOREGROUND': 'never'})
                 call('computer', 'get-app-state', *base, '--wait-for', 'NEVER-PRESENT-PROBE', '--timeout-ms', 1000,
-                     '--foreground-fallback', env={'SHIFU_COMPUTER_FOREGROUND': 'never'})
+                     '--foreground-fallback', env={'BCA_COMPUTER_FOREGROUND': 'never'})
 
             for name, body, fg in (('computer-background', background, False), ('computer-paste', paste, True),
                                    ('computer-foreground', foreground, True), ('computer-gate', gate, False)):

@@ -2,7 +2,7 @@
 """Select one disposable file through a native NSOpenPanel; never submit it.
 
 Usage: verify-file-picker.py NEW_OUTPUT COMPILED_FILE_PICKER_FIXTURE
-Requires an isolated SHIFU_COMPUTER_HOME; honors SHIFU_CLI/SHIFU_COMPUTER_HELPER.
+Requires an isolated BCA_COMPUTER_HOME; honors BCA_CLI/BCA_COMPUTER_HELPER.
 All operations target only the fixture PID. Polls repeat observations, not actions.
 """
 import json
@@ -18,15 +18,15 @@ def main():
     root = Path(sys.argv[1]).resolve()
     root.mkdir(parents=True, exist_ok=False)
     fixture_binary = Path(sys.argv[2]).resolve()
-    home = Path(os.environ['SHIFU_COMPUTER_HOME']).resolve()
-    if home == Path.home() / '.shifu/computer':
-        raise ValueError('use an isolated SHIFU_COMPUTER_HOME')
-    cli = os.environ.get('SHIFU_CLI', 'shifu')
+    home = Path(os.environ['BCA_COMPUTER_HOME']).resolve()
+    if home == Path.home() / '.bca/computer':
+        raise ValueError('use an isolated BCA_COMPUTER_HOME')
+    cli = os.environ.get('BCA_CLI', 'bca')
     sample_dir = root / 'sample files'
     sample_dir.mkdir()
     sample = sample_dir / '文件 选择 test.txt'
     sample.write_text('Disposable file picker acceptance\n')
-    env = dict(os.environ, SHIFU_PICKER_SAMPLE_DIR=str(sample_dir))
+    env = dict(os.environ, BCA_PICKER_SAMPLE_DIR=str(sample_dir))
     report = {'status': 'failed', 'stage': 'launch', 'sample': str(sample), 'actionCount': 0,
               'humanIntervention': 'unknown', 'foregroundInterruptions': 'unknown'}
     calls = 0
@@ -93,7 +93,7 @@ def main():
     try:
         fixture = subprocess.Popen([str(fixture_binary)], env=env, stdout=log, stderr=log)
         def find_main():
-            matches = [w for w in windows('wait-main') if w['title'] == 'Shifu File Picker Fixture']
+            matches = [w for w in windows('wait-main') if w['title'] == 'BC Agents File Picker Fixture']
             return matches[0]['id'] if len(matches) == 1 else None
         main_id = wait('main_ready', find_main)
         before = observe('main-before', main_id)

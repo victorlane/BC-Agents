@@ -9,20 +9,20 @@ import subprocess
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import threading
 
-PAGE = '''<!doctype html><meta charset="utf-8"><title>Shifu Browser Fixture</title>
-<h1>Shifu Browser Fixture</h1><label>Message<textarea id="message"></textarea></label>
+PAGE = '''<!doctype html><meta charset="utf-8"><title>BC Agents Browser Fixture</title>
+<h1>BC Agents Browser Fixture</h1><label>Message<textarea id="message"></textarea></label>
 <button onclick="count.textContent=Number(count.textContent)+1">Increment</button><output id="count">0</output>
 <label><input type="checkbox" id="enabled">Enabled</label>
 <a href="/popup" target="_blank">Open popup</a>
 <iframe title="Child frame" src="/frame"></iframe><output id="frameCount">0</output>
-<script>addEventListener('message', e=>{if(e.data==='shifu-frame')frameCount.textContent=Number(frameCount.textContent)+1})</script>'''
+<script>addEventListener('message', e=>{if(e.data==='bca-frame')frameCount.textContent=Number(frameCount.textContent)+1})</script>'''
 
 
 class Fixture(BaseHTTPRequestHandler):
     def do_GET(self):
         page = PAGE
         if self.path == '/frame':
-            page = '<!doctype html><button onclick="parent.postMessage(\'shifu-frame\',\'*\')">Frame action</button>'
+            page = '<!doctype html><button onclick="parent.postMessage(\'bca-frame\',\'*\')">Frame action</button>'
         elif self.path == '/popup':
             page = '<!doctype html><title>Owned popup</title><h1>Owned popup</h1>'
         data = page.encode()
@@ -40,14 +40,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path, help='new evidence directory')
     parser.add_argument('--cli', type=Path, required=True)
-    parser.add_argument('--runtime', type=Path, default=Path.home() / '.shifu/browser/runtime')
+    parser.add_argument('--runtime', type=Path, default=Path.home() / '.bca/browser/runtime')
     args = parser.parse_args()
     output = args.output.resolve()
     output.mkdir(mode=0o700)  # refuse to overwrite an earlier run
     cli = args.cli.resolve()
-    env = dict(os.environ, SHIFU_BROWSER_HOME=str(output / 'browser-home'),
-               SHIFU_BROWSER_RUNTIME=str(args.runtime.resolve()))
-    env.pop('SHIFU_BROWSER_NODE', None)
+    env = dict(os.environ, BCA_BROWSER_HOME=str(output / 'browser-home'),
+               BCA_BROWSER_RUNTIME=str(args.runtime.resolve()))
+    env.pop('BCA_BROWSER_NODE', None)
     server = ThreadingHTTPServer(('127.0.0.1', 0), Fixture)
     worker = threading.Thread(target=server.serve_forever, daemon=True)
     worker.start()
@@ -122,21 +122,21 @@ def main():
         tabs = [line for line in tabs if re.match(r'^- \d+: ', line)]
         assert len(tabs) == 2, tabs
         call(['tab-select', '0'])
-        assert evaluate('() => document.title') == 'Shifu Browser Fixture'
+        assert evaluate('() => document.title') == 'BC Agents Browser Fixture'
         report['checks']['popup_and_tab_selection'] = True
 
-        assert evaluate("() => {localStorage.setItem('shifu-fixture','kept'); return true;}") is True
+        assert evaluate("() => {localStorage.setItem('bca-fixture','kept'); return true;}") is True
         call(['snapshot'], session='other', expect=False)
         opened.add('other')
         call(['open', url, '--headless', '--ephemeral'], session='other')
-        assert evaluate("() => localStorage.getItem('shifu-fixture')", session='other') is None
+        assert evaluate("() => localStorage.getItem('bca-fixture')", session='other') is None
         report['checks']['session_isolation'] = True
 
         call(['close'])
         opened.remove('fixture')
         opened.add('fixture')
         call(['open', url, '--persistent', '--headless'])
-        assert evaluate("() => localStorage.getItem('shifu-fixture')") == 'kept'
+        assert evaluate("() => localStorage.getItem('bca-fixture')") == 'kept'
         report['checks']['persistent_profile_restart'] = True
         report['status'] = 'complete'
     except BaseException as error:

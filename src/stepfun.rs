@@ -1,6 +1,6 @@
 //! StepFun uses an isolated Pi runtime; credentials enter only through hk's child environment.
 
-use crate::agent::{Res, is_safe_name, shifu_home};
+use crate::agent::{Res, is_safe_name, bca_home};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -9,22 +9,22 @@ pub const MODELS: &str = include_str!("../integrations/stepfun/models.json");
 const EXTENSION: &str = include_str!("../integrations/stepfun/extension.mjs");
 
 pub fn runtime_path() -> PathBuf {
-    std::env::var_os("SHIFU_STEPFUN_RUNTIME").filter(|p| !p.is_empty()).map(PathBuf::from).unwrap_or_else(default_runtime_path)
+    std::env::var_os("BCA_STEPFUN_RUNTIME").filter(|p| !p.is_empty()).map(PathBuf::from).unwrap_or_else(default_runtime_path)
 }
 
-/// Where Shifu sets up StepFun's Pi runtime when `SHIFU_STEPFUN_RUNTIME` does not say.
+/// Where BC Agents sets up StepFun's Pi runtime when `BCA_STEPFUN_RUNTIME` does not say.
 pub fn default_runtime_path() -> PathBuf {
     PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
-        .join(".local/share/shifu/stepfun/node_modules/@mariozechner/pi-coding-agent/dist/cli.js")
+        .join(".local/share/bca/stepfun/node_modules/@mariozechner/pi-coding-agent/dist/cli.js")
 }
 
-/// Why `shifu stepfun` cannot start yet: its Pi runtime is not set up. Also asked by `shifu new stepfun` before it
+/// Why `bca stepfun` cannot start yet: its Pi runtime is not set up. Also asked by `bca new stepfun` before it
 /// starts anything, so a missing runtime is explained instead of leaving an ended conversation behind.
 pub fn setup_problem() -> Option<&'static str> {
     runtime_problem(&runtime_path())
 }
 
-/// `setup_problem` for the runtime at `runtime` (`shifu new` passes the path it gives the new pane).
+/// `setup_problem` for the runtime at `runtime` (`bca new` passes the path it gives the new pane).
 pub fn runtime_problem(runtime: &Path) -> Option<&'static str> {
     (!runtime.is_file()).then(|| crate::lang::tr(
         "StepFun 会话引擎尚未准备，请按 integrations/stepfun/README.md 配置 Pi 0.73.1",
@@ -42,10 +42,10 @@ pub fn run(args: &[String]) -> Res<()> {
         // Re-enter only after the vault has supplied the environment. No credential appears in argv or files.
         let vault = PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/bin/hk");
         let mut cmd = Command::new(vault);
-        cmd.args(["run", "StepFun · Shifu", "--"]).arg(&executable).arg("stepfun").args(args);
+        cmd.args(["run", "StepFun · BC Agents", "--"]).arg(&executable).arg("stepfun").args(args);
         return execute(cmd);
     }
-    let home = shifu_home().join("stepfun");
+    let home = bca_home().join("stepfun");
     let sessions = home.join("sessions");
     std::fs::create_dir_all(&sessions).map_err(|e| e.to_string())?;
     // Other StepFun sessions may be loading these right now: each is replaced whole, never seen half-written.
@@ -59,23 +59,23 @@ pub fn run(args: &[String]) -> Res<()> {
         .env("PI_CODING_AGENT_DIR", &home)
         .env("PI_OFFLINE", "1")
         .env("PI_TELEMETRY", "0")
-        .env("SHIFU_STEPFUN_BIN", executable);
-    if let Some(session) = agent_session(&sessions, args, std::env::var("SHIFU_ID").ok(), std::env::var_os("SHIFU_STATUS_OWNER"))? {
+        .env("BCA_STEPFUN_BIN", executable);
+    if let Some(session) = agent_session(&sessions, args, std::env::var("BCA_ID").ok(), std::env::var_os("BCA_STATUS_OWNER"))? {
         cmd.arg("--session").arg(session);
     }
     cmd.args(args);
     execute(cmd)
 }
 
-/// The agent's own session file, `<SHIFU_ID>.jsonl`, unless the caller named one. A session started from inside
-/// an agent (its bash tool) inherits SHIFU_ID, but also SHIFU_STATUS_OWNER, which the outer session's status
+/// The agent's own session file, `<BCA_ID>.jsonl`, unless the caller named one. A session started from inside
+/// an agent (its bash tool) inherits BCA_ID, but also BCA_STATUS_OWNER, which the outer session's status
 /// extension set: that one gets a session of its own instead of opening the agent's file at the same time.
 fn agent_session(sessions: &Path, args: &[String], id: Option<String>, owner: Option<OsString>) -> Res<Option<PathBuf>> {
     if args.iter().any(|a| a == "--session") || owner.is_some_and(|o| !o.is_empty()) {
         return Ok(None);
     }
     let Some(id) = id else { return Ok(None) };
-    if !is_safe_name(&id) { return Err(crate::lang::tr("SHIFU_ID 不是合法名字", "SHIFU_ID is not a valid name").into()); }
+    if !is_safe_name(&id) { return Err(crate::lang::tr("BCA_ID 不是合法名字", "BCA_ID is not a valid name").into()); }
     Ok(Some(sessions.join(format!("{id}.jsonl"))))
 }
 
@@ -110,7 +110,7 @@ mod tests {
 
     #[test]
     fn the_extension_reports_like_pis_own() {
-        assert!(EXTENSION.contains("SHIFU_STATUS_OWNER") && EXTENSION.contains("Array.isArray(last?.content)"));
+        assert!(EXTENSION.contains("BCA_STATUS_OWNER") && EXTENSION.contains("Array.isArray(last?.content)"));
         assert!(EXTENSION.contains("SIGKILL") && EXTENSION.contains(r#"event.reason === "quit""#));
         assert!(!EXTENSION.contains("console."));
     }

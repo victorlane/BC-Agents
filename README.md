@@ -1,114 +1,61 @@
-<p align="center"><img src="app/src-tauri/icons/128x128@2x.png" width="112" alt="Shifu"></p>
+<p align="center"><img src="app/src-tauri/icons/128x128@2x.png" width="112" alt="BC Agents"></p>
 
-<h1 align="center">Shifu</h1>
-<p align="center"><strong>Run a team of coding agents on your Mac. Shifu tells you which one needs you.</strong></p>
+<h1 align="center">BC Agents</h1>
+<p align="center"><strong>Run a team of coding agents on macOS or Windows. BC Agents tells you which one needs you.</strong></p>
 <p align="center">Claude Code, Codex, Kimi, Antigravity, opencode, Pi and more, each in its own real terminal, in one window.</p>
 
-<p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue" alt="License: MIT"></a>
-  <img src="https://img.shields.io/badge/tested%20on-macOS-black" alt="tested on macOS">
-  <img src="https://img.shields.io/badge/Rust%20%2B%20Tauri%202-orange" alt="Rust and Tauri 2">
-  <img src="https://img.shields.io/badge/status-Alpha-orange" alt="status: Alpha">
-</p>
+> **Internal fork.** BC Agents is a fork of [Shifu](https://github.com/Nalu-Lab/shifu) by Yutai Lin (MIT), renamed and
+> extended with a Windows port. The original copyright notice is kept in [LICENSE](LICENSE).
 
-<p align="center">
-  <a href="https://github.com/Nalu-Lab/shifu/releases/tag/remote-v0.4.15-preview.1"><strong>Download preview</strong></a> ·
-  <a href="#quick-start">Quick start</a> ·
-  <a href="#docs">Docs</a> ·
-  <a href="README.zh-CN.md">中文</a>
-</p>
+## Why BC Agents
 
-<p align="center"><img src="docs/images/shifu-workspace-en.png" width="960" alt="Shifu with demo sessions: the sidebar's “Waiting for you” lists a Codex approval and a question from Claude; Claude Code, Kimi and Codex work on one task in split terminals."></p>
-<p align="center"><sub>Shifu 0.4.6 with demo sessions: the projects, terminal output and states are staged.</sub></p>
+- **What needs you comes first.** When an agent stops for an approval or a reply, it moves to “Waiting for you” at the top of the sidebar. ⌘J / Ctrl+J jumps to the next one, approvals first.
+- **Real terminals, untouched.** Each agent runs its own CLI with its own controls. BC Agents adds status hooks, not a layer on top.
+- **Closing the window stops nothing.** A dedicated tmux server (psmux on Windows) owns the sessions. Reopen the app and your tasks and split layouts come back.
+- **Stays on your machine.** No account, no telemetry. See [Privacy](#privacy).
 
-## Why Shifu
+## Safety defaults
 
-- **What needs you comes first.** When an agent stops for an approval or a reply, it moves to “Waiting for you” at the top of the sidebar. ⌘J jumps to the next one, approvals first.
-- **Real terminals, untouched.** Each agent runs its own CLI with its own controls. Shifu adds status hooks, not a layer on top.
-- **Closing the window stops nothing.** A dedicated tmux server owns the sessions. Reopen Shifu and your tasks and split layouts come back.
-- **Stays on your Mac.** No account, no telemetry. See [Privacy](#privacy).
-
-Works with **Claude Code · Codex · Kimi · CodeBuddy · Antigravity · opencode · Pi**, plus optional **StepFun** and **Qwen Code**. Your own CLI can be added in [`agents.json`](docs/AGENTS.md).
-
-> **Early version.** Primarily used on Apple Silicon Macs, available as an Apple Silicon preview package (signed with Apple's Developer ID and notarized by Apple) or source build. Before the first conversation Shifu asks once how agents may act, with each agent's own settings preselected. Only if you choose no-confirmation mode do Claude, Codex, CodeBuddy, Kimi, Qwen Code and opencode edit files and run commands without individual approval (upgrades keep their existing setting, see [permission mode](docs/INSTALL.md)). Read the [launch instructions](#quick-start) and [known issues](#known-issues) before installing.
+- Before the first conversation the app asks how agents may act. Keep **No confirmation** off unless you mean it: it starts Claude with `--dangerously-skip-permissions`, Codex with `--dangerously-bypass-approvals-and-sandbox`, Kimi with `--yolo`. The choice is saved as `agent_permissions` in `~/.bca/app/settings.json`.
+- Agents in BC Agents can message each other (`bca tell`, `bca ask`): the text is pasted into the other agent's terminal without a confirmation.
+- Remote access, the Chrome bridge and Computer Use are off until you set them up; each gives agents (or a paired device) broad control.
 
 ## Quick start
 
-Download, copy to `~/Applications`, open, tick your projects and press Start: four steps to your first conversation. No Rust or tmux needed (the app carries its own tmux), and no need to install or sign in to an agent first: most agents install from the first-run screen; Claude and Codex can sign in from the first screen; other agents follow their own setup (StepFun and Qwen need an API key first, see the [StepFun](docs/STEPFUN.md#english) and [Qwen](docs/QWEN.md#english) guides). The window follows your system language by default; pick English or 中文 under Shifu → Language, and the CLI follows too.
+### macOS (Apple Silicon)
 
-### Option A: let your AI install it
+1. Build: `npm --prefix app ci && npm --prefix app run build:desktop` (needs Rust, Node 22 and Xcode command line tools).
+2. Copy `BC Agents.app` to `~/Applications` and open it. The app carries its own tmux and the `bca` CLI.
 
-Paste this into Claude Code or Codex:
+### Windows 10/11
 
-```text
-Install Shifu (https://github.com/Nalu-Lab/shifu) for me. Read README.md and docs/INSTALL.md first.
-1. Confirm this is an Apple Silicon Mac and check which agents I have installed. Do not install tmux (the app carries its own); a missing or signed-out agent needs nothing up front: most agents install from Shifu's first screen; Claude and Codex can sign in from the first screen; other agents follow their own setup (StepFun and Qwen need an API key first, see their guides).
-2. Download the ZIP and SHA256SUMS from release remote-v0.4.15-preview.1 (https://github.com/Nalu-Lab/shifu/releases/tag/remote-v0.4.15-preview.1), not any other release. Verify the download and extracted-file checksums. Use the packaged app and CLI by default; do not install Rust or build from source.
-3. Follow the package instructions: copy (do not move) Shifu.app into ~/Applications (create the folder if it does not exist) and keep the extracted folder. The app carries its matching CLI for conversation status, notifications and the project manager, so nothing else is needed. Ask me whether I want shifu in a terminal; if so, install the package's bin/shifu to ~/.cargo/bin/shifu, add ~/.cargo/bin to the current shell PATH, verify shifu --help, and explain the full-path option for new terminals. For an existing installation, explain the brief quit needed for the upgrade and preserve the old app, CLI and sessions. Do not overwrite a running app.
-4. Tell me that the package is notarized by Apple, so macOS only asks once whether to open it, and that: Before your first conversation, Shifu asks once how agents may act, with Agent's own settings preselected; change it any time under Permissions in the new-task form. Leave system security prompts to me. Configure StepFun, computer use, a remote relay or background follow-up only if I request them.
-5. When it opens, the first screen finds agents and projects: let me tick the projects and decide on the No confirmation switch (off by default, which is Agent's own settings) before pressing Start. On the first Codex launch, let me review its hooks before deciding whether to trust them.
-```
+1. Install psmux, the tmux of Windows: `winget install marlocarlo.psmux`. BC Agents runs every session on it.
+2. Install Rust (MSVC), Node 22 and Git for Windows (the build scripts run in Git Bash).
+3. Build the installer: `cd app && npm ci && npx tauri build`. The NSIS installer lands in `app/src-tauri/target/release/bundle/nsis/` and installs per user, with `bca.exe` in its `bin` folder.
+4. Or run from source: `cd app && npm ci && npx tauri dev` (run `bash scripts/build-remote-crypto.sh` once first).
 
-### Option B: install it yourself
+On Windows, agents start in PowerShell inside psmux; hooks call `bca.exe` by a forward-slash path so Git Bash (Claude Code), cmd and PowerShell all run them.
 
-1. Download the ZIP and `SHA256SUMS` from [release remote-v0.4.15-preview.1](https://github.com/Nalu-Lab/shifu/releases/tag/remote-v0.4.15-preview.1). In the download folder, run `shasum -a 256 -c SHA256SUMS` and extract the ZIP once it says `OK`.
-2. **Copy** (do not move) `Shifu.app` to `~/Applications`: select it in Finder and press ⌘C, then ⌘V in `~/Applications`; or run `ditto Shifu.app ~/Applications/Shifu.app` in the extracted folder. If that folder does not exist yet, create it: `mkdir -p ~/Applications`, or press ⇧⌘H in Finder to open your home folder and make a new folder named `Applications`. Keep the extracted folder: installing the optional terminal `shifu` verifies all of it.
-3. Open Shifu. The package is notarized by Apple, so macOS asks only once whether to open it.
-4. The first screen finds the agents and projects on this Mac: tick your projects and press Start to get one task per project, with the first conversation open. If an agent is missing, press Install on that screen to run its installer in a Shifu terminal tab (on a Mac without Node.js, Shifu first downloads its own copy from nodejs.org into `~/.shifu/runtime` for agents installed with npm, with no admin password; a few only have an install link); Claude and Codex can sign in from the first screen with Sign In; other agents follow their own setup (StepFun and Qwen need an API key first, see the [StepFun](docs/STEPFUN.md#english) and [Qwen](docs/QWEN.md#english) guides). Or press Skip and use Add Project on the empty page later.
+### The terminal CLI (both platforms)
 
-- Why your own `~/Applications` rather than `/Applications`: the app updates itself in place, and in `/Applications` an update may ask for an administrator password; a separately installed terminal `shifu` also looks in `~/Applications/Shifu.app` for the remote gateway.
-- Codex asks you to review its hooks on first launch; read them before deciding whether to trust them.
-- Shifu → Setup Checklist… shows what is missing at any time. [Remote setup and pairing](docs/REMOTE-RELAY.md) is only for connecting another Mac.
+`cargo install --path .` puts `bca` in `~/.cargo/bin`: `bca` opens the terminal workbench, `bca new claude ~/proj` starts an agent, `bca ls` lists sessions, `bca agents` shows which agent CLIs it finds, and `bca jump` opens a waiting conversation.
 
-<details>
-<summary><strong>Use shifu in a terminal (optional)</strong></summary>
+### Updates
 
-The app carries its matching CLI (`Shifu.app/Contents/Resources/bin/shifu`) for conversation status, notifications and the project manager, so nothing else is needed. Install a copy only to type `shifu` in a terminal, from the extracted package folder; the folder must be complete (`Shifu.app` copied out, not moved) for the checksum below to pass.
-
-Verify on its own first, and continue only when every line says `OK`:
-
-```bash
-shasum -a 256 -c SHA256SUMS
-```
-
-Then install the CLI. This block verifies again and changes nothing if verification fails; an existing `web` folder is renamed as a backup, not deleted:
-
-```bash
-shasum -a 256 -c SHA256SUMS && (
-  set -e
-  mkdir -p "$HOME/.cargo/bin"
-  install -m 755 bin/shifu "$HOME/.cargo/bin/shifu"
-  if [ -e "$HOME/.cargo/bin/web" ]; then mv "$HOME/.cargo/bin/web" "$HOME/.cargo/bin/web.before-$(date +%Y%m%d%H%M%S)"; fi
-  ditto bin/web "$HOME/.cargo/bin/web"   # runtime for shifu web
-)
-export PATH="$HOME/.cargo/bin:$PATH"
-```
-
-- The terminal CLI uses your own tmux if you have one, otherwise the one inside `Shifu.app`; nothing to install.
-- The PATH command applies to the current terminal. In a new terminal without that PATH setting, use `"$HOME/.cargo/bin/shifu"` or add that directory to your shell configuration.
-- CLI only: `shifu` opens the workbench, `shifu new claude ~/proj` starts an agent, `shifu ls` lists sessions, `shifu agents` shows which agent CLIs this Mac has (add your own CLI in `~/.shifu/app/agents.json`, see [docs/AGENTS.md](docs/AGENTS.md)), and `shifu jump` opens a waiting conversation.
-
-</details>
-
-<details>
-<summary><strong>Upgrading</strong></summary>
-
-From 0.4.4 on, Shifu updates itself: Shifu → Check for Updates…, plus a quiet check once a day after opening; Update and Restart does the rest while agent conversations keep running in tmux. The CLI inside the app and an installed Computer Use helper come along. 0.4.3 and earlier need one last manual download (Option B above), then update in the app from then on; 0.4.4 and earlier also need tmux installed separately, which the app carries from 0.4.5 on. Coming from 0.4.6 or earlier, the Computer Use helper needs Accessibility and Screen Recording granted once more. See [Upgrading in the install guide](docs/INSTALL.md#upgrading).
-
-</details>
+The app checks `https://github.com/victorlane/BC-Agents/releases/download/update-feed-preview/latest.json` and installs only updates signed with the BC Agents updater key (public key in `app/src-tauri/tauri.conf.json`). The private key lives outside the repository; release builds read it from `TAURI_SIGNING_PRIVATE_KEY`. Turn checks off with `"update_check": false` in `~/.bca/app/settings.json`.
 
 ## How it works
 
-| You… | Shifu… |
+| You… | BC Agents… |
 |---|---|
 | Create a task and pick an agent, folder and model | Starts a session in its own tmux server and listens for that agent's state |
 | Let an agent work until it stops for approval or a reply | Marks it in the sidebar and lists it under “Waiting for you” |
 | Press ⌘J, or click a waiting conversation | Opens its task and activates the original terminal |
 | Drag a tab to the side or bottom of another panel | Puts terminals side by side or above each other, each keeping its own controls |
-| Click a file path in a terminal | Opens it in Shifu, the default app or Finder; URI-encoded names, Markdown and terminal file labels, quoted names with spaces or brackets and wrapped paths all work |
-| Quit Shifu and reopen it | Finds the agents still running and restores tasks and split layouts |
+| Click a file path in a terminal | Opens it in BC Agents, the default app or Finder; URI-encoded names, Markdown and terminal file labels, quoted names with spaces or brackets and wrapped paths all work |
+| Quit BC Agents and reopen it | Finds the agents still running and restores tasks and split layouts |
 
-The CLI works on its own too: `shifu` opens the workbench, `shifu new claude ~/proj` starts an agent, `shifu ls` lists sessions and `shifu jump` goes to the one that is waiting. Design notes in [Architecture](docs/ARCHITECTURE.md) (Chinese).
+The CLI works on its own too: `bca` opens the workbench, `bca new claude ~/proj` starts an agent, `bca ls` lists sessions and `bca jump` goes to the one that is waiting. Design notes in [Architecture](docs/ARCHITECTURE.md) (Chinese).
 
 <details>
 <summary><strong>Shortcuts</strong></summary>
@@ -133,7 +80,7 @@ The CLI works on its own too: `shifu` opens the workbench, `shifu new claude ~/p
 | Click another conversation under “Waiting for you” | Its task opens and its terminal becomes active |
 | Click “+” at the top left, then switch agents | One form for the project, agent, model and thinking level; the choices come from what is installed on this Mac |
 
-<p align="center"><img src="docs/images/shifu-workflow.gif" width="960" alt="UI demo: split Claude Code and Codex, switch to a waiting conversation, then choose an agent for a new task."></p>
+<p align="center"><img src="docs/images/bca-workflow.gif" width="960" alt="UI demo: split Claude Code and Codex, switch to a waiting conversation, then choose an agent for a new task."></p>
 <p align="center"><sub>Recorded with an earlier version, in Chinese, with example sessions, terminal content and quotas.</sub></p>
 
 ## More you can do
@@ -145,13 +92,13 @@ Conversation search, quotas and process usage live in the same window. The rest 
 
 | What you want to do | Where to start |
 |---|---|
-| Enter another Mac's agent terminals from local Shifu | [Remote setup and pairing](docs/REMOTE-RELAY.md), using your own HTTPS relay; remote sessions are grouped by task and searchable too (update the remote gateway for grouping) |
-| Drive a remote Mac without opening a window | `shifu remote` lists sessions, sends messages, answers prompts and waits for an agent to finish; `shifu remote mcp` gives the same tools to Claude Code, Codex and other agents. [CLI and MCP](docs/REMOTE-RELAY.md#cli-and-mcp) |
+| Enter another Mac's agent terminals from local BC Agents | [Remote setup and pairing](docs/REMOTE-RELAY.md), using your own HTTPS relay; remote sessions are grouped by task and searchable too (update the remote gateway for grouping) |
+| Drive a remote Mac without opening a window | `bca remote` lists sessions, sends messages, answers prompts and waits for an agent to finish; `bca remote mcp` gives the same tools to Claude Code, Codex and other agents. [CLI and MCP](docs/REMOTE-RELAY.md#cli-and-mcp) |
 | Return to a running session from your phone | [Phone access](docs/REMOTE.md), with a separately installed local service and private network |
-| Let agents inspect and operate local windows | [`shifu computer`](docs/COMPUTER-USE.md), an independent macOS helper |
-| Let agents inspect pages, operate elements and manage tabs | [`shifu browser`](docs/BROWSER-USE.md), the pinned official Playwright CLI; supports isolated browsers and explicit attachment to existing Chrome |
+| Let agents inspect and operate local windows | [`bca computer`](docs/COMPUTER-USE.md), an independent macOS helper |
+| Let agents inspect pages, operate elements and manage tabs | [`bca browser`](docs/BROWSER-USE.md), the pinned official Playwright CLI; supports isolated browsers and explicit attachment to existing Chrome |
 | Attach existing Chrome task tabs after one-time enablement | [Chrome bridge](docs/CHROME-BRIDGE.md), up to three exact bindings, no per-page click, with global pause |
-| Let several agents research the web at once | [`shifu web`](docs/WEB-POOL.md): headless pages sized to free memory, queued when full, released by the agent when done |
+| Let several agents research the web at once | [`bca web`](docs/WEB-POOL.md): headless pages sized to free memory, queued when full, released by the agent when done |
 | Keep long tasks running | [The cup menu](docs/STEAMCUP.md), with display modes, timers and closed-lid operation |
 | See the overall state or relay a message | The project manager in the sidebar; relaying still requires your explicit instruction |
 | View daily analysis | Daily Analysis in the sidebar, with your own data sources; [scheduling and missed-report catch-up](docs/DAILY-ANALYSIS.md#english) |
@@ -173,22 +120,22 @@ Guides marked (Chinese) are written in Chinese only.
 | Install and update | [Install guide](docs/INSTALL.md) · [Updates](docs/UPDATES.md) · [macOS permissions across updates](docs/MACOS-PERMISSIONS.md) |
 | Other Macs and your phone | [Remote setup and pairing](docs/REMOTE-RELAY.md) · [Phone access](docs/REMOTE.md) (Chinese) |
 | Agents | [Agent table and your own CLIs](docs/AGENTS.md) (Chinese) · [Qwen Code](docs/QWEN.md#english) · [StepFun](docs/STEPFUN.md#english) |
-| Browser and Computer Use | [`shifu computer`](docs/COMPUTER-USE.md) (Chinese) · [`shifu browser`](docs/BROWSER-USE.md) (Chinese) · [Chrome bridge](docs/CHROME-BRIDGE.md#english) · [`shifu web`](docs/WEB-POOL.md) (Chinese) |
+| Browser and Computer Use | [`bca computer`](docs/COMPUTER-USE.md) (Chinese) · [`bca browser`](docs/BROWSER-USE.md) (Chinese) · [Chrome bridge](docs/CHROME-BRIDGE.md#english) · [`bca web`](docs/WEB-POOL.md) (Chinese) |
 | Long-running work | [Cup menu](docs/STEAMCUP.md) (Chinese) · [Background follow-up](docs/AUTOPILOT.md#english) · [Workspaces and session recovery](docs/WORKSPACES.md) · [Daily analysis](docs/DAILY-ANALYSIS.md#english) · [Progress page](docs/PROGRESS.md#english) |
 | Development | [Contributing](CONTRIBUTING.md) · [Architecture](docs/ARCHITECTURE.md) (Chinese) · [First-run design notes](docs/ONBOARDING.md) (Chinese) · [Releasing](docs/RELEASING.md) · [Build caches](docs/BUILD-CACHE.md) · [Changelog](CHANGELOG.md) |
 
 ## Privacy
 
-Shifu provides no public hosted account and collects no telemetry. State, tasks and layouts stay on your Mac in `~/.shifu/app` (`~/.shifu` for the CLI). It uses its own tmux socket (`shifu-app`, `shifu` for the CLI) and leaves your usual tmux alone.
+BC Agents provides no public hosted account and collects no telemetry. State, tasks and layouts stay on your Mac in `~/.bca/app` (`~/.bca` for the CLI). It uses its own tmux socket (`bca-app`, `bca` for the CLI) and leaves your usual tmux alone.
 
 <details>
-<summary><strong>What Shifu touches for each agent, quotas, remote and background follow-up</strong></summary>
+<summary><strong>What BC Agents touches for each agent, quotas, remote and background follow-up</strong></summary>
 
-- Hooks for Claude Code, Codex and CodeBuddy are passed as launch arguments to the processes Shifu starts. Shifu does **not** change your `~/.claude/settings.json` or `~/.codex/config.toml`.
-- **Kimi**: Kimi only reads its own config file, so Shifu writes hooks into `~/.kimi-code/config.toml`. Your own hooks stay, and the file is backed up to `config.toml.before-shifu` before the first write. Kimi sessions started outside Shifu call these hooks too, but they do nothing when the session was not started by Shifu.
-- **Qwen Code**: configuration and sessions use an isolated `SHIFU_HOME/qwen` directory. Credentials come from the environment, an optional user-managed local file or a compatible vault; key values are not written into generated settings. [Setup](docs/QWEN.md#english).
-- **opencode**: the status plugin lives in `SHIFU_HOME/opencode` and is loaded through `OPENCODE_CONFIG_CONTENT`, merged with your config; `~/.config/opencode` and a project's `.opencode/` are not edited. **Pi**: your own `pi`, extensions and models, plus one `--extension` (Shifu's status extension in `SHIFU_HOME/pi`).
-- **Antigravity**: writes a `shifu-status` group in `~/.gemini/config/hooks.json`, keeping other groups. An existing file is backed up to `hooks.json.before-shifu` before its first update. Its tool hook approves calls only for an Antigravity that Shifu started in no-confirmation mode; elsewhere, including Antigravity run outside Shifu, it stays neutral and Antigravity asks as usual.
+- Hooks for Claude Code, Codex and CodeBuddy are passed as launch arguments to the processes BC Agents starts. BC Agents does **not** change your `~/.claude/settings.json` or `~/.codex/config.toml`.
+- **Kimi**: Kimi only reads its own config file, so BC Agents writes hooks into `~/.kimi-code/config.toml`. Your own hooks stay, and the file is backed up to `config.toml.before-bca` before the first write. Kimi sessions started outside BC Agents call these hooks too, but they do nothing when the session was not started by BC Agents.
+- **Qwen Code**: configuration and sessions use an isolated `BCA_HOME/qwen` directory. Credentials come from the environment, an optional user-managed local file or a compatible vault; key values are not written into generated settings. [Setup](docs/QWEN.md#english).
+- **opencode**: the status plugin lives in `BCA_HOME/opencode` and is loaded through `OPENCODE_CONFIG_CONTENT`, merged with your config; `~/.config/opencode` and a project's `.opencode/` are not edited. **Pi**: your own `pi`, extensions and models, plus one `--extension` (BC Agents' status extension in `BCA_HOME/pi`).
+- **Antigravity**: writes a `bca-status` group in `~/.gemini/config/hooks.json`, keeping other groups. An existing file is backed up to `hooks.json.before-bca` before its first update. Its tool hook approves calls only for an Antigravity that BC Agents started in no-confirmation mode; elsewhere, including Antigravity run outside BC Agents, it stays neutral and Antigravity asks as usual.
 - Quotas: Claude's come from the data Claude hands to its statusLine (your own statusLine still shows as before); Codex's and CodeBuddy's are read from local session logs. Kimi's are queried using Kimi Code's current local login token without storing a separate copy. Antigravity usage comes from the signed-in `agy` CLI.
 - The local phone gateway listens on `127.0.0.1`; the new remote module can use your own HTTPS relay, with terminal data and requests in an end-to-end encrypted channel. Use a relay whose web client you trust. [Connection guide](docs/REMOTE-RELAY.md).
 - Optional background follow-up sends necessary conversation and artifact content to the current Codex model. State, dispatched messages and receipts remain in the private run directory. See [operation and stopping boundaries](docs/AUTOPILOT.md#english).
@@ -197,9 +144,10 @@ Shifu provides no public hosted account and collects no telemetry. State, tasks 
 
 ## Known issues
 
-- Only used on macOS (Apple Silicon). Linux and Windows are untried; notifications and drag and drop use macOS interfaces.
-- Expired Kimi Code credentials prevent quota refreshes. Shifu keeps the last result until running Kimi refreshes its login.
-- Phone access from outside the Mac requires a separately configured private network.
+- macOS (Apple Silicon) is the most used platform. Windows runs on psmux: sessions, hooks, the sidebar and the desktop app work; notifications, drag and drop, lid mode, Computer Use, the remote gateway and per-process memory use are macOS-only for now, and the in-app updater installs macOS builds only.
+- On Windows each agent's status lives on its psmux window (psmux has no pane-scoped user options), so in the terminal workbench the sidebar pane shows the status of the agent beside it.
+- Expired Kimi Code credentials prevent quota refreshes. BC Agents keeps the last result until running Kimi refreshes its login.
+- Phone access from outside the machine requires a separately configured private network.
 - Two optional local data sources are wired in: the progress page reads each project's `GOALS.md` and WorkBuddy's local tasks, and new-reply notifications first check a local judgement log from a tool called Jev. Without those files they are skipped.
 
 ## Build with us
@@ -222,7 +170,7 @@ Requires Rust and Node 20.19 or 22.12+.
 
 ```bash
 brew install tmux
-git clone https://github.com/Nalu-Lab/shifu && cd shifu
+git clone https://github.com/victorlane/BC-Agents && cd bca
 cargo install --path .
 cd app && npm install
 npm run build:desktop -- --debug
@@ -245,16 +193,11 @@ cd app && npm run tauri dev                          # dev mode
 
 Developer build caches default to 8 GiB / 3 idle days; see [build-cache documentation](docs/BUILD-CACHE.md).
 
-Set `SHIFU_APP_HOME` and `SHIFU_APP_SOCKET` while developing so test data stays apart from the agents you are using. The README screenshots come from `python3 site/tools/readme_shot.py en|zh`, which stages demo sessions in an isolated copy of the installed app.
+Set `BCA_APP_HOME` and `BCA_APP_SOCKET` while developing so test data stays apart from the agents you are using.
 
 </details>
 
 ## License
 
-[MIT](LICENSE) © Yutai Lin. Third-party code and artwork are credited in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[MIT](LICENSE). Original work © 2026 Yutai Lin ([Shifu](https://github.com/Nalu-Lab/shifu)); BC Agents changes © 2026 Victor Brinkhorst. Third-party code and artwork are credited in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-The original SHIFU process plugin remains at [`process-plugin-final`](https://github.com/Nalu-Lab/shifu/tree/process-plugin-final).
-
-## Also by the author
-
-[OntoPoc](https://github.com/Longado/ontopoc) is an ontology tool for MCP / Claude: draft and check ontology definitions from business tables. [Docs](https://longado.github.io/ontopoc/).

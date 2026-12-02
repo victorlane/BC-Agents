@@ -38,10 +38,10 @@ pub fn open(target: Target) -> super::Result<(Terminal, mpsc::Receiver<Output>)>
             pixel_height: 0,
         })
         .map_err(|e| e.to_string())?;
-    let mut command = CommandBuilder::new(shifu::tmux::find_tmux_bin());
+    let mut command = CommandBuilder::new(bca::tmux::find_tmux_bin());
     command.args([
         "-L",
-        &shifu::tmux::Tmux::from_env().socket,
+        &bca::tmux::Tmux::from_env().socket,
         "attach-session",
         "-E",
         "-f",

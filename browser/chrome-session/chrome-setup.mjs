@@ -14,7 +14,7 @@ const shellQuote = value => "'" + value.replace(/'/g, "'\\''") + "'";
 
 // Produces a reviewable local component. It never registers a Chrome host or
 // enables an extension, and never overwrites an earlier prepared component.
-export async function prepareChrome({ output, home = join(homedir(), '.shifu/browser-chrome') }) {
+export async function prepareChrome({ output, home = join(homedir(), '.bca/browser-chrome') }) {
   if (!isAbsolute(output ?? '') || !isAbsolute(home) || Buffer.byteLength(join(home, 'browser.sock')) > 100) {
     throw new Error('需要绝对输出路径和较短的绝对运行目录。');
   }
@@ -32,11 +32,11 @@ export async function prepareChrome({ output, home = join(homedir(), '.shifu/bro
   await cp(join(source, 'chrome'), join(output, 'extension'), { recursive: true, errorOnExist: true });
   const id = await extensionId();
   const launcher = join(output, 'launch-host');
-  await writeFile(launcher, '#!/bin/sh\nexec env SHIFU_BROWSER_HOME=' + shellQuote(home) + ' ' + shellQuote(process.execPath) +
+  await writeFile(launcher, '#!/bin/sh\nexec env BCA_BROWSER_HOME=' + shellQuote(home) + ' ' + shellQuote(process.execPath) +
     ' ' + shellQuote(join(runtime, 'native-host.mjs')) + ' "$@"\n', { mode: 0o700 });
-  const manifestName = 'dev.longado.shifu.browser.json';
-  await writeFile(join(output, manifestName), JSON.stringify({ name: 'dev.longado.shifu.browser',
-    description: 'Shifu local Chrome bridge', path: launcher, type: 'stdio',
+  const manifestName = 'eu.bmlabs.bcagents.browser.json';
+  await writeFile(join(output, manifestName), JSON.stringify({ name: 'eu.bmlabs.bcagents.browser',
+    description: 'BC Agents local Chrome bridge', path: launcher, type: 'stdio',
     allowed_origins: [`chrome-extension://${id}/`] }, null, 2) + '\n', { mode: 0o600 });
   return { prepared: true, installed: false, extensionId: id, extensionPath: join(output, 'extension'),
     nativeManifest: join(output, manifestName),

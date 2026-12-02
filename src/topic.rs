@@ -1,5 +1,5 @@
 //! 对话的话题名：Claude、Codex 把对话主题写进终端标题，tmux 记在窗格标题里；这里把它清理成能显示的名字。
-//! 桌面应用的侧栏和命令行的 `shifu status` 共用。
+//! 桌面应用的侧栏和命令行的 `bca status` 共用。
 
 use crate::tmux::Tmux;
 use std::collections::HashMap;

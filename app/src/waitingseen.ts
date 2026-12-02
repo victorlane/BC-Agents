@@ -7,7 +7,7 @@ export interface WaitingSeenEntry {
 
 export type WaitingSeen = Record<string, WaitingSeenEntry>;
 export type WaitingAgent = AgentView & { waiting_state_seen?: boolean };
-export const WAITING_SEEN_KEY = "shifu.waiting-seen";
+export const WAITING_SEEN_KEY = "bca.waiting-seen";
 
 // Persist an identifier for a state, without retaining its question or response text.
 function textKey(text: string): string {

@@ -31,16 +31,16 @@ jobs:
         working-directory: app
       - name: Import the release signing certificate
         env:
-          P12: ${{ secrets.SHIFU_RELEASE_P12 }}
-          P12_PASSWORD: ${{ secrets.SHIFU_RELEASE_P12_PASSWORD }}
+          P12: ${{ secrets.BCA_RELEASE_P12 }}
+          P12_PASSWORD: ${{ secrets.BCA_RELEASE_P12_PASSWORD }}
           DEVID_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
           DEVID_P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
           API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
           API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
-          # Set the repository variable SHIFU_REQUIRE_NOTARIZATION=true after the first notarized release: going back
+          # Set the repository variable BCA_REQUIRE_NOTARIZATION=true after the first notarized release: going back
           # to the self-signed certificate would cost every user their Computer Use permissions again.
-          REQUIRE_NOTARIZATION: ${{ vars.SHIFU_REQUIRE_NOTARIZATION }}
+          REQUIRE_NOTARIZATION: ${{ vars.BCA_REQUIRE_NOTARIZATION }}
         run: |
           # The decoded .p12 and Apple's intermediate never outlive this step, whatever fails; the keychain and the
           # API key are removed by the always-run step below.
@@ -55,7 +55,7 @@ jobs:
             exit 1
           fi
           if [ "$REQUIRE_NOTARIZATION" = true ] && [ "$apple" -ne 5 ]; then
-            echo '::error::SHIFU_REQUIRE_NOTARIZATION is true but the Apple secrets are missing; refusing to build a self-signed release.'
+            echo '::error::BCA_REQUIRE_NOTARIZATION is true but the Apple secrets are missing; refusing to build a self-signed release.'
             exit 1
           fi
           if [ "$apple" -eq 5 ]; then p12=$DEVID_P12; pass=$DEVID_P12_PASSWORD
@@ -79,7 +79,7 @@ jobs:
           done < <(security list-keychains -d user)
           security list-keychains -d user -s "${keychains[@]}"
           if [ "$apple" -ne 5 ]; then
-            echo "SHIFU_RELEASE_IDENTITY=Shifu Release Signing" >> "$GITHUB_ENV"
+            echo "BCA_RELEASE_IDENTITY=BC Agents Release Signing" >> "$GITHUB_ENV"
             exit 0
           fi
           # Apple's Developer ID intermediate, in case the .p12 does not carry it and the runner lacks it.
@@ -101,12 +101,12 @@ jobs:
             else printf '%s' "$API_KEY_P8" | base64 --decode > "$key"; fi )
           grep -q 'BEGIN PRIVATE KEY' "$key" || { echo '::error::APPLE_API_KEY_P8 is neither the .p8 text nor its base64.'; exit 1; }
           echo "Signing as $identity; notarizing with API key $API_KEY_ID."
-          { echo "SHIFU_RELEASE_IDENTITY=$identity"
-            echo "SHIFU_APPLE_TEAM_ID=$team"
-            echo "SHIFU_NOTARY_KEY=$key"
-            echo "SHIFU_NOTARY_KEY_ID=$API_KEY_ID"
-            echo "SHIFU_NOTARY_ISSUER=$API_ISSUER_ID"
-            echo "SHIFU_NOTARIZE=1"; } >> "$GITHUB_ENV"
+          { echo "BCA_RELEASE_IDENTITY=$identity"
+            echo "BCA_APPLE_TEAM_ID=$team"
+            echo "BCA_NOTARY_KEY=$key"
+            echo "BCA_NOTARY_KEY_ID=$API_KEY_ID"
+            echo "BCA_NOTARY_ISSUER=$API_ISSUER_ID"
+            echo "BCA_NOTARIZE=1"; } >> "$GITHUB_ENV"
       # Versions, download links, install steps and the site must agree with this tag (scripts/release/check-docs.py).
       - run: python3 scripts/release/check-docs.py --tag "$GITHUB_REF_NAME"
       - name: Build the package
@@ -115,12 +115,12 @@ jobs:
           # package is built as before, with no in-app update package: users of earlier versions are not offered it.
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          REQUIRE_NOTARIZATION: ${{ vars.SHIFU_REQUIRE_NOTARIZATION }}
+          REQUIRE_NOTARIZATION: ${{ vars.BCA_REQUIRE_NOTARIZATION }}
         run: |
           if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
             # A required-notarized release without the update package would leave installed apps on their version.
             if [ "$REQUIRE_NOTARIZATION" = true ]; then
-              echo '::error::SHIFU_REQUIRE_NOTARIZATION is true but the TAURI_SIGNING_PRIVATE_KEY secret is missing; refusing to build a release without the in-app update package.'
+              echo '::error::BCA_REQUIRE_NOTARIZATION is true but the TAURI_SIGNING_PRIVATE_KEY secret is missing; refusing to build a release without the in-app update package.'
               exit 1
             fi
             echo '::warning::No TAURI_SIGNING_PRIVATE_KEY secret: this release has no in-app update package.'
@@ -130,49 +130,49 @@ jobs:
         run: |
           cd target/release-package.noindex
           shasum -a 256 -c SHA256SUMS
-          ditto -x -k Shifu-remote-v*-apple-silicon.zip check
-          cd check/Shifu-remote-v*-apple-silicon
+          ditto -x -k BCAgents-remote-v*-apple-silicon.zip check
+          cd check/BCAgents-remote-v*-apple-silicon
           shasum -a 256 -c SHA256SUMS >/dev/null
-          codesign --verify --deep --strict Shifu.app "helpers/Shifu Computer Use.app"
-          helper_in_app="Shifu.app/Contents/Resources/helpers/Shifu Computer Use.app"
-          if [ "${SHIFU_NOTARIZE:-}" = 1 ]; then
+          codesign --verify --deep --strict "BC Agents.app" "helpers/BC Agents Computer Use.app"
+          helper_in_app="BC Agents.app/Contents/Resources/helpers/BC Agents Computer Use.app"
+          if [ "${BCA_NOTARIZE:-}" = 1 ]; then
             # Developer ID of this team, hardened runtime and secure timestamp on every piece of code, inside and
             # out; both apps notarized with the ticket stapled; Gatekeeper accepts them.
-            team_req="anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"$SHIFU_APPLE_TEAM_ID\""
-            code=(Shifu.app "helpers/Shifu Computer Use.app" "$helper_in_app")
+            team_req="anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"$BCA_APPLE_TEAM_ID\""
+            code=("BC Agents.app" "helpers/BC Agents Computer Use.app" "$helper_in_app")
             while IFS= read -r -d '' f; do file -b "$f" | grep -q '^Mach-O' && code+=("$f"); done \
-              < <(find Shifu.app/Contents/Resources bin -path '*/helpers/*.app' -prune -o -type f -print0)
+              < <(find "BC Agents.app/Contents/Resources" bin -path '*/helpers/*.app' -prune -o -type f -print0)
             for c in "${code[@]}"; do
-              codesign --verify --strict "-R=$team_req" "$c" || { echo "$c is not signed with the Developer ID of $SHIFU_APPLE_TEAM_ID" >&2; exit 1; }
+              codesign --verify --strict "-R=$team_req" "$c" || { echo "$c is not signed with the Developer ID of $BCA_APPLE_TEAM_ID" >&2; exit 1; }
               info=$(codesign -dvv "$c" 2>&1)
               grep -q 'flags=.*runtime' <<<"$info" || { echo "$c has no hardened runtime" >&2; exit 1; }
               grep -q '^Timestamp=' <<<"$info" || { echo "$c has no secure timestamp" >&2; exit 1; }
             done
-            for app in Shifu.app "helpers/Shifu Computer Use.app" "$helper_in_app"; do
+            for app in "BC Agents.app" "helpers/BC Agents Computer Use.app" "$helper_in_app"; do
               xcrun stapler validate "$app"
               spctl -a -vv --type exec "$app"
             done
             grep -q '"notarized": true' BUILD-INFO.json
-          elif [ -n "${SHIFU_RELEASE_IDENTITY:-}" ]; then
-            for app in Shifu.app "helpers/Shifu Computer Use.app"; do
+          elif [ -n "${BCA_RELEASE_IDENTITY:-}" ]; then
+            for app in "BC Agents.app" "helpers/BC Agents Computer Use.app"; do
               codesign -d -r- "$app" 2>&1 | grep -q 'certificate leaf = H"' || { echo "$app is not signed with the release certificate" >&2; exit 1; }
             done
           fi
-          file bin/shifu | grep -q arm64
-          bin/shifu --help >/dev/null
-          bin/tmux -V && Shifu.app/Contents/Resources/bin/tmux -V
-          if otool -L Shifu.app/Contents/Resources/bin/tmux | tail -n +2 | awk '{print $1}' | grep -vE '^(/usr/lib/|/System/)' | grep -q .; then echo 'bundled tmux links outside macOS' >&2; exit 1; fi
+          file bin/bca | grep -q arm64
+          bin/bca --help >/dev/null
+          bin/tmux -V && "BC Agents.app/Contents/Resources/bin/tmux" -V
+          if otool -L "BC Agents.app/Contents/Resources/bin/tmux" | tail -n +2 | awk '{print $1}' | grep -vE '^(/usr/lib/|/System/)' | grep -q .; then echo 'bundled tmux links outside macOS' >&2; exit 1; fi
           test -f bin/web/cli.mjs && test -f bin/web/node_modules/playwright-core/package.json
-          test -x "Shifu.app/Contents/Resources/helpers/Shifu Computer Use.app/Contents/MacOS/shifu-computer-use-macos"
+          test -x "BC Agents.app/Contents/Resources/helpers/BC Agents Computer Use.app/Contents/MacOS/bca-computer-use-macos"
       - name: Check the in-app update package
         run: |
           cd target/release-package.noindex
-          ls Shifu-remote-v*-apple-silicon.app.tar.gz >/dev/null 2>&1 || { echo 'No in-app update package (no updater key).'; exit 0; }
-          tarball=$(ls Shifu-remote-v*-apple-silicon.app.tar.gz)
+          ls BCAgents-remote-v*-apple-silicon.app.tar.gz >/dev/null 2>&1 || { echo 'No in-app update package (no updater key).'; exit 0; }
+          tarball=$(ls BCAgents-remote-v*-apple-silicon.app.tar.gz)
           rm -rf updater-check && mkdir updater-check && tar -xzf "$tarball" -C updater-check
-          codesign --verify --deep --strict updater-check/Shifu.app
+          codesign --verify --deep --strict "updater-check/BC Agents.app"
           # The updater package is the same app as the zip's.
-          diff -r updater-check/Shifu.app check/Shifu-remote-v*-apple-silicon/Shifu.app
+          diff -r "updater-check/BC Agents.app" check/BCAgents-remote-v*-apple-silicon/"BC Agents.app"
           python3 ../../scripts/release/update-manifest.py check --tag "$GITHUB_REF_NAME" --manifest latest.json --package "$tarball"
       - name: Remove the signing keychain, certificate and API key
         if: always()
@@ -188,10 +188,10 @@ jobs:
           # The in-app update package and latest.json go up with the zip; update-feed.yml offers them to the app
           # once this draft is published.
           updater=()
-          for f in "$out"/Shifu-remote-v*-apple-silicon.app.tar.gz "$out"/Shifu-remote-v*-apple-silicon.app.tar.gz.sig "$out"/latest.json; do
+          for f in "$out"/BCAgents-remote-v*-apple-silicon.app.tar.gz "$out"/BCAgents-remote-v*-apple-silicon.app.tar.gz.sig "$out"/latest.json; do
             if [ -f "$f" ]; then updater+=("$f"); fi
           done
           gh release create "$GITHUB_REF_NAME" --draft --prerelease \
-            --title "Shifu $version Preview" \
+            --title "BC Agents $version Preview" \
             --notes "Built in GitHub Actions from $GITHUB_SHA (run $GITHUB_RUN_ID). Edit these notes, then publish: Chinese, a line with ---, then English; the app's update card shows the half in the menu language. See docs/UPDATES.md for what changed." \
-            "$out"/Shifu-remote-v*-apple-silicon.zip "$out"/SHA256SUMS "${updater[@]}"
+            "$out"/BCAgents-remote-v*-apple-silicon.zip "$out"/SHA256SUMS "${updater[@]}"

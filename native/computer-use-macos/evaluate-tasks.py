@@ -80,7 +80,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output_dir', type=Path)
     parser.add_argument('--runs', type=int, default=1, choices=range(1, 11))
-    parser.add_argument('--cli', default='shifu')
+    parser.add_argument('--cli', default='bca')
     args = parser.parse_args()
     root = args.output_dir.resolve()
     root.mkdir(parents=True, exist_ok=False)
@@ -88,8 +88,8 @@ def main():
     for index in range(args.runs):
         result_dir = root / f'run-{index + 1:02d}'
         with tempfile.TemporaryDirectory(prefix='scu-', dir='/tmp') as computer_home:
-            env = dict(os.environ, SHIFU_CLI=args.cli, SHIFU_COMPUTER_HOME=computer_home)
-            command = ['/usr/bin/env', *[f'{k}={env[k]}' for k in ('SHIFU_CLI', 'SHIFU_COMPUTER_HOME')],
+            env = dict(os.environ, BCA_CLI=args.cli, BCA_COMPUTER_HOME=computer_home)
+            command = ['/usr/bin/env', *[f'{k}={env[k]}' for k in ('BCA_CLI', 'BCA_COMPUTER_HOME')],
                        sys.executable, str(Path(__file__).with_name('verify-real-tasks.py')), str(result_dir)]
             record = run_suite(command, result_dir, 90)
             inventory = result_dir / 'owned-pages.json'

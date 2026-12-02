@@ -2,7 +2,7 @@
 """Exercise the real CLI and native helper against disposable AppKit windows.
 
 Usage: verify-observation-tasks.py NEW_RESULT_DIR COMPILED_FIXTURE
-Set SHIFU_CLI, SHIFU_COMPUTER_HOME and SHIFU_COMPUTER_HELPER to isolated candidates.
+Set BCA_CLI, BCA_COMPUTER_HOME and BCA_COMPUTER_HELPER to isolated candidates.
 Only the fixture's PID is targeted. No existing app windows are changed.
 """
 import json
@@ -15,14 +15,14 @@ import time
 
 root = Path(sys.argv[1]).resolve()
 root.mkdir(parents=True, exist_ok=False)
-cli = os.environ.get('SHIFU_CLI', 'shifu')
-computer_home = Path(os.environ['SHIFU_COMPUTER_HOME']).resolve()
-assert computer_home != Path.home() / '.shifu/computer', 'use an isolated broker'
+cli = os.environ.get('BCA_CLI', 'bca')
+computer_home = Path(os.environ['BCA_COMPUTER_HOME']).resolve()
+assert computer_home != Path.home() / '.bca/computer', 'use an isolated broker'
 counter = root / 'counter.txt'
 front = subprocess.check_output(['lsappinfo', 'front'], text=True, timeout=5).strip()
 front_info = subprocess.check_output(['lsappinfo', 'info', '-only', 'bundleID', front], text=True, timeout=5)
 front_bundle = re.search(r'="([^"]+)"', front_info)
-env = dict(os.environ, SHIFU_FIXTURE_OBSERVATION='1', SHIFU_FIXTURE_COUNTER_PATH=str(counter))
+env = dict(os.environ, BCA_FIXTURE_OBSERVATION='1', BCA_FIXTURE_COUNTER_PATH=str(counter))
 fixture_log = (root / 'fixture.log').open('w')
 fixture = subprocess.Popen([str(Path(sys.argv[2]).resolve())], env=env, stdout=fixture_log, stderr=fixture_log)
 app = f'pid:{fixture.pid}'
@@ -56,7 +56,7 @@ try:
             break
         assert time.monotonic() < until, listed
         time.sleep(.15)
-    main = next(w for w in windows if w['title'] == 'Shifu Computer Use 测试窗口')
+    main = next(w for w in windows if w['title'] == 'BC Agents Computer Use 测试窗口')
     other = next(w for w in windows if w['id'] != main['id'])
     assert main['index'] < other['index'], 'fixture must start with main window first'
     focused = call('foreground-main', 'get-app-state', '--window-id', main['id'], '--restore-window')['result']['snapshot']

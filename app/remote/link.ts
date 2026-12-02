@@ -7,7 +7,7 @@ let current: RemoteChannel | null = null;
 /** Why the last pairing address was refused; shown in place of the invitation to pair until a new one is given. */
 let pairError: Error | null = null;
 /** Saved credentials are kept per remote Mac: the host the pairing address names, not the page's path. */
-const storageKey = (host: string | null) => `shifu-device:${host}`;
+const storageKey = (host: string | null) => `bca-device:${host}`;
 const storeFor = (host: string): CredentialStore => ({
   async save(credential) { localStorage.setItem(storageKey(host), JSON.stringify(credential)); },
   async remove() { localStorage.removeItem(storageKey(host)); },

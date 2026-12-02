@@ -9,10 +9,10 @@
 use crate::config::{Config, write_atomic};
 use crate::tasks::TaskFile;
 use serde::Serialize;
-use shifu::agent::{Agent, Kind};
-use shifu::app_session::{FileStamp, read_optional_text};
-use shifu::status::Status;
-use shifu::tmux::Tmux;
+use bca::agent::{Agent, Kind};
+use bca::app_session::{FileStamp, read_optional_text};
+use bca::status::Status;
+use bca::tmux::Tmux;
 use std::collections::{BTreeMap, HashMap};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -145,13 +145,13 @@ pub fn draft_note(path: &str) -> String {
 /// `name` is the agent being told: checklist lines ending in ` @<name>` are the ones given to it.
 pub fn share_note(path: &str, name: &str) -> String {
     format!(
-        "这个任务的终点、重点和清单在 {path}。动手前先读它；做完清单里的一步，就把那一行的 `- [ ]` 改成 `- [x]`；觉得终点或重点要调整，先跟我说再改。清单里行末标了 `@名字` 的条目已经分给那个对话，你在 Shifu 里的名字是 `{name}`：标着别的名字的不要做；没标名字的条目不要因为它空着就自己接，等我交给你，或者你手头正在做的事正好就是它时再做，开始前先在那一行末尾加上 ` @{name}`。文件末尾的「# 记录」是这个任务里几个对话共用的：别的对话需要知道的发现、决定和踩过的坑，在那一节下面加一行 `- 日期 内容`（没有这个标题就加上），只追加，不改别人写的。"
+        "这个任务的终点、重点和清单在 {path}。动手前先读它；做完清单里的一步，就把那一行的 `- [ ]` 改成 `- [x]`；觉得终点或重点要调整，先跟我说再改。清单里行末标了 `@名字` 的条目已经分给那个对话，你在 BC Agents 里的名字是 `{name}`：标着别的名字的不要做；没标名字的条目不要因为它空着就自己接，等我交给你，或者你手头正在做的事正好就是它时再做，开始前先在那一行末尾加上 ` @{name}`。文件末尾的「# 记录」是这个任务里几个对话共用的：别的对话需要知道的发现、决定和踩过的坑，在那一节下面加一行 `- 日期 内容`（没有这个标题就加上），只追加，不改别人写的。"
     )
 }
 
 pub fn assign_note(path: &str, item: &str, name: &str) -> String {
     format!(
-        "这个任务清单里的这一条交给你做：「{item}」。任务文件是 {path}，动手前先读它：终点、重点，还有别的对话写在「# 记录」里的发现。这一行末尾已经标了 `@{name}`（你在 Shifu 里的名字），表示归你；标着别的名字的条目归别的对话，不要做。做完把这一行的 `- [ ]` 改成 `- [x]`，别的对话需要知道的发现在「# 记录」下面加一行 `- 日期 内容`。"
+        "这个任务清单里的这一条交给你做：「{item}」。任务文件是 {path}，动手前先读它：终点、重点，还有别的对话写在「# 记录」里的发现。这一行末尾已经标了 `@{name}`（你在 BC Agents 里的名字），表示归你；标着别的名字的条目归别的对话，不要做。做完把这一行的 `- [ ]` 改成 `- [x]`，别的对话需要知道的发现在「# 记录」下面加一行 `- 日期 内容`。"
     )
 }
 
@@ -215,7 +215,7 @@ fn can_queue(agent: &Agent) -> bool {
 
 fn queue(cfg: &Config, agent: &Agent, task_id: &str, text: &str) -> Res<()> {
     let id = format!("goal-{task_id}-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos());
-    shifu::inbox::enqueue(&cfg.home, agent, &id, text, None, None).map(|_| ())
+    bca::inbox::enqueue(&cfg.home, agent, &id, text, None, None).map(|_| ())
 }
 
 /// How a message gets to a conversation right now.
@@ -233,7 +233,7 @@ fn way(agent: &Agent, tmux: &Tmux) -> Option<Way> {
     }
     let fresh = agent.kind == Kind::Codex && agent.status == Status::Starting && agent.session_id.is_none();
     let pane = agent.pane_id.as_deref().filter(|_| fresh)?;
-    shifu::bridge::codex_welcome(tmux, pane).then(|| Way::Paste(pane.to_string()))
+    bca::bridge::codex_welcome(tmux, pane).then(|| Way::Paste(pane.to_string()))
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq)]
@@ -257,20 +257,20 @@ fn deliver(cfg: &Config, agent: &Agent, task_id: &str, text: &str, way: &Way, tm
     match way {
         Way::Queue => queue(cfg, agent, task_id, text).map(|_| DeliveryState::Queued),
         Way::Paste(pane) => ptys.serialize_input(pane, || {
-            let current = shifu::agent::load(&agent.name)?.ok_or("conversation disappeared")?;
+            let current = bca::agent::load(&agent.name)?.ok_or("conversation disappeared")?;
             if current.created_at != agent.created_at || current.pane_id != agent.pane_id
                 || current.session_id != agent.session_id || current.cwd != agent.cwd || current.kind != agent.kind
-                || !shifu::bridge::codex_welcome(tmux, pane)
+                || !bca::bridge::codex_welcome(tmux, pane)
             {
                 return Err("conversation changed or has a draft; message not sent".into());
             }
             let screen = tmux.run(["capture-pane", "-e", "-p", "-t", pane])?;
-            if !shifu::inbox::composer_empty_at(agent.kind, &screen, shifu::inbox::cursor(tmux, pane)) {
+            if !bca::inbox::composer_empty_at(agent.kind, &screen, bca::inbox::cursor(tmux, pane)) {
                 return Err("conversation has a draft; message not sent".into());
             }
             // Codex may fold a long first prompt into a paste summary. Its visible text is not
             // a receipt of the complete prompt; retain the established welcome-page first send.
-            Ok(if shifu::bridge::send(tmux, pane, text).is_ok() { DeliveryState::Written } else { DeliveryState::Unknown })
+            Ok(if bca::bridge::send(tmux, pane, text).is_ok() { DeliveryState::Written } else { DeliveryState::Unknown })
         }).and_then(|sent| sent),
     }
 }
@@ -415,7 +415,7 @@ fn tell_newcomers(cfg: &Config, records: &[Agent]) -> Res<bool> {
             };
             if written(&text) {
                 let note = share_note(&path(&cfg.home, &task.id).display().to_string(), name);
-                if let Err(error) = shifu::inbox::enqueue_introduction(&cfg.home, agent, &task.id, &note) {
+                if let Err(error) = bca::inbox::enqueue_introduction(&cfg.home, agent, &task.id, &note) {
                     first_error.get_or_insert_with(|| format!("task {} to {name}: {error}", task.id));
                     continue;
                 }
@@ -487,9 +487,9 @@ mod tests {
 
     #[test]
     fn a_save_begun_before_a_conversation_changed_the_file_is_refused() {
-        let home = std::env::temp_dir().join(format!("shifu-taskgoals-save-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("bca-taskgoals-save-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
-        let cfg = Config { home: home.clone(), socket: "s".into(), shifu_bin: "shifu".into(), user_statusline: None };
+        let cfg = Config { home: home.clone(), socket: "s".into(), bca_bin: "bca".into(), user_statusline: None };
         let task = crate::tasks::Task { id: "t-1".into(), project: "/w".into(), name: "求职".into(), auto_name: false, created_at: 0, agents: vec![] };
         let file = TaskFile { tasks: vec![task], ..TaskFile::default() };
         let opened = "# 清单\n- [ ] 投十家\n";
@@ -513,7 +513,7 @@ mod tests {
 
     #[test]
     fn known_agents_accumulate_without_duplicates() {
-        let home = std::env::temp_dir().join(format!("shifu-taskgoals-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("bca-taskgoals-{}", std::process::id()));
         std::fs::create_dir_all(dir(&home)).unwrap();
         add_known(&home, "t-1", &["a".into(), "b".into()]).unwrap();
         add_known(&home, "t-1", &["b".into(), "c".into()]).unwrap();
@@ -546,10 +546,10 @@ mod tests {
         std::fs::remove_dir_all(cfg.home).unwrap();
     }
     fn fixture(label: &str) -> (Config, TaskFile) {
-        let home = std::env::temp_dir().join(format!("shifu-goals-{label}-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("bca-goals-{label}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         ensure_dir(&home).unwrap();
-        let cfg = Config { home, socket: "goals-test".into(), shifu_bin: "shifu".into(), user_statusline: None };
+        let cfg = Config { home, socket: "goals-test".into(), bca_bin: "bca".into(), user_statusline: None };
         let task = crate::tasks::Task { id: "t-1".into(), project: "/w".into(), name: "task".into(), auto_name: false, created_at: 0, agents: vec!["codex-test".into()] };
         (cfg, TaskFile { tasks: vec![task], ..TaskFile::default() })
     }
@@ -638,14 +638,14 @@ mod tests {
         // A released version already wrote a timestamped receipt, then stopped before recording membership.
         let text = share_note(&path(&cfg.home, "t-1").display().to_string(), &agent.name);
         let old_id = "goal-t-1-12345";
-        shifu::inbox::enqueue(&cfg.home, &agent, old_id, &text, None, None).unwrap();
-        shifu::inbox::cancel(&cfg.home, &agent.name, old_id).unwrap();
+        bca::inbox::enqueue(&cfg.home, &agent, old_id, &text, None, None).unwrap();
+        bca::inbox::cancel(&cfg.home, &agent.name, old_id).unwrap();
         let inbox = cfg.home.join("inbox").join(&agent.name);
         let count = || std::fs::read_dir(&inbox).unwrap().filter_map(Result::ok)
             .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "json")).count();
         tell_newcomers(&cfg, std::slice::from_ref(&agent)).unwrap();
         assert_eq!(count(), 1);
-        assert_eq!(shifu::inbox::receipt(&cfg.home, &agent.name, old_id).unwrap().phase, shifu::inbox::Phase::Cancelled);
+        assert_eq!(bca::inbox::receipt(&cfg.home, &agent.name, old_id).unwrap().phase, bca::inbox::Phase::Cancelled);
         // Reusing the display name for a different native conversation still needs its own introduction.
         std::fs::write(known_path(&cfg.home), before).unwrap();
         agent.session_id = Some("newcomer-test-replacement".into());
@@ -689,14 +689,14 @@ mod tests {
 
     #[test]
     fn welcome_first_prompt_submits_even_when_codex_folds_the_paste() {
-        const CHILD: &str = "SHIFU_GOAL_WELCOME_TEST";
+        const CHILD: &str = "BCA_GOAL_WELCOME_TEST";
         if std::env::var_os(CHILD).is_none() {
-            // Isolate SHIFU_HOME/TMUX from the rest of this multithreaded test binary.
+            // Isolate BCA_HOME/TMUX from the rest of this multithreaded test binary.
             let (cfg, _) = fixture("welcome");
             let fake = cfg.home.join("tmux");
             std::fs::write(&fake, r##"#!/usr/bin/env python3
 import os, pathlib, sys
-p=pathlib.Path(os.environ['SHIFU_HOME']); a=sys.argv[5:]
+p=pathlib.Path(os.environ['BCA_HOME']); a=sys.argv[5:]
 with (p/'commands').open('a') as f: f.write(a[0]+'\n')
 if a[0]=='capture-pane': print((p/'screen').read_text())
 elif a[0]=='set-buffer': (p/'buffer').write_text(a[a.index('--')+1])
@@ -709,15 +709,15 @@ elif a[0]=='send-keys':
             std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
             let result = std::process::Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", "taskgoals::tests::welcome_first_prompt_submits_even_when_codex_folds_the_paste", "--nocapture"])
-                .env(CHILD, "1").env("SHIFU_HOME", &cfg.home).env("SHIFU_TMUX", &fake)
-                .env("SHIFU_SOCKET", "goals-fixture").output().unwrap();
+                .env(CHILD, "1").env("BCA_HOME", &cfg.home).env("BCA_TMUX", &fake)
+                .env("BCA_SOCKET", "goals-fixture").output().unwrap();
             assert!(result.status.success(), "{}\n{}", String::from_utf8_lossy(&result.stdout), String::from_utf8_lossy(&result.stderr));
             std::fs::remove_dir_all(cfg.home).unwrap();
             return;
         }
-        let cfg = Config { home: shifu::agent::shifu_home(), socket: "goals-fixture".into(), shifu_bin: "shifu".into(), user_statusline: None };
+        let cfg = Config { home: bca::agent::bca_home(), socket: "goals-fixture".into(), bca_bin: "bca".into(), user_statusline: None };
         let agent = test_agent();
-        shifu::agent::save(&agent).unwrap();
+        bca::agent::save(&agent).unwrap();
         let welcome = ">_ OpenAI Codex (v1)\nTo get started, describe a task\n› Ask Codex to do anything\n? for shortcuts";
         std::fs::write(cfg.home.join("screen"), welcome).unwrap();
         let ptys = crate::pty::Ptys::default();
@@ -730,10 +730,10 @@ elif a[0]=='send-keys':
         assert!(deliver(&cfg, &agent, "t-1", "new", &Way::Paste("%1".into()), &tmux, &ptys).is_err());
         std::fs::write(cfg.home.join("screen"), welcome).unwrap();
         let mut changed = agent.clone(); changed.created_at += 1;
-        shifu::agent::save(&changed).unwrap();
+        bca::agent::save(&changed).unwrap();
         assert!(deliver(&cfg, &agent, "t-1", "new", &Way::Paste("%1".into()), &tmux, &ptys).is_err());
         assert!(!cfg.home.join("submitted").exists());
-        shifu::agent::save(&agent).unwrap();
+        bca::agent::save(&agent).unwrap();
         std::fs::write(cfg.home.join("fail-send"), "").unwrap();
         assert_eq!(deliver(&cfg, &agent, "t-1", "uncertain", &Way::Paste("%1".into()), &tmux, &ptys).unwrap(), DeliveryState::Unknown);
 
@@ -741,12 +741,12 @@ elif a[0]=='send-keys':
 
     #[test]
     fn concurrent_goal_changes_keep_rows_and_known_members_without_blocking_input() {
-        const CHILD: &str = "SHIFU_GOAL_CONCURRENCY_TEST";
+        const CHILD: &str = "BCA_GOAL_CONCURRENCY_TEST";
         if std::env::var_os(CHILD).is_none() {
             let (cfg, _) = fixture("concurrency-env");
             let result = std::process::Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", "taskgoals::tests::concurrent_goal_changes_keep_rows_and_known_members_without_blocking_input", "--nocapture"])
-                .env(CHILD, "1").env("SHIFU_HOME", &cfg.home).env("CODEX_HOME", cfg.home.join("codex"))
+                .env(CHILD, "1").env("BCA_HOME", &cfg.home).env("CODEX_HOME", cfg.home.join("codex"))
                 .output().unwrap();
             assert!(result.status.success(), "{}\n{}", String::from_utf8_lossy(&result.stdout), String::from_utf8_lossy(&result.stderr));
             std::fs::remove_dir_all(cfg.home).unwrap();

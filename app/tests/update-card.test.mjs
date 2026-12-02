@@ -2,7 +2,7 @@ import { createRequire } from "node:module";
 import { expect, it } from "vitest";
 import { createServer } from "vite";
 
-const connector = process.env.SHIFU_TEST_CONNECTOR;
+const connector = process.env.BCA_TEST_CONNECTOR;
 
 it.skipIf(!connector)("keeps the same update and live download when minimized to the toolbar", async () => {
   const browser = await createRequire(import.meta.url)(connector).connect();

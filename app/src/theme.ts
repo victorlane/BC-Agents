@@ -52,7 +52,7 @@ const DARK_ANSI: ITheme = {
   cursor: "#f5e0dc",
   selectionBackground: "#585b70",
 };
-const KEY = "shifu.theme";
+const KEY = "bca.theme";
 
 function rgb(hex: string): [number, number, number] {
   const n = parseInt(hex.slice(1), 16);

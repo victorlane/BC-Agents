@@ -27,7 +27,7 @@ interface BotPickerActions {
 }
 
 /** Which agent a bot's conversation runs; asked on first open when unset. */
-export const botKindKey = (id: BotId) => `shifu.botKind.${id}`;
+export const botKindKey = (id: BotId) => `bca.botKind.${id}`;
 
 interface Draft {
   id: BotId;

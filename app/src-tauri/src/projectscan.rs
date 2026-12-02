@@ -130,7 +130,7 @@ pub fn roots_in(home: &Path, protected: bool) -> (Vec<PathBuf>, Vec<String>) {
     let mut roots: Vec<PathBuf> = Vec::new();
     let mut seen: Vec<PathBuf> = Vec::new();
     let mut push = |p: PathBuf, roots: &mut Vec<PathBuf>| {
-        let canon = shifu::platform::canonicalize(&p).unwrap_or_else(|_| p.clone());
+        let canon = bca::platform::canonicalize(&p).unwrap_or_else(|_| p.clone());
         if p.is_dir() && !seen.contains(&canon) {
             seen.push(canon);
             roots.push(p);
@@ -171,7 +171,7 @@ mod tests {
     use super::*;
 
     fn tmp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("shifu-projectscan-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-projectscan-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -229,7 +229,7 @@ mod tests {
 
     #[test]
     fn missing_home_finds_nothing() {
-        let r = scan(Path::new("/nonexistent-shifu-home"), true, Duration::from_secs(1));
+        let r = scan(Path::new("/nonexistent-bca-home"), true, Duration::from_secs(1));
         assert!(r.projects.is_empty() && r.protected_left.is_empty());
     }
 }

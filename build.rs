@@ -1,4 +1,4 @@
-//! One fingerprint of `src/`, compiled into the `shifu` CLI and into the desktop app (which links this crate).
+//! One fingerprint of `src/`, compiled into the `bca` CLI and into the desktop app (which links this crate).
 //! The app's hooks call the CLI as a separate installed file; comparing fingerprints tells the two apart when
 //! only one of them was replaced.
 
@@ -27,6 +27,6 @@ fn main() {
         feed(path.strip_prefix(&root).expect("under the crate").to_string_lossy().as_bytes());
         feed(&std::fs::read(path).unwrap_or_else(|e| panic!("read {}: {e}", path.display())));
     }
-    println!("cargo:rustc-env=SHIFU_SOURCE={hash:016x}");
+    println!("cargo:rustc-env=BCA_SOURCE={hash:016x}");
     println!("cargo:rerun-if-changed=src");
 }

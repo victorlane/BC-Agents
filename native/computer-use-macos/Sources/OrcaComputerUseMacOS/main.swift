@@ -7,7 +7,7 @@ import ImageIO
 import OrcaComputerUseMacOSCore
 import ScreenCaptureKit
 
-private let providerName = "shifu-computer-use-macos"
+private let providerName = "bca-computer-use-macos"
 private let providerVersion = "1.0.0"
 private let providerProtocolVersion = 1
 
@@ -786,7 +786,7 @@ final class Provider {
             // should open macOS privacy prompts/settings; runtime calls stay quiet.
             throw ProviderError.coded(
                 "permission_denied",
-                "Accessibility permission is required for Shifu Computer Use. Run `shifu computer permissions` or open Settings > Computer Use, grant Accessibility to Shifu Computer Use, then retry."
+                "Accessibility permission is required for BC Agents Computer Use. Run `bca computer permissions` or open Settings > Computer Use, grant Accessibility to BC Agents Computer Use, then retry."
             )
         }
         var role: CFTypeRef?
@@ -838,7 +838,7 @@ final class Provider {
         } else if includeScreenshot && selected.visibility != .onScreen {
             .failed("window is \(selected.visibility.rawValue); accessibility state is available without bringing it forward")
         } else if includeScreenshot && !canCaptureScreenshot {
-            .failed("Screen Recording permission is required for Shifu Computer Use; grant permission or pass --no-screenshot to inspect accessibility state only.")
+            .failed("Screen Recording permission is required for BC Agents Computer Use; grant permission or pass --no-screenshot to inspect accessibility state only.")
         } else if includeScreenshot {
             .failed("window screenshot capture returned no image; retry with --no-screenshot if accessibility state is sufficient.")
         } else {
@@ -1395,7 +1395,7 @@ private func focusedWindow(appElement: AXUIElement, app: AppDescriptor, allowRec
         return settledWindow != nil
     }
     if let window = settledWindow, outcome.settled { return window }
-    throw ProviderError.coded("permission_denied", "app '\(app.name)' has visible windows but no accessibility window (AX reads stayed blocked for \(outcome.waitedMs)ms after retries). macOS Accessibility may need Shifu Computer Use toggled off and on again in System Settings.")
+    throw ProviderError.coded("permission_denied", "app '\(app.name)' has visible windows but no accessibility window (AX reads stayed blocked for \(outcome.waitedMs)ms after retries). macOS Accessibility may need BC Agents Computer Use toggled off and on again in System Settings.")
 }
 
 private func lookupUsableWindow(
@@ -3006,7 +3006,7 @@ private struct WindowCapture {
     }
 
     private static func captureImage(windowId: CGWindowID, bounds: CGRect) -> CapturedImage? {
-        if ProcessInfo.processInfo.environment["SHIFU_COMPUTER_USE_SCK_SCREENSHOTS"] == "1",
+        if ProcessInfo.processInfo.environment["BCA_COMPUTER_USE_SCK_SCREENSHOTS"] == "1",
            let image = captureImageWithScreenCaptureKit(windowId: windowId, bounds: bounds) {
             return CapturedImage(image: image, engine: "screenCaptureKit")
         }
@@ -3491,7 +3491,7 @@ private final class PermissionWindowController: NSWindowController {
             backing: .buffered,
             defer: false
         )
-        window.title = "Enable Shifu Computer Use"
+        window.title = "Enable BC Agents Computer Use"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.backgroundColor = PermissionPalette.background
@@ -3617,9 +3617,9 @@ private enum PermissionKind: CaseIterable {
     var dragInstruction: String {
         switch self {
         case .accessibility:
-            "Drag Shifu Computer Use into the list above to allow Accessibility."
+            "Drag BC Agents Computer Use into the list above to allow Accessibility."
         case .screenshots:
-            "Drag Shifu Computer Use into the list above to allow Screenshots."
+            "Drag BC Agents Computer Use into the list above to allow Screenshots."
         }
     }
 
@@ -3721,14 +3721,14 @@ private final class PermissionView: NSView {
 
         let titleText = checking
             ? "Checking Computer Use"
-            : (ready ? "Computer Use is Ready" : "Enable Shifu Computer Use")
+            : (ready ? "Computer Use is Ready" : "Enable BC Agents Computer Use")
         let title = label(titleText, size: 22, weight: .bold)
         let subtitle = label(
             checking
                 ? "Checking Accessibility and Screenshots."
                 : (ready
-                    ? "Shifu can use local apps when you ask."
-                    : "Grant permissions so Shifu can use apps when you ask."),
+                    ? "BC Agents can use local apps when you ask."
+                    : "Grant permissions so BC Agents can use apps when you ask."),
             size: 12,
             weight: .regular
         )
@@ -3900,7 +3900,7 @@ private final class PermissionDragAssistantController: NSWindowController {
             backing: .buffered,
             defer: false
         )
-        window.title = "Drag Shifu Computer Use"
+        window.title = "Drag BC Agents Computer Use"
         window.backgroundColor = .clear
         window.isOpaque = false
         window.isReleasedWhenClosed = false
@@ -4312,7 +4312,7 @@ private final class DraggableAppTile: NSView, NSDraggingSource {
         icon.imageScaling = .scaleProportionallyUpOrDown
         icon.translatesAutoresizingMaskIntoConstraints = false
 
-        let title = NSTextField(labelWithString: "Shifu Computer Use")
+        let title = NSTextField(labelWithString: "BC Agents Computer Use")
         title.font = NSFont.systemFont(ofSize: 15, weight: .semibold)
         title.textColor = PermissionPalette.primaryText
         title.translatesAutoresizingMaskIntoConstraints = false
@@ -4585,7 +4585,7 @@ private func peerProcessId(_ fd: Int32) -> pid_t? {
     return result == 0 && pid > 0 ? pid : nil
 }
 
-// Shifu's CLI broker starts this helper through LaunchServices (`open -n`) so macOS treats the
+// BC Agents' CLI broker starts this helper through LaunchServices (`open -n`) so macOS treats the
 // helper as its own app for Accessibility and Screen Recording. Its parent is then launchd, so the
 // broker passes its own PID with --owner-pid. The kernel supplies the peer PID; the private socket
 // token plus this owner check replace Orca's Electron-sidecar check. Without --owner-pid (a direct
@@ -4606,7 +4606,7 @@ private func runAgent(socketPath: String, token: String?) {
     let delegate = AgentRuntime(socketPath: socketPath, token: token)
     app.delegate = delegate
     // Why: SCK is reliable once this code runs as a signed app with a real TCC identity.
-    setenv("SHIFU_COMPUTER_USE_SCK_SCREENSHOTS", "1", 1)
+    setenv("BCA_COMPUTER_USE_SCK_SCREENSHOTS", "1", 1)
     app.run()
 }
 
@@ -4641,7 +4641,7 @@ private func writePermissionStatus(to path: String) {
 }
 
 private func runStdio() {
-    fputs("Shifu Computer Use provider must be launched by shifu computer in app-agent mode.\n", stderr)
+    fputs("BC Agents Computer Use provider must be launched by bca computer in app-agent mode.\n", stderr)
     exit(13)
 }
 

@@ -19,8 +19,8 @@ class DailyAnalysisTest(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.reports = self.root / "reports"
         self.reports.mkdir()
-        self.shifu = self.root / "shifu"
-        self.shifu.write_text(f"#!{sys.executable}\n" + '''import json,sys
+        self.bca = self.root / "bca"
+        self.bca.write_text(f"#!{sys.executable}\n" + '''import json,sys
 from pathlib import Path
 root=Path(__file__).parent
 if sys.argv[1]=='status':
@@ -29,9 +29,9 @@ else:
  with (root/'tells.jsonl').open('a') as f: f.write(json.dumps(sys.argv[1:])+'\\n')
  sys.exit(int((root/'tell-rc').read_text()) if (root/'tell-rc').exists() else 0)
 ''')
-        self.shifu.chmod(0o755)
+        self.bca.chmod(0o755)
         self.args = SimpleNamespace(reports=self.reports, first_day=daily.date(2026, 11, 14),
-            through=None, task="每日分析", role_dir=self.root / "role", shifu=self.shifu,
+            through=None, task="每日分析", role_dir=self.root / "role", bca=self.bca,
             state=self.root / "state.json", dry_run=False)
         self.now = daily.datetime(2026, 11, 17, 10, 0, tzinfo=daily.TZ)
         self.report("2026-11-14")

@@ -1,4 +1,4 @@
-"""Exercise the real controller with isolated Shifu/Codex command boundaries."""
+"""Exercise the real controller with isolated BC Agents/Codex command boundaries."""
 
 from datetime import datetime, timedelta, timezone
 import importlib.util
@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/autopilot.py"
-spec = importlib.util.spec_from_file_location("shifu_autopilot", SCRIPT)
+spec = importlib.util.spec_from_file_location("bca_autopilot", SCRIPT)
 autopilot = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = autopilot
 spec.loader.exec_module(autopilot)
@@ -27,7 +27,7 @@ root = pathlib.Path(os.environ["AUTOPILOT_FIXTURE"])
 control = json.loads((root / "control.json").read_text())
 def append(name, value):
     with (root / name).open("a") as f: f.write(json.dumps(value, ensure_ascii=False) + "\n")
-if pathlib.Path(sys.argv[0]).name == "shifu":
+if pathlib.Path(sys.argv[0]).name == "bca":
     if sys.argv[1:3] == ["status", "--json"]:
         time.sleep(control.get("status_sleep", 0))
         append("statuses.jsonl", {"at":time.monotonic()})
@@ -78,7 +78,7 @@ else:
         prompt = sys.stdin.read()
         context = json.loads(prompt[prompt.index('{"controller_scope"'):])
         schema = json.loads(pathlib.Path(sys.argv[sys.argv.index("--output-schema") + 1]).read_text())
-        append("judges.jsonl", {"at":time.monotonic(), "argv":sys.argv[1:], "context":context, "schema":schema, "source_notice":prompt[:prompt.index('{"controller_scope"')], "shifu_id":os.environ.get("SHIFU_ID"), "codex_home":os.environ.get("CODEX_HOME")})
+        append("judges.jsonl", {"at":time.monotonic(), "argv":sys.argv[1:], "context":context, "schema":schema, "source_notice":prompt[:prompt.index('{"controller_scope"')], "bca_id":os.environ.get("BCA_ID"), "codex_home":os.environ.get("CODEX_HOME")})
         (root / "judge.pid").write_text(str(os.getpid()))
         (root / ("judge-" + context["controller_scope"]["agent"] + ".pid")).write_text(str(os.getpid()))
         delay = control.get("judge_sleep_by_agent", {}).get(context["controller_scope"]["agent"], control.get("judge_sleep", 0))
@@ -110,11 +110,11 @@ else:
 
 class AutopilotTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="shifu-autopilot-")
+        self.temp = tempfile.TemporaryDirectory(prefix="bca-autopilot-")
         self.root = Path(self.temp.name).resolve()
         for path in ("home/agents", "project", "transcripts", "run", "bin"):
             (self.root / path).mkdir(parents=True)
-        for name in ("shifu", "codex"):
+        for name in ("bca", "codex"):
             path = self.root / "bin" / name
             path.write_text(FAKE_CLI)
             path.chmod(0o755)
@@ -135,15 +135,15 @@ class AutopilotTests(unittest.TestCase):
         self.raw = {
             "run_id":"test-run",
             "deadline":(datetime.now(timezone.utc) + timedelta(hours=1)).isoformat(),
-            "shifu_home":str(self.root / "home"), "shifu_socket":"fixture-socket",
-            "shifu_bin":str(self.root / "bin/shifu"), "codex_bin":str(self.root / "bin/codex"),
+            "bca_home":str(self.root / "home"), "bca_socket":"fixture-socket",
+            "bca_bin":str(self.root / "bin/bca"), "codex_bin":str(self.root / "bin/codex"),
             "transcripts_dir":str(self.root / "transcripts"),
             "state_path":str(self.root / "run/state.json"), "log_path":str(self.root / "run/events.jsonl"), "stop_path":str(self.root / "STOP"),
             "command_timeout_seconds":5, "judge_timeout_seconds":10,
             "agents":[{"name":"a", "session_id":"session-a", "authorized_user":autopilot.latest_user_turn(self.transcript, "session-a"), "cwd":str(self.root / "project"), "goal":"Complete the focused delivery check.", "allowed_paths":[str(self.root / "project")], "preserve":["Do not install, restart or replace the formal app."], "artifacts":[str(self.artifact)]}],
         }
         self.config_path = self.root / "config.json"
-        self.env = dict(os.environ, AUTOPILOT_FIXTURE=str(self.root), SHIFU_ID="hosting-agent-must-not-leak")
+        self.env = dict(os.environ, AUTOPILOT_FIXTURE=str(self.root), BCA_ID="hosting-agent-must-not-leak")
 
     def tearDown(self):
         if getattr(self, "background", False):
@@ -714,7 +714,7 @@ class AutopilotTests(unittest.TestCase):
         self.assertEqual(calls[0]["context"]["messages"][-1]["text"], self.body)
         self.assertEqual(calls[0]["context"]["artifacts"][0]["text"], self.artifact.read_text())
         self.assertNotIn("intermediate commentary", json.dumps(calls[0]["context"]["messages"]))
-        self.assertIsNone(calls[0]["shifu_id"])
+        self.assertIsNone(calls[0]["bca_id"])
         self.assertEqual(calls[0]["codex_home"], os.environ.get("CODEX_HOME"))
         argv = calls[0]["argv"]
         self.assertNotIn("--model", argv)

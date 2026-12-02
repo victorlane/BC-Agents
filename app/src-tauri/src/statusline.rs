@@ -1,2 +1,2 @@
 //! Shared Claude usage capture for desktop and remotely created sessions.
-pub use shifu::app_statusline::*;
+pub use bca::app_statusline::*;

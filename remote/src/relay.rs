@@ -107,7 +107,7 @@ impl Relay {
     }
 }
 async fn index() -> Response {
-    axum::response::Html("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>Shifu</title><body style='font:16px -apple-system,BlinkMacSystemFont,sans-serif;padding:40px'><h1 style='font-size:24px'>Shifu</h1><p>请在远端 Mac 生成配对二维码，用配对地址连接。</p><p lang=en>Make a pairing QR code on the remote Mac and connect with its pairing address.</p>").into_response()
+    axum::response::Html("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>BC Agents</title><body style='font:16px -apple-system,BlinkMacSystemFont,sans-serif;padding:40px'><h1 style='font-size:24px'>BC Agents</h1><p>请在远端 Mac 生成配对二维码，用配对地址连接。</p><p lang=en>Make a pairing QR code on the remote Mac and connect with its pairing address.</p>").into_response()
 }
 async fn hosted(State(r): State<Arc<Relay>>, Path(host): Path<String>) -> Response {
     if !super::pairing::id(&host) {

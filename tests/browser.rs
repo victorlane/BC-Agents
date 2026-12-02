@@ -5,17 +5,17 @@ use std::os::unix::fs::PermissionsExt;
 use std::process::{Command, Output};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// A home of its own for the CLI: the shell running the tests may point SHIFU_HOME at a real one, whose recorded
+/// A home of its own for the CLI: the shell running the tests may point BCA_HOME at a real one, whose recorded
 /// language would change the text these tests read.
 fn own_home() -> std::path::PathBuf {
-    let home = std::env::temp_dir().join(format!("shifu-test-home-{}", std::process::id()));
+    let home = std::env::temp_dir().join(format!("bca-test-home-{}", std::process::id()));
     std::fs::create_dir_all(&home).unwrap();
     home
 }
 
 fn directory(name: &str) -> std::path::PathBuf {
     let root = std::env::temp_dir().join(format!(
-        "shifu-browser-{name}-{}-{}",
+        "bca-browser-{name}-{}-{}",
         std::process::id(),
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -27,13 +27,13 @@ fn directory(name: &str) -> std::path::PathBuf {
 }
 
 fn run(root: &std::path::Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_shifu")).env("SHIFU_HOME", own_home())
+    Command::new(env!("CARGO_BIN_EXE_bca")).env("BCA_HOME", own_home())
         .arg("browser")
         .args(args)
-        .env("SHIFU_BROWSER_HOME", root)
-        .env("SHIFU_BROWSER_RUNTIME", root.join("runtime"))
-        .env("SHIFU_BROWSER_NODE", root.join("runtime/bin/node"))
-        .env("SHIFU_ID", "test-agent")
+        .env("BCA_BROWSER_HOME", root)
+        .env("BCA_BROWSER_RUNTIME", root.join("runtime"))
+        .env("BCA_BROWSER_NODE", root.join("runtime/bin/node"))
+        .env("BCA_ID", "test-agent")
         .output()
         .unwrap()
 }

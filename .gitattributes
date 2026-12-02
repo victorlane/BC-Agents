@@ -1,0 +1,7 @@
+# One line ending everywhere: shell scripts must stay LF to run in Git Bash on Windows and on macOS.
+* text=auto eol=lf
+*.ico binary
+*.icns binary
+*.png binary
+*.gif binary
+*.wasm binary

@@ -16,7 +16,7 @@ WRITE = 'import os,pathlib; p=pathlib.Path(os.environ["CARGO_TARGET_DIR"]); f=p/
 
 class BuildCacheTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix='shifu-build-cache-')
+        self.temp = tempfile.TemporaryDirectory(prefix='bca-build-cache-')
         self.root = Path(self.temp.name) / 'repo with 空格'
         self.root.mkdir()
         self.git('init', '-b', 'main')
@@ -106,11 +106,11 @@ class BuildCacheTests(unittest.TestCase):
         plan = json.loads(self.command('prune', '--apply', '--budget-gib', '0').stdout)
         self.assertTrue(target.exists())
         self.assertTrue(any(row['reason'] == 'source-worktree' for row in plan['entries']))
-        (target / '.shifu-cache.json').write_text('{broken')
+        (target / '.bca-cache.json').write_text('{broken')
         self.command('prune', '--apply', '--budget-gib', '0')
         self.assertTrue((target / 'artifact').exists())
         self.assertTrue((target / 'embedded-source/source.txt').exists())
-        (target / '.shifu-cache.json').write_text('{}')
+        (target / '.bca-cache.json').write_text('{}')
         failed = self.command('run', '--kind', 'cli', '--', sys.executable, '-c', WRITE, ok=False)
         self.assertNotEqual(failed.returncode, 0)
         self.assertIn('build-cache:', failed.stderr)
@@ -119,7 +119,7 @@ class BuildCacheTests(unittest.TestCase):
     def test_all_desktop_intermediate_paths_stay_inside_the_owned_cache(self):
         code = '''import os,pathlib
 root=pathlib.Path(os.environ['CARGO_TARGET_DIR'])
-for key in ['SHIFU_REMOTE_BUILD_DIR','SHIFU_CRYPTO_BUILD_DIR','SHIFU_REMOTE_TOOLS_DIR','SHIFU_BUILD_STAGE_ROOT']:
+for key in ['BCA_REMOTE_BUILD_DIR','BCA_CRYPTO_BUILD_DIR','BCA_REMOTE_TOOLS_DIR','BCA_BUILD_STAGE_ROOT']:
  assert pathlib.Path(os.environ[key]).is_relative_to(root), key
 '''
         self.command('run', '--kind', 'desktop', '--', sys.executable, '-c', code)
@@ -133,7 +133,7 @@ for key in ['SHIFU_REMOTE_BUILD_DIR','SHIFU_CRYPTO_BUILD_DIR','SHIFU_REMOTE_TOOL
     def test_idle_expiry_is_independent_of_budget(self):
         self.build()
         target = self.path()
-        meta = target / '.shifu-cache.json'
+        meta = target / '.bca-cache.json'
         data = json.loads(meta.read_text())
         data['last_used'] = time.time() - 4 * 86400
         meta.write_text(json.dumps(data))
@@ -160,7 +160,7 @@ for key in ['SHIFU_REMOTE_BUILD_DIR','SHIFU_CRYPTO_BUILD_DIR','SHIFU_REMOTE_TOOL
         self.assertFalse(old.exists())
         failed_cache = self.path('remote')
         self.assertTrue(failed_cache.exists())
-        data = json.loads((failed_cache / '.shifu-cache.json').read_text())
+        data = json.loads((failed_cache / '.bca-cache.json').read_text())
         self.assertEqual(data['last_exit'], 7)
 
     def test_default_budget_retires_old_worktree_caches_under_pressure(self):
@@ -192,7 +192,7 @@ for key in ['SHIFU_REMOTE_BUILD_DIR','SHIFU_CRYPTO_BUILD_DIR','SHIFU_REMOTE_TOOL
         tools = self.root / 'fake-tools'
         tools.mkdir()
         cargo = tools / 'cargo'
-        cargo.write_text('#!/bin/sh\nwhile [ "$#" -gt 0 ]; do if [ "$1" = --target-dir ]; then shift; target=$1; fi; shift; done\nmkdir -p "$target/wasm32-unknown-unknown/release"\nprintf wasm > "$target/wasm32-unknown-unknown/release/shifu_channel.wasm"\n')
+        cargo.write_text('#!/bin/sh\nwhile [ "$#" -gt 0 ]; do if [ "$1" = --target-dir ]; then shift; target=$1; fi; shift; done\nmkdir -p "$target/wasm32-unknown-unknown/release"\nprintf wasm > "$target/wasm32-unknown-unknown/release/bca_channel.wasm"\n')
         cargo.chmod(0o755)
         rustup = tools / 'rustup'
         rustup.write_text('#!/bin/sh\nexit 0\n')
@@ -203,10 +203,10 @@ for key in ['SHIFU_REMOTE_BUILD_DIR','SHIFU_CRYPTO_BUILD_DIR','SHIFU_REMOTE_TOOL
         bindgen.write_text('#!/bin/sh\nfor last; do :; done\ntest -f "$last"\n')
         bindgen.chmod(0o755)
         env = {**os.environ, 'PATH': str(tools) + os.pathsep + os.environ['PATH'],
-               'SHIFU_REMOTE_TOOLS_DIR': str(owned / 'tools'), 'SHIFU_CRYPTO_BUILD_DIR': str(owned / 'crypto')}
+               'BCA_REMOTE_TOOLS_DIR': str(owned / 'tools'), 'BCA_CRYPTO_BUILD_DIR': str(owned / 'crypto')}
         out = subprocess.run(['bash', str(scripts / script.name)], cwd=self.root, env=env, capture_output=True, text=True, timeout=10)
         self.assertEqual(out.returncode, 0, out.stderr)
-        self.assertTrue((owned / 'crypto/wasm32-unknown-unknown/release/shifu_channel.wasm').exists())
+        self.assertTrue((owned / 'crypto/wasm32-unknown-unknown/release/bca_channel.wasm').exists())
         self.assertFalse((self.root / 'remote/crypto/target').exists())
 
     def test_successful_packaging_does_not_accumulate_staging_directories(self):
@@ -217,7 +217,7 @@ for key in ['SHIFU_REMOTE_BUILD_DIR','SHIFU_CRYPTO_BUILD_DIR','SHIFU_REMOTE_TOOL
         tools.mkdir()
         for tool, body in {
             'npm': '#!/bin/sh\nexit 0\n',
-            'cargo': '#!/bin/sh\nwhile [ "$#" -gt 0 ]; do if [ "$1" = --target-dir ]; then shift; target=$1; fi; shift; done\nmkdir -p "$target/release"\nprintf program > "$target/release/shifu-remote"\n',
+            'cargo': '#!/bin/sh\nwhile [ "$#" -gt 0 ]; do if [ "$1" = --target-dir ]; then shift; target=$1; fi; shift; done\nmkdir -p "$target/release"\nprintf program > "$target/release/bca-remote"\n',
         }.items():
             path = tools / tool
             path.write_text(body)

@@ -1,6 +1,6 @@
-// The status extensions Shifu loads into Pi, StepFun's Pi runtime and opencode (integrations/). They live
+// The status extensions BC Agents loads into Pi, StepFun's Pi runtime and opencode (integrations/). They live
 // outside web/, but these tests run them under Node here, as CI already runs this folder's tests. Each is
-// loaded the way Shifu writes it (the shifu path filled in), with a fake `shifu` that logs every hook, and
+// loaded the way BC Agents writes it (the bca path filled in), with a fake `bca` that logs every hook, and
 // shorter hook timeouts so a hung hook is shown in well under a second.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,24 +15,24 @@ const integrations = fileURLToPath(new URL('../../integrations/', import.meta.ur
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const windows = process.platform === 'win32';
 
-// Logs "<event> <stdin>" per hook; the event named in SHIFU_FAKE_HANG ignores SIGTERM and never exits by itself.
+// Logs "<event> <stdin>" per hook; the event named in BCA_FAKE_HANG ignores SIGTERM and never exits by itself.
 const FAKE = `#!/bin/sh
 input=$(cat)
-printf '%s %s\\n' "$3" "$input" >> "$SHIFU_FAKE_LOG"
-if [ "$3" = "$SHIFU_FAKE_HANG" ]; then trap '' TERM; exec sleep 30; fi
+printf '%s %s\\n' "$3" "$input" >> "$BCA_FAKE_LOG"
+if [ "$3" = "$BCA_FAKE_HANG" ]; then trap '' TERM; exec sleep 30; fi
 `;
 
 async function sandbox() {
   const dir = await mkdtemp(join(tmpdir(), 'sf-int-'));
-  const bin = join(dir, 'shifu');
+  const bin = join(dir, 'bca');
   await writeFile(bin, FAKE);
   await chmod(bin, 0o755);
   const log = join(dir, 'hooks.log');
   await writeFile(log, '');
-  process.env.SHIFU_FAKE_LOG = log;
-  delete process.env.SHIFU_FAKE_HANG;
-  process.env.SHIFU_ID = 'agent-1';
-  delete process.env.SHIFU_STATUS_OWNER;
+  process.env.BCA_FAKE_LOG = log;
+  delete process.env.BCA_FAKE_HANG;
+  process.env.BCA_ID = 'agent-1';
+  delete process.env.BCA_STATUS_OWNER;
   const lines = async () => (await readFile(log, 'utf8')).split('\n').filter(Boolean).map(line => {
     const space = line.indexOf(' ');
     return { event: line.slice(0, space), input: JSON.parse(line.slice(space + 1)) };
@@ -40,10 +40,10 @@ async function sandbox() {
   return { dir, bin, lines, cleanup: () => rm(dir, { recursive: true, force: true }) };
 }
 
-// Loads one integration file as Shifu installs it, with the hook timeouts shortened for the test.
+// Loads one integration file as BC Agents installs it, with the hook timeouts shortened for the test.
 async function load(box, source, name, extra = []) {
   let text = (await readFile(join(integrations, source), 'utf8'))
-    .replace('"__SHIFU_BIN__"', JSON.stringify(box.bin))
+    .replace('"__BCA_BIN__"', JSON.stringify(box.bin))
     .replace('HOOK_TIMEOUT = 5000', 'HOOK_TIMEOUT = 200')
     .replace('KILL_GRACE = 2000', 'KILL_GRACE = 200');
   const file = join(box.dir, name);
@@ -63,14 +63,14 @@ function fakePi() {
 }
 
 const piLike = [
-  ['pi', 'pi/shifu-status.mjs', 'pi.mjs', []],
+  ['pi', 'pi/bca-status.mjs', 'pi.mjs', []],
   ['stepfun', 'stepfun/extension.mjs', 'extension.mjs', [['stepfun/models.json', 'catalog.json']]],
 ];
 
 for (const [label, source, name, extra] of piLike) {
   test(`${label}：assistant内容不是数组也照常发Stop；/new等不算结束；钩子按顺序`, { skip: windows, timeout: 20000 }, async () => {
     const box = await sandbox();
-    process.env.SHIFU_STEPFUN_BIN = box.bin;
+    process.env.BCA_STEPFUN_BIN = box.bin;
     try {
       const pi = fakePi();
       (await load(box, source, name, extra)).default(pi);
@@ -94,26 +94,26 @@ for (const [label, source, name, extra] of piLike) {
       assert.equal(events[4].input.last_assistant_message, undefined);
       assert.equal(events[5].input.last_assistant_message, 'done');
       assert(events.every(e => e.input.session_id === '/sessions/agent-1.jsonl'));
-    } finally { await box.cleanup(); delete process.env.SHIFU_STEPFUN_BIN; }
+    } finally { await box.cleanup(); delete process.env.BCA_STEPFUN_BIN; }
   });
 
   test(`${label}：从Agent里再开的会话不回报状态`, { skip: windows }, async () => {
     const box = await sandbox();
-    process.env.SHIFU_STEPFUN_BIN = box.bin;
-    process.env.SHIFU_STATUS_OWNER = '1'; // The outer session's process, not this one.
+    process.env.BCA_STEPFUN_BIN = box.bin;
+    process.env.BCA_STATUS_OWNER = '1'; // The outer session's process, not this one.
     try {
       const pi = fakePi();
       (await load(box, source, name, extra)).default(pi);
       if (label === 'stepfun') assert.deepEqual(pi.providers, ['stepfun']); // The model provider still loads.
       assert.equal(pi.handlers.size, 0);
-      assert.equal(process.env.SHIFU_STATUS_OWNER, '1');
-    } finally { await box.cleanup(); delete process.env.SHIFU_STEPFUN_BIN; delete process.env.SHIFU_STATUS_OWNER; }
+      assert.equal(process.env.BCA_STATUS_OWNER, '1');
+    } finally { await box.cleanup(); delete process.env.BCA_STEPFUN_BIN; delete process.env.BCA_STATUS_OWNER; }
   });
 
   test(`${label}：钩子不理SIGTERM时到时SIGKILL，后面的钩子照常发出`, { skip: windows, timeout: 10000 }, async () => {
     const box = await sandbox();
-    process.env.SHIFU_STEPFUN_BIN = box.bin;
-    process.env.SHIFU_FAKE_HANG = 'UserPromptSubmit';
+    process.env.BCA_STEPFUN_BIN = box.bin;
+    process.env.BCA_FAKE_HANG = 'UserPromptSubmit';
     try {
       const pi = fakePi();
       (await load(box, source, name, extra)).default(pi);
@@ -122,26 +122,26 @@ for (const [label, source, name, extra] of piLike) {
       await pi.emit('agent_end', { messages: [{ role: 'assistant', content: [{ type: 'text', text: 'after' }] }] });
       assert(Date.now() - started < 3000, `hooks took ${Date.now() - started} ms`);
       assert.deepEqual((await box.lines()).map(e => e.event), ['UserPromptSubmit', 'Stop']);
-    } finally { await box.cleanup(); delete process.env.SHIFU_STEPFUN_BIN; delete process.env.SHIFU_FAKE_HANG; }
+    } finally { await box.cleanup(); delete process.env.BCA_STEPFUN_BIN; delete process.env.BCA_FAKE_HANG; }
   });
 }
 
 async function opencode(box) {
-  const { ShifuStatus } = await load(box, 'opencode/shifu-status.js', 'shifu-status.mjs');
-  const plugin = await ShifuStatus();
+  const { BcaStatus } = await load(box, 'opencode/bca-status.js', 'bca-status.mjs');
+  const plugin = await BcaStatus();
   return { send: (type, properties) => plugin.event({ event: { type, properties } }) };
 }
 
 test('opencode：钩子不理SIGTERM时到时SIGKILL，后面的钩子照常发出', { skip: windows, timeout: 10000 }, async () => {
   const box = await sandbox();
-  process.env.SHIFU_FAKE_HANG = 'SessionStart';
+  process.env.BCA_FAKE_HANG = 'SessionStart';
   try {
     const started = Date.now();
     const o = await opencode(box); // Sends SessionStart, which hangs.
     await o.send('session.status', { sessionID: 's1', status: { type: 'busy' } });
     while ((await box.lines()).length < 2 && Date.now() - started < 3000) await sleep(50);
     assert.deepEqual((await box.lines()).map(e => e.event), ['SessionStart', 'UserPromptSubmit']);
-  } finally { await box.cleanup(); delete process.env.SHIFU_FAKE_HANG; }
+  } finally { await box.cleanup(); delete process.env.BCA_FAKE_HANG; }
 });
 
 test('opencode：不保留用户消息正文，删除的会话被清掉，Stop仍带最后的助手回复', { skip: windows, timeout: 60000 }, async () => {

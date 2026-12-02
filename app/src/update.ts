@@ -1,5 +1,5 @@
-/** Updating Shifu from inside the app: a quiet check soon after launch (at most once a day, `update_check: false`
- *  in settings.json turns it off) and 「检查更新…」 in the Shifu menu. Text follows the system language (i18n.ts). */
+/** Updating BC Agents from inside the app: a quiet check soon after launch (at most once a day, `update_check: false`
+ *  in settings.json turns it off) and 「检查更新…」 in the BC Agents menu. Text follows the system language (i18n.ts). */
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { isChinese, tr } from "./i18n";
@@ -171,7 +171,7 @@ function showCard(heading: string, fill: (body: HTMLElement) => void): void {
 
 function showMessage(text: string): void {
   availableVersion = null;
-  showCard(tr("Shifu 更新", "Shifu Updates"), (body) => {
+  showCard(tr("BC Agents 更新", "BC Agents Updates"), (body) => {
     const p = document.createElement("p");
     p.className = "update-message";
     p.textContent = text;
@@ -189,7 +189,7 @@ function showMessage(text: string): void {
 
 function showAvailable(check: UpdateCheck): void {
   availableVersion = check.version;
-  showCard(tr(`Shifu ${check.version} 可以更新了`, `Shifu ${check.version} is available`), (body) => {
+  showCard(tr(`BC Agents ${check.version} 可以更新了`, `BC Agents ${check.version} is available`), (body) => {
     const sub = document.createElement("div");
     sub.className = "update-sub";
     sub.textContent = tr(`现在是 ${check.current}`, `You have ${check.current}`) + (check.date ? ` · ${check.date}` : "");
@@ -198,8 +198,8 @@ function showAvailable(check: UpdateCheck): void {
     if (notes) body.append(renderNotes(notes));
     const safe = document.createElement("p");
     safe.className = "update-hint";
-    safe.textContent = tr("更新时 Shifu 会重启。Agent 对话在 tmux 里继续运行，重启后照常接上，不会中断。",
-      "Shifu restarts to update. Agent conversations keep running in tmux and reconnect after the restart.");
+    safe.textContent = tr("更新时 BC Agents 会重启。Agent 对话在 tmux 里继续运行，重启后照常接上，不会中断。",
+      "BC Agents restarts to update. Agent conversations keep running in tmux and reconnect after the restart.");
     const status = document.createElement("p");
     status.className = "update-status";
     status.hidden = true;
@@ -233,8 +233,8 @@ function showAvailable(check: UpdateCheck): void {
         row.hidden = false;
         bar.hidden = true;
         status.classList.add("error");
-        status.textContent = tr(`更新没有完成：${String(error)}。Shifu 还是原来的版本，可以再试一次。`,
-          `The update did not finish: ${String(error)}. Shifu is unchanged; you can try again.`);
+        status.textContent = tr(`更新没有完成：${String(error)}。BC Agents 还是原来的版本，可以再试一次。`,
+          `The update did not finish: ${String(error)}. BC Agents is unchanged; you can try again.`);
         go.textContent = tr("再试一次", "Try Again");
       } finally {
         stop?.();
@@ -263,7 +263,7 @@ async function check(manual: boolean): Promise<void> {
   if (!result || superseded()) return;
   if (result.status === "available") showAvailable(result);
   else if (manual && result.status === "latest")
-    showMessage(tr(`Shifu ${result.current} 已是最新版本。`, `Shifu ${result.current} is up to date.`));
+    showMessage(tr(`BC Agents ${result.current} 已是最新版本。`, `BC Agents ${result.current} is up to date.`));
   else if (manual && result.message) showMessage(result.message);
   if (manual && card !== previous) setCardOpen(true);
 }
@@ -277,7 +277,7 @@ function paintEntry(): void {
   else entry.removeAttribute("aria-controls");
   if (open) entry.title = tr("收起更新卡", "Minimize update card");
   else if (installing) entry.title = tr("查看更新进度", "Show update progress");
-  else if (availableVersion) entry.title = tr(`Shifu ${availableVersion} 可以更新了`, `Shifu ${availableVersion} is available`);
+  else if (availableVersion) entry.title = tr(`BC Agents ${availableVersion} 可以更新了`, `BC Agents ${availableVersion} is available`);
   else if (card) entry.title = tr("显示更新信息", "Show update information");
   else entry.title = tr("检查更新…", "Check for Updates…");
   entry.setAttribute("aria-label", entry.title);

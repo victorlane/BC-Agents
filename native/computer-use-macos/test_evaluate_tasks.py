@@ -8,7 +8,7 @@ import unittest
 
 
 def load_runner():
-    spec = importlib.util.spec_from_file_location('shifu_task_evaluator', Path(__file__).with_name('evaluate-tasks.py'))
+    spec = importlib.util.spec_from_file_location('bca_task_evaluator', Path(__file__).with_name('evaluate-tasks.py'))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

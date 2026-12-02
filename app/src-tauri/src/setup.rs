@@ -1,25 +1,25 @@
 //! The one-click actions of the setup checklist and the first-run guide (setupcheck.ts): install an agent, sign in,
-//! set up browser use in a visible Shifu terminal tab; install the Computer Use helper and open its permission
+//! set up browser use in a visible BC Agents terminal tab; install the Computer Use helper and open its permission
 //! window; open the notification settings. Each runs only when the person clicks it. Which commands run is decided
 //! here from the agent table (`clis::Found`), never sent by the page.
 
 use crate::config::Config;
 use crate::tasks::{Changed, Pick, Tasks};
 use serde::Serialize;
-use shifu::launch::sh_quote;
+use bca::launch::sh_quote;
 use std::process::{Command, Stdio};
 use tauri::{AppHandle, Manager, State};
 
 /// What a checklist click runs in a terminal tab, or `None` when that agent has no such command. `get_node`: there is
-/// no npm on the sessions' PATH and Shifu can download its own Node (`shifu node`), so the browser runtime, which
+/// no npm on the sessions' PATH and BC Agents can download its own Node (`bca node`), so the browser runtime, which
 /// needs Node, gets it first.
-pub fn terminal_command(found: &[shifu::clis::Found], kind: &str, action: &str, shifu_bin: &str, get_node: bool) -> Option<String> {
-    let shifu = sh_quote(shifu_bin);
+pub fn terminal_command(found: &[bca::clis::Found], kind: &str, action: &str, bca_bin: &str, get_node: bool) -> Option<String> {
+    let bca = sh_quote(bca_bin);
     match action {
-        "browser" if get_node => return Some(format!("{shifu} node install && {shifu} browser install")),
-        "browser" => return Some(format!("{shifu} browser install")),
-        "node" => return Some(format!("{shifu} node install")),
-        "node-update" => return Some(format!("{shifu} node update")),
+        "browser" if get_node => return Some(format!("{bca} node install && {bca} browser install")),
+        "browser" => return Some(format!("{bca} browser install")),
+        "node" => return Some(format!("{bca} node install")),
+        "node-update" => return Some(format!("{bca} node update")),
         _ => {}
     }
     let agent = found.iter().find(|a| a.kind == kind)?;
@@ -47,11 +47,11 @@ pub async fn setup_run(app: AppHandle, kind: String, action: String, task: Optio
 }
 
 fn run_in_tab(cfg: &Config, tasks: &Tasks, kind: &str, action: &str, task: Option<String>, label: &str) -> Result<Changed, String> {
-    let path = shifu::clis::agent_path().unwrap_or_default();
-    let found = shifu::clis::detect(&path);
-    let get_node = shifu::node_runtime::platform().is_some() && shifu::clis::find_program(&path, &["npm"]).is_none();
-    let command = terminal_command(&found, kind, action, &cfg.shifu_bin, get_node)
-        .map(|c| if action == "install" { shifu::clis::install_line_here(&c, &path, &user_home(), &cfg.shifu_bin) } else { c });
+    let path = bca::clis::agent_path().unwrap_or_default();
+    let found = bca::clis::detect(&path);
+    let get_node = bca::node_runtime::platform().is_some() && bca::clis::find_program(&path, &["npm"]).is_none();
+    let command = terminal_command(&found, kind, action, &cfg.bca_bin, get_node)
+        .map(|c| if action == "install" { bca::clis::install_line_here(&c, &path, &user_home(), &cfg.bca_bin) } else { c });
     let opens = match (&command, action) {
         (Some(_), _) => "terminal",
         (None, "login") if found.iter().any(|a| a.kind == kind && a.path.is_some()) => kind,
@@ -71,12 +71,12 @@ fn run_in_tab(cfg: &Config, tasks: &Tasks, kind: &str, action: &str, task: Optio
 
 /// Names the tab and types `command` into its shell, with Return.
 fn type_line(name: &str, command: &str, label: &str) -> Result<(), String> {
-    let _lock = shifu::agent::lock()?;
-    let mut record = shifu::agent::load(name)?.ok_or("the new terminal is gone")?;
+    let _lock = bca::agent::lock()?;
+    let mut record = bca::agent::load(name)?.ok_or("the new terminal is gone")?;
     record.label = Some(label.to_string());
-    shifu::agent::save(&record)?;
+    bca::agent::save(&record)?;
     let pane = record.pane_id.ok_or("the new terminal has no pane")?;
-    let tmux = shifu::tmux::Tmux::from_env();
+    let tmux = bca::tmux::Tmux::from_env();
     tmux.run(["send-keys", "-t", &pane, "-l", command])?;
     tmux.run(["send-keys", "-t", &pane, "Enter"]).map(|_| ())
 }
@@ -91,11 +91,11 @@ pub async fn setup_tab_idle(agent: String) -> Result<Option<bool>, String> {
 }
 
 fn tab_idle(agent: &str) -> Option<bool> {
-    let pane = shifu::agent::load(agent).ok()??.pane_id?;
-    let pid = shifu::tmux::Tmux::from_env().run(["display-message", "-p", "-t", &pane, "#{pane_pid}"]).ok()?;
+    let pane = bca::agent::load(agent).ok()??.pane_id?;
+    let pid = bca::tmux::Tmux::from_env().run(["display-message", "-p", "-t", &pane, "#{pane_pid}"]).ok()?;
     let pid = pid.trim().to_string();
-    let limits = shifu::subprocess::Limits { timeout: std::time::Duration::from_secs(5), max_bytes: 4096, own_group: true };
-    let out = shifu::subprocess::run(Command::new("ps").args(["-o", "tpgid=", "-p", &pid]).stdin(Stdio::null()), &limits).ok()?;
+    let limits = bca::subprocess::Limits { timeout: std::time::Duration::from_secs(5), max_bytes: 4096, own_group: true };
+    let out = bca::subprocess::run(Command::new("ps").args(["-o", "tpgid=", "-p", &pid]).stdin(Stdio::null()), &limits).ok()?;
     shell_idle(&pid, &String::from_utf8_lossy(&out.stdout))
 }
 
@@ -108,9 +108,9 @@ fn shell_idle(pid: &str, tpgid: &str) -> Option<bool> {
 
 #[derive(Serialize, Debug, Default)]
 pub struct Extras {
-    /// The browser runtime is installed (`shifu browser doctor`).
+    /// The browser runtime is installed (`bca browser doctor`).
     pub browser: bool,
-    /// `ready`, `permissions` (installed, not yet allowed), `install` (Shifu carries it, not installed) or
+    /// `ready`, `permissions` (installed, not yet allowed), `install` (BC Agents carries it, not installed) or
     /// `missing` (not installed and not carried).
     pub computer: String,
 }
@@ -125,13 +125,13 @@ fn cli_json(bin: &str, args: &[&str]) -> Option<serde_json::Value> {
 /// open.
 #[tauri::command]
 pub async fn setup_extras(cfg: State<'_, Config>) -> Result<Extras, String> {
-    let bin = cfg.shifu_bin.clone();
+    let bin = cfg.bca_bin.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let browser = cli_json(&bin, &["browser", "doctor", "--json"]).is_some_and(|v| v["result"]["installed"] == true);
         let computer = match cli_json(&bin, &["computer", "doctor", "--json"]) {
             Some(v) if v["ok"] == true => "ready",
             Some(v) if v["result"]["installed"] == true => "permissions",
-            Some(v) if v["result"]["nextStep"].as_str().is_some_and(|s| s.contains("shifu computer install")) => "install",
+            Some(v) if v["result"]["nextStep"].as_str().is_some_and(|s| s.contains("bca computer install")) => "install",
             _ => "missing",
         };
         Ok(Extras { browser, computer: computer.into() })
@@ -140,11 +140,11 @@ pub async fn setup_extras(cfg: State<'_, Config>) -> Result<Extras, String> {
     .map_err(|e| e.to_string())?
 }
 
-/// `computer`: installs the helper Shifu carries (when it is not installed yet) and opens its permission window,
+/// `computer`: installs the helper BC Agents carries (when it is not installed yet) and opens its permission window,
 /// where the person allows it. `notifications`: opens the notification settings.
 #[tauri::command]
 pub async fn setup_open(cfg: State<'_, Config>, what: String) -> Result<(), String> {
-    let bin = cfg.shifu_bin.clone();
+    let bin = cfg.bca_bin.clone();
     tauri::async_runtime::spawn_blocking(move || match what.as_str() {
         "computer" => {
             let installed = cli_json(&bin, &["computer", "install"]).ok_or("the Computer Use helper could not be installed")?;
@@ -160,10 +160,10 @@ pub async fn setup_open(cfg: State<'_, Config>, what: String) -> Result<(), Stri
     .map_err(|e| e.to_string())?
 }
 
-/// Removes Shifu's own Node and the agents installed with it (`shifu node remove`); the page asks first.
+/// Removes BC Agents' own Node and the agents installed with it (`bca node remove`); the page asks first.
 #[tauri::command]
 pub async fn setup_node_remove() -> Result<Option<String>, String> {
-    tauri::async_runtime::spawn_blocking(|| shifu::node_runtime::remove(&shifu::node_runtime::Layout::current()))
+    tauri::async_runtime::spawn_blocking(|| bca::node_runtime::remove(&bca::node_runtime::Layout::current()))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -182,7 +182,7 @@ mod tests {
 
     #[test]
     fn the_commands_come_from_the_agent_table() {
-        let mut found = shifu::clis::detect_with("/nonexistent-shifu-path", &[]);
+        let mut found = bca::clis::detect_with("/nonexistent-bca-path", &[]);
         let claude = found.iter_mut().find(|a| a.kind == "claude").unwrap();
         claude.install_command = Some("curl -fsSL https://claude.ai/install.sh | bash".into());
         assert_eq!(terminal_command(&found, "claude", "install", "/s", false).as_deref(), Some("curl -fsSL https://claude.ai/install.sh | bash"));
@@ -190,8 +190,8 @@ mod tests {
         assert_eq!(terminal_command(&found, "kimi", "install", "/s", false), None);
         assert_eq!(terminal_command(&found, "nobody", "install", "/s", false), None);
         assert_eq!(terminal_command(&found, "claude", "rm -rf", "/s", false), None);
-        assert_eq!(terminal_command(&found, "", "browser", "/a b/shifu", false).as_deref(), Some("'/a b/shifu' browser install"));
-        // Without Node, the browser runtime gets Shifu's own first; Node itself is installed and updated by the CLI.
+        assert_eq!(terminal_command(&found, "", "browser", "/a b/bca", false).as_deref(), Some("'/a b/bca' browser install"));
+        // Without Node, the browser runtime gets BC Agents' own first; Node itself is installed and updated by the CLI.
         assert_eq!(terminal_command(&found, "", "browser", "/s", true).as_deref(), Some("'/s' node install && '/s' browser install"));
         assert_eq!(terminal_command(&found, "", "node", "/s", true).as_deref(), Some("'/s' node install"));
         assert_eq!(terminal_command(&found, "", "node-update", "/s", false).as_deref(), Some("'/s' node update"));
@@ -206,9 +206,10 @@ mod tests {
 
     /// The real thing: a shell in a tmux pane, while a typed pipeline runs and after it exits.
     #[test]
+    #[cfg_attr(windows, ignore = "drives a POSIX shell in tmux")]
     fn a_pane_shell_is_idle_only_between_commands() {
-        let tmux = shifu::tmux::find_tmux_bin();
-        let socket = format!("shifu-idle-{}", std::process::id());
+        let tmux = bca::tmux::find_tmux_bin();
+        let socket = format!("bca-idle-{}", std::process::id());
         let t = |args: &[&str]| {
             Command::new(&tmux).arg("-L").arg(&socket).args(args).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
         };

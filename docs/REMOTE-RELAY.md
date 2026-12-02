@@ -1,31 +1,31 @@
-# Connect to another Mac from local Shifu
+# Connect to another Mac from local BC Agents
 
-[Back to Shifu](../README.md) · [中文](REMOTE-RELAY.zh-CN.md)
+[Back to BC Agents](../README.md) · [中文](REMOTE-RELAY.zh-CN.md)
 
 Your local Mac is the controller; the other Mac runs projects and agents. Both connect outward to the same HTTPS relay. The remote Mac needs no public inbound port or Tailscale installation. This provides agent terminal control, not a full remote desktop or file transfer.
 
 ## Download and first installation
 
-Open [remote-v0.3.5-preview.1](https://github.com/Nalu-Lab/shifu/releases/tag/remote-v0.3.5-preview.1) and download `Shifu-remote-v0.3.5-apple-silicon.zip`. This preview is for Apple Silicon Macs. It contains `Shifu.app`, the matching `bin/shifu`, an optional Computer Use helper, the follow-up script, bilingual setup instructions and file checksums. The app includes the remote gateway, web client and encryption component. Rust is not needed for ordinary sessions. [StepFun](STEPFUN.md) additionally needs Node/Pi and subscription-key setup; follow-up requires a reviewed [AUTOPILOT.md](AUTOPILOT.md) configuration and does not start on installation.
+Open [remote-v0.3.5-preview.1](https://github.com/victorlane/BC-Agents/releases/tag/remote-v0.3.5-preview.1) and download `BCAgents-remote-v0.3.5-apple-silicon.zip`. This preview is for Apple Silicon Macs. It contains `BC Agents.app`, the matching `bin/bca`, an optional Computer Use helper, the follow-up script, bilingual setup instructions and file checksums. The app includes the remote gateway, web client and encryption component. Rust is not needed for ordinary sessions. [StepFun](STEPFUN.md) additionally needs Node/Pi and subscription-key setup; follow-up requires a reviewed [AUTOPILOT.md](AUTOPILOT.md) configuration and does not start on installation.
 
 Install Homebrew tmux and your chosen Claude Code or Codex separately, and sign into the agent on the remote Mac. No agents, accounts, projects, sessions, machine identities or relay credentials are included.
 
 1. Use an existing remote desktop connection or local access for initial setup. Download the ZIP and `SHA256SUMS` from the same release. Run `shasum -a 256 -c SHA256SUMS` in the download folder, then unzip.
 2. Check that the Mac uses Apple Silicon. Run `shasum -a 256 -c SHA256SUMS` inside the extracted package to verify its files.
-3. In Finder, move `Shifu.app` into your personal Applications folder (`~/Applications`). If Shifu is already installed, quit the old app and back up both it and `~/.cargo/bin/shifu` before replacing them. Do not replace a running app.
-4. To use the `shifu` command in your terminal, install the CLI the first time by running these commands inside the extracted package (the app carries its matching CLI, so skip the two CLI lines if you only use the app):
+3. In Finder, move `BC Agents.app` into your personal Applications folder (`~/Applications`). If BC Agents is already installed, quit the old app and back up both it and `~/.cargo/bin/bca` before replacing them. Do not replace a running app.
+4. To use the `bca` command in your terminal, install the CLI the first time by running these commands inside the extracted package (the app carries its matching CLI, so skip the two CLI lines if you only use the app):
 
    ```sh
    mkdir -p "$HOME/.cargo/bin"
-   install -m 755 bin/shifu "$HOME/.cargo/bin/shifu"
+   install -m 755 bin/bca "$HOME/.cargo/bin/bca"
    brew install tmux
    ```
 
-   The app uses its own bundled CLI first and then `~/.cargo/bin/shifu`; this does not require Rust. Skip the tmux command if it is already installed. See the [Homebrew website](https://brew.sh/) for Homebrew installation.
+   The app uses its own bundled CLI first and then `~/.cargo/bin/bca`; this does not require Rust. Skip the tmux command if it is already installed. See the [Homebrew website](https://brew.sh/) for Homebrew installation.
 5. Open the app. This package is signed with Apple's Developer ID and notarized by Apple; macOS asks once whether to open it. Initial launch, embedded component permissions and native input still need confirmation on the target Mac.
-6. Install and sign into the chosen agent, then open a project in remote Shifu. When first starting Codex through Shifu, review its displayed hooks before deciding whether to trust them.
+6. Install and sign into the chosen agent, then open a project in remote BC Agents. When first starting Codex through BC Agents, review its displayed hooks before deciding whether to trust them.
 
-Shifu starts Claude/Codex with the permission setting you chose (in no-confirmation mode if you chose it, or if you upgraded from an earlier version without changing it). Approved devices can enter input into remote agents and create sessions; what an agent can do depends on its login and runtime permissions. Use a dedicated test project for the first connection.
+BC Agents starts Claude/Codex with the permission setting you chose (in no-confirmation mode if you chose it, or if you upgraded from an earlier version without changing it). Approved devices can enter input into remote agents and create sessions; what an agent can do depends on its login and runtime permissions. Use a dedicated test project for the first connection.
 
 ## Relay and pairing
 
@@ -34,22 +34,22 @@ Prepare an HTTPS relay reachable from both ends and its join credential. Your ow
 ```sh
 npm --prefix app ci
 npm --prefix app run build:remote
-export SHIFU_RELAY_DOMAIN=relay.example.com
+export BCA_RELAY_DOMAIN=relay.example.com
 docker compose -f remote/compose.yaml up -d --build
 ```
 
 These commands assume a dedicated server, your own domain and DNS, and available ports 80/443. With an existing HTTPS service, use the [shared-server instructions](../remote/deploy/README.md) instead of taking its ports. The Docker relay creates its credential at `/data/join-key` in its persistent volume. Transfer it to the remote Mac through your existing secure administration route; never put it in a URL, repository or public screenshot. Use a relay whose web client you trust.
 
-1. **Remote Mac:** in Shifu's bottom bar, select “远程连接 → 允许其他设备访问本机…”. Enter your relay HTTPS URL and join credential, enable it and wait for “中继已连接”. Login startup is optional.
+1. **Remote Mac:** in BC Agents' bottom bar, select “远程连接 → 允许其他设备访问本机…”. Enter your relay HTTPS URL and join credential, enable it and wait for “中继已连接”. Login startup is optional.
 2. **Remote Mac:** select “配对设备” shortly before connecting. The pairing URL expires after ten minutes; share it only with your own controller.
 3. **Local Mac:** select “远程连接”, enter a name and pairing URL, then “连接远程 Mac”. A controller does not need to enable inbound access to itself.
-4. **Remote Mac:** review and approve “Shifu 控制端”. The local Mac can then select a remote session.
+4. **Remote Mac:** review and approve “BC Agents 控制端”. The local Mac can then select a remote session.
 
-Each Mac generates its own identity; do not copy another machine's `~/.shifu` directory. “忘记” removes locally saved connection details; “撤销” on the remote host revokes that device. Keep your existing remote desktop connection for maintenance.
+Each Mac generates its own identity; do not copy another machine's `~/.bca` directory. “忘记” removes locally saved connection details; “撤销” on the remote host revokes that device. Keep your existing remote desktop connection for maintenance.
 
 ## Daily use
 
-With this version on both Macs, connect locally and choose “新建会话”, select a registered remote project and installed Claude/Codex, then “创建并进入”. Register a project in remote Shifu first; install and sign into any missing agent. Model and thinking options use that remote CLI's defaults.
+With this version on both Macs, connect locally and choose “新建会话”, select a registered remote project and installed Claude/Codex, then “创建并进入”. Register a project in remote BC Agents first; install and sign into any missing agent. Model and thinking options use that remote CLI's defaults.
 
 “断开并返回本机” closes the current connection. Tasks keep running while the remote Mac, tmux and agent remain running. Reconnection does not automatically resend input or repeat session creation. If an input or creation result is uncertain, inspect the terminal or refresh the session list first. A reboot, power loss or system sleep differs from a network disconnection and may end or suspend the process.
 
@@ -65,25 +65,25 @@ Keep the remote Mac running and online. The cup menu can keep it awake; closed-l
 
 ## CLI and MCP
 
-Once a remote Mac is paired in the desktop app, the same computer can control it from the command line without switching or changing the local Shifu window:
+Once a remote Mac is paired in the desktop app, the same computer can control it from the command line without switching or changing the local BC Agents window:
 
 | Command | Purpose |
 |---|---|
-| `shifu remote agents [--all]` | List remote sessions and their status (`--all` includes exited ones) |
-| `shifu remote new <project> [claude\|codex]` | Start a session in an existing remote project |
-| `shifu remote tell <session> <text…> [--done [s]]` | Send text and press Enter; `--done` waits until it stops and returns the screen |
-| `shifu remote keys <session> <key…> [--done [s]]` | Press keys to answer prompts: enter esc tab up down left right space backspace ctrl-c or a single character |
-| `shifu remote wait <session…> [--all] [--timeout s]` | Wait for one or more sessions to stop (needs reply, needs approval or exited) and return their screens |
-| `shifu remote read <session>` | Read the current screen |
-| `shifu remote close <session>` | Make the Claude or Codex agent in that session exit |
+| `bca remote agents [--all]` | List remote sessions and their status (`--all` includes exited ones) |
+| `bca remote new <project> [claude\|codex]` | Start a session in an existing remote project |
+| `bca remote tell <session> <text…> [--done [s]]` | Send text and press Enter; `--done` waits until it stops and returns the screen |
+| `bca remote keys <session> <key…> [--done [s]]` | Press keys to answer prompts: enter esc tab up down left right space backspace ctrl-c or a single character |
+| `bca remote wait <session…> [--all] [--timeout s]` | Wait for one or more sessions to stop (needs reply, needs approval or exited) and return their screens |
+| `bca remote read <session>` | Read the current screen |
+| `bca remote close <session>` | Make the Claude or Codex agent in that session exit |
 
-`shifu remote mcp` serves the same seven tools over stdio MCP:
+`bca remote mcp` serves the same seven tools over stdio MCP:
 
 ```
-claude mcp add --scope user shifu-remote -- ~/.shifu/remote/bin/shifu-remote mcp
-codex mcp add shifu-remote -- ~/.shifu/remote/bin/shifu-remote mcp
+claude mcp add --scope user bca-remote -- ~/.bca/remote/bin/bca-remote mcp
+codex mcp add bca-remote -- ~/.bca/remote/bin/bca-remote mcp
 ```
 
-Codex times out tool calls fairly early by default; for long waits add `tool_timeout_sec = 3600` under `[mcp_servers.shifu-remote]` in `~/.codex/config.toml`.
+Codex times out tool calls fairly early by default; for long waits add `tool_timeout_sec = 3600` under `[mcp_servers.bca-remote]` in `~/.codex/config.toml`.
 
 Limits: `read` returns only the current screen, not earlier output; the remote protocol cannot delete records of exited sessions.

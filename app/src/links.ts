@@ -357,11 +357,11 @@ function longer(text: string, link: FoundLink): FoundLink[] {
   return found;
 }
 
-// Office, iWork and archives lead with their default app. DOCX, DOC and ODT also have a read-only Shifu preview.
+// Office, iWork and archives lead with their default app. DOCX, DOC and ODT also have a read-only BC Agents preview.
 const OUTSIDE = new Set(["doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "key", "pages", "numbers", "zip", "dmg"]);
 
 /** Files whose path menu leads with the system default app. */
-export function opensOutsideShifu(path: string): boolean {
+export function opensOutsideBca(path: string): boolean {
   const name = path.slice(path.lastIndexOf("/") + 1);
   const dot = name.lastIndexOf(".");
   return dot > 0 && OUTSIDE.has(name.slice(dot + 1).toLowerCase());

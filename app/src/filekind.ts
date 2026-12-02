@@ -16,7 +16,7 @@ export function wordFormat(path: string): string | null {
   return WORD[extension(path)] ?? null;
 }
 
-/** Spreadsheets, slides, iWork and archives: Shifu has no viewer, and their bytes are not worth reading. */
+/** Spreadsheets, slides, iWork and archives: BC Agents has no viewer, and their bytes are not worth reading. */
 const UNSHOWN = new Set(["xlsx", "xlsm", "xls", "ods", "pptx", "ppt", "odp", "key", "pages", "numbers", "zip", "dmg"]);
 
 export function cannotShow(path: string): boolean {
@@ -24,7 +24,7 @@ export function cannotShow(path: string): boolean {
 }
 
 export const CANNOT_SHOW = (): string =>
-  tr("Shifu 里还看不了这种文件，点「用默认程序打开」。", "Shifu can't show this kind of file yet. Click \"Open with Default App\".");
+  tr("BC Agents 里还看不了这种文件，点「用默认程序打开」。", "BC Agents can't show this kind of file yet. Click \"Open with Default App\".");
 
 /** What the system Open panel returns (nothing, one path, or several) as a list. */
 export function pickedPaths(picked: string | string[] | null): string[] {

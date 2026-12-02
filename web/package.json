@@ -1,10 +1,10 @@
 {
-  "name": "shifu-web",
+  "name": "bca-web",
   "private": true,
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "test": "env -u SHIFU_UI_LANG node --test test/*.test.mjs"
+    "test": "env -u BCA_UI_LANG node --test test/*.test.mjs"
   },
   "dependencies": {
     "playwright-core": "1.63.0"

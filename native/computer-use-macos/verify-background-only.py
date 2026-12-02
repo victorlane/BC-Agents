@@ -2,7 +2,7 @@
 """Opt-in real AX acceptance, targeting only an owned background AppKit fixture.
 
 Usage: verify-background-only.py NEW_RESULT_DIR COMPILED_FIXTURE COMPILED_PROBE
-Set SHIFU_CLI and an isolated SHIFU_COMPUTER_HOME. A helper override is optional.
+Set BCA_CLI and an isolated BCA_COMPUTER_HOME. A helper override is optional.
 No foreground restoration, screenshots, clipboard content or user app input.
 """
 import json
@@ -15,9 +15,9 @@ import time
 
 root = Path(sys.argv[1]).resolve()
 root.mkdir(parents=True, exist_ok=False)
-cli = os.environ.get('SHIFU_CLI', 'shifu')
-computer_home = Path(os.environ['SHIFU_COMPUTER_HOME']).resolve()
-assert computer_home != Path.home() / '.shifu/computer', 'use an isolated broker'
+cli = os.environ.get('BCA_CLI', 'bca')
+computer_home = Path(os.environ['BCA_COMPUTER_HOME']).resolve()
+assert computer_home != Path.home() / '.bca/computer', 'use an isolated broker'
 probe = str(Path(sys.argv[3]).resolve())
 fixture = None
 result = {'completed': False, 'scope': 'owned fixture only; no browser claim', 'metadata_samples': {}}
@@ -46,7 +46,7 @@ try:
     baseline = sample('before_fixture')
     with (root / 'fixture.log').open('w') as log:
         env = dict(os.environ)
-        env.pop('SHIFU_FIXTURE_OBSERVATION', None)
+        env.pop('BCA_FIXTURE_OBSERVATION', None)
         fixture = subprocess.Popen([str(Path(sys.argv[2]).resolve())], env=env, stdout=log, stderr=log)
     until = time.monotonic() + 10
     while True:

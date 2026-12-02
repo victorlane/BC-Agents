@@ -1,7 +1,7 @@
-//! `shifu find`: turn "the file I sent you the other day" into a short, dated list of candidates.
+//! `bca find`: turn "the file I sent you the other day" into a short, dated list of candidates.
 //!
 //! The calling agent turns the user's words into keywords, a kind and a time window; this module only looks.
-//! It reads the places a file the user mentions usually came from: files dropped into Shifu, images pasted
+//! It reads the places a file the user mentions usually came from: files dropped into BC Agents, images pasted
 //! into Codex, files received in WeChat, Downloads, and (with keywords) Spotlight. Nothing is opened, copied
 //! or uploaded; results are paths, times and sizes, newest first.
 
@@ -16,41 +16,41 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-const GUIDE: &str = "shifu find — 按用户的描述找本机文件，列出候选（只读，不打开、不复制）
+const GUIDE: &str = "bca find — 按用户的描述找本机文件，列出候选（只读，不打开、不复制）
 
 用法:
-  shifu find [关键词 ...] [--kind 类型] [--since 时间] [--from 来源] [--limit N] [--json]
+  bca find [关键词 ...] [--kind 类型] [--since 时间] [--from 来源] [--limit N] [--json]
 
   关键词      文件名里都要出现的词，不分大小写，例如 简版、报价、Screenshot
   --kind      图片 image | pdf | 文档 doc | 表格 sheet | 幻灯片 slide | 视频 video | 音频 audio | 压缩包 archive，
               也可直接写扩展名（docx、png）；多个用逗号分开
   --since     最近多久：30m、36h、7d，或日期 2026-11-20（本机时间零点起）
-  --from      只查这些来源，逗号分开：sent（拖进 Shifu 的文件、贴进 Codex 的图）、wechat（微信收到的文件和视频）、
+  --from      只查这些来源，逗号分开：sent（拖进 BC Agents 的文件、贴进 Codex 的图）、wechat（微信收到的文件和视频）、
               downloads（下载文件夹）、spotlight（系统索引，需给关键词）。默认全部
   --limit     最多列几条，默认 20
 
 用户说“我发给你的那张图”“之前那份简版 PDF”“微信里这周收到的文件”时，先把描述换成上面的条件再查，
-例如：shifu find --from sent --kind image --since 2d、shifu find 简版 --kind pdf,doc、shifu find --from wechat --since 7d。
-结果按时间从新到旧；同一文件可能在多个来源各出现一次（比如拖进 Shifu 的副本和原件）。
+例如：bca find --from sent --kind image --since 2d、bca find 简版 --kind pdf,doc、bca find --from wechat --since 7d。
+结果按时间从新到旧；同一文件可能在多个来源各出现一次（比如拖进 BC Agents 的副本和原件）。
 微信只能看到收到的文件本身，看不出来自哪个聊天；聊天归属仍要在微信里核对。";
 
-const GUIDE_EN: &str = "shifu find — find files on this Mac from the user's description and list candidates (read-only: nothing is opened or copied)
+const GUIDE_EN: &str = "bca find — find files on this Mac from the user's description and list candidates (read-only: nothing is opened or copied)
 
 usage:
-  shifu find [keyword ...] [--kind kind] [--since time] [--from source] [--limit N] [--json]
+  bca find [keyword ...] [--kind kind] [--since time] [--from source] [--limit N] [--json]
 
   keyword     words that must all appear in the file name, case-insensitive, e.g. draft, quote, Screenshot
   --kind      image | pdf | doc | sheet | slide | video | audio | archive,
               or an extension (docx, png); separate several with commas
   --since     how recent: 30m, 36h, 7d, or a date 2026-11-20 (from midnight local time)
-  --from      only these sources, comma-separated: sent (files dropped into Shifu, images pasted into Codex), wechat (files
+  --from      only these sources, comma-separated: sent (files dropped into BC Agents, images pasted into Codex), wechat (files
               and videos received in WeChat), downloads (the Downloads folder), spotlight (the system index, needs keywords). Default: all
   --limit     how many to list at most, default 20
 
 When the user says \"the picture I sent you\", \"that short PDF from before\" or \"the files I got in WeChat this week\",
-turn the description into the conditions above first, e.g. shifu find --from sent --kind image --since 2d,
-shifu find draft --kind pdf,doc, shifu find --from wechat --since 7d.
-Results run from newest to oldest; one file can show up once per source (e.g. the copy dropped into Shifu and the original).
+turn the description into the conditions above first, e.g. bca find --from sent --kind image --since 2d,
+bca find draft --kind pdf,doc, bca find --from wechat --since 7d.
+Results run from newest to oldest; one file can show up once per source (e.g. the copy dropped into BC Agents and the original).
 For WeChat only the received file itself is visible, not which chat it came from; check that in WeChat.";
 
 const SCAN_LIMIT: usize = 200_000;
@@ -101,7 +101,7 @@ impl Source {
 struct Found {
     path: String,
     source: Source,
-    /// Seconds since the epoch: when the file arrived (drop time for Shifu drops), else last modified.
+    /// Seconds since the epoch: when the file arrived (drop time for BC Agents drops), else last modified.
     time: i64,
     bytes: u64,
 }
@@ -109,7 +109,7 @@ struct Found {
 /// Where each source lives. Built from the environment in `run`, from temporary folders in tests.
 struct Roots {
     home: PathBuf,
-    shifu_home: PathBuf,
+    bca_home: PathBuf,
 }
 
 fn kind_exts(kind: &str) -> Vec<String> {
@@ -165,7 +165,7 @@ fn parse(args: &[String], now: i64) -> Res<Query> {
             }
             "--limit" => q.limit = value("--limit")?.parse().ok().filter(|n| *n > 0).ok_or(crate::lang::tr("--limit 要一个正整数", "--limit needs a positive integer"))?,
             "--json" => q.json = true,
-            flag if flag.starts_with("--") => return Err(crate::trf!("不认识的选项 {flag}；运行 shifu find help 看用法", "Unknown option {flag}; run shifu find help for usage")),
+            flag if flag.starts_with("--") => return Err(crate::trf!("不认识的选项 {flag}；运行 bca find help 看用法", "Unknown option {flag}; run bca find help for usage")),
             word => q.words.push(word.to_lowercase()),
         }
     }
@@ -185,7 +185,7 @@ fn mtime(meta: &fs::Metadata) -> i64 {
     meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
-/// Shifu names drops `<epoch>-<original name>`; the prefix is when the user sent it.
+/// BC Agents names drops `<epoch>-<original name>`; the prefix is when the user sent it.
 fn drop_time(name: &str) -> Option<i64> {
     let (head, rest) = name.split_once('-')?;
     (head.len() == 10 && !rest.is_empty()).then(|| head.parse().ok()).flatten()
@@ -254,7 +254,7 @@ fn wechat_dirs(home: &Path) -> Vec<PathBuf> {
 fn walked(roots: &Roots, q: &Query, source: Source, out: &mut Vec<Found>) {
     let mut budget = SCAN_LIMIT;
     let dirs: Vec<(PathBuf, usize)> = match source {
-        Source::Sent => vec![(roots.shifu_home.join("drops"), 1), (roots.home.join(".codex/attachments"), 3)],
+        Source::Sent => vec![(roots.bca_home.join("drops"), 1), (roots.home.join(".codex/attachments"), 3)],
         Source::Wechat => wechat_dirs(&roots.home).into_iter().map(|d| (d, 2)).collect(),
         Source::Downloads => vec![(roots.home.join("Downloads"), 2)],
         Source::Spotlight => return,
@@ -354,9 +354,9 @@ pub fn run(args: &[String]) -> Res<()> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
     let q = parse(args, now)?;
     let home = PathBuf::from(std::env::var("HOME").map_err(|_| crate::lang::tr("没有 HOME 环境变量", "HOME is not set"))?);
-    let shifu_home = std::env::var("SHIFU_HOME").ok().filter(|v| !v.is_empty()).map(PathBuf::from)
-        .unwrap_or_else(|| home.join(".shifu/app"));
-    let (found, notes) = search(&Roots { home, shifu_home }, &q);
+    let bca_home = std::env::var("BCA_HOME").ok().filter(|v| !v.is_empty()).map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".bca/app"));
+    let (found, notes) = search(&Roots { home, bca_home }, &q);
     let total = found.len();
     let shown: Vec<&Found> = found.iter().take(q.limit).collect();
     if q.json {
@@ -389,7 +389,7 @@ mod tests {
     }
 
     fn temp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("shifu-find-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("bca-find-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
@@ -443,10 +443,10 @@ mod tests {
     #[test]
     fn drops_use_the_send_time_and_wechat_skips_thumbnails() {
         let home = temp("home");
-        let shifu = home.join(".shifu/app");
+        let bca = home.join(".bca/app");
         let sent_at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 - 3_600;
-        touch(&shifu.join(format!("drops/{sent_at}-报价单.pdf")), 30 * 86_400); // old original, sent an hour ago
-        touch(&shifu.join("drops/1000000000-很久以前.png"), 10);
+        touch(&bca.join(format!("drops/{sent_at}-报价单.pdf")), 30 * 86_400); // old original, sent an hour ago
+        touch(&bca.join("drops/1000000000-很久以前.png"), 10);
         let wx = home.join("Library/Containers/com.tencent.xinWeChat/Data/Documents/xwechat_files/wxid_a/msg");
         touch(&wx.join("file/2026-11/修改意见.docx"), 2 * 86_400);
         touch(&wx.join("video/2026-11/abc.mp4"), 86_400);
@@ -454,7 +454,7 @@ mod tests {
         touch(&wx.join("video/2026-11/abc.jpg"), 86_400);
         touch(&wx.join("video/2026-11/photo.jpg"), 3 * 86_400);
         touch(&wx.join("file/2026-10/旧文件.pdf"), 40 * 86_400);
-        let roots = Roots { home: home.clone(), shifu_home: shifu };
+        let roots = Roots { home: home.clone(), bca_home: bca };
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64;
 
         let (sent, _) = search(&roots, &parse(&args("--from sent --since 1d"), now).unwrap());

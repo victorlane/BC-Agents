@@ -1,25 +1,25 @@
 #![cfg(unix)] // drives tmux and fake sh agents
 //! Memory per conversation (#285), against a private tmux server: a pane whose process starts children, measured
-//! the way `shifu status` and the app measure it.
-use shifu::{agent::{self, Agent, Kind}, app_session, memory, status::Status};
+//! the way `bca status` and the app measure it.
+use bca::{agent::{self, Agent, Kind}, app_session, memory, status::Status};
 use std::fs;
 use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
 fn tmux(socket: &str, args: &[&str]) -> String {
-    let out = Command::new(shifu::tmux::find_tmux_bin()).arg("-L").arg(socket).args(args).output().unwrap();
+    let out = Command::new(bca::tmux::find_tmux_bin()).arg("-L").arg(socket).args(args).output().unwrap();
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
 /// A pane's process in the test below; does nothing in a normal run. Starts two children, as an agent starts MCP
-/// servers, then sleeps. Runs as this test program because macOS does not show the environment (SHIFU_ID) of its
+/// servers, then sleeps. Runs as this test program because macOS does not show the environment (BCA_ID) of its
 /// own binaries such as /bin/sleep.
 #[test]
 fn sleeper() {
-    if std::env::var_os("SHIFU_TEST_SLEEPER").is_some() {
+    if std::env::var_os("BCA_TEST_SLEEPER").is_some() {
         let _kids: Vec<_> = (0..2).map(|_| Command::new("/bin/sleep").arg("600").spawn().unwrap()).collect();
-        if let Some(ready) = std::env::var_os("SHIFU_TEST_SLEEPER_READY") {
+        if let Some(ready) = std::env::var_os("BCA_TEST_SLEEPER_READY") {
             fs::write(ready, "").unwrap();
         }
         std::thread::sleep(Duration::from_secs(600));
@@ -40,7 +40,7 @@ fn conversation(socket: &str, home: &Path, name: &str, status: Status, session: 
     let sleeper = format!("'{}' --exact sleeper --nocapture", std::env::current_exe().unwrap().display());
     let created = tmux(socket, &[
         "new-session", "-d", "-P", "-F", "#{window_id} #{pane_id} #{pane_pid}", "-s", &app_session::session_name(name),
-        "-e", &format!("SHIFU_ID={name}"), "-e", "SHIFU_TEST_SLEEPER=1", "-e", &format!("SHIFU_TEST_SLEEPER_READY={}", ready.display()), &sleeper,
+        "-e", &format!("BCA_ID={name}"), "-e", "BCA_TEST_SLEEPER=1", "-e", &format!("BCA_TEST_SLEEPER_READY={}", ready.display()), &sleeper,
     ]);
     wait_for(&format!("the sleeper in {name} did not start"), || ready.exists());
     let mut words = created.split(' ');
@@ -57,26 +57,26 @@ fn conversation(socket: &str, home: &Path, name: &str, status: Status, session: 
 /// Runs `test` again in a child with its own home and tmux socket; true in the parent, which then has nothing left
 /// to do. The child's tmux server, socket file and home are removed afterwards.
 fn in_private_tmux(test: &str) -> bool {
-    if std::env::var_os("SHIFU_MEMORY_TEST_CHILD").is_some() {
+    if std::env::var_os("BCA_MEMORY_TEST_CHILD").is_some() {
         return false;
     }
-    let dir = std::env::temp_dir().join(format!("shifu-memory-{}-{test}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("bca-memory-{}-{test}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
-    let socket = format!("shifu-memory-test-{}-{}", std::process::id(), test.len());
+    let socket = format!("bca-memory-test-{}-{}", std::process::id(), test.len());
     let output = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", test, "--nocapture"])
-        .env("SHIFU_MEMORY_TEST_CHILD", "1")
-        .env("SHIFU_HOME", &dir)
-        .env("SHIFU_SOCKET", &socket)
+        .env("BCA_MEMORY_TEST_CHILD", "1")
+        .env("BCA_HOME", &dir)
+        .env("BCA_SOCKET", &socket)
         .env_remove("TMUX")
         .env_remove("TMUX_PANE")
         .output()
         .unwrap();
-    let _ = Command::new(shifu::tmux::find_tmux_bin()).args(["-L", &socket, "kill-server"]).output();
+    let _ = Command::new(bca::tmux::find_tmux_bin()).args(["-L", &socket, "kill-server"]).output();
     // SAFETY: getuid only reads this process's user id.
     let sockets = std::env::var_os("TMUX_TMPDIR").map(std::path::PathBuf::from).unwrap_or_else(|| "/tmp".into()).join(format!("tmux-{}", unsafe { libc::getuid() }));
     let _ = fs::remove_file(sockets.join(&socket));
-    let _ = fs::remove_file(sockets.join(format!("{socket}.shifu-start.lock")));
+    let _ = fs::remove_file(sockets.join(format!("{socket}.bca-start.lock")));
     fs::remove_dir_all(&dir).unwrap();
     assert!(output.status.success(), "{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
     true
@@ -93,8 +93,8 @@ fn conversations_are_measured_with_their_children() {
     if in_private_tmux("conversations_are_measured_with_their_children") {
         return;
     }
-    let home = agent::shifu_home();
-    let socket = std::env::var("SHIFU_SOCKET").unwrap();
+    let home = agent::bca_home();
+    let socket = std::env::var("BCA_SOCKET").unwrap();
     server(&socket);
     let (waiting, waiting_pid) = conversation(&socket, &home, "claude-waiting", Status::NeedsReply, Some("saved-1"));
     let (exited, _) = conversation(&socket, &home, "claude-gone", Status::Exited, Some("saved-2"));
@@ -109,8 +109,8 @@ fn conversations_are_measured_with_their_children() {
     assert_eq!(u.processes, 3, "the sleeper and its two children: {u:?}");
     assert!(u.bytes > 1_000_000, "{u:?}");
 
-    // 2. `shifu status --json` carries it, keys as before plus `memory`; exited ones have none.
-    let out = Command::new(env!("CARGO_BIN_EXE_shifu")).args(["status", "--json"]).output().unwrap();
+    // 2. `bca status --json` carries it, keys as before plus `memory`; exited ones have none.
+    let out = Command::new(env!("CARGO_BIN_EXE_bca")).args(["status", "--json"]).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let rows: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     let row = rows.as_array().unwrap().iter().find(|r| r["name"] == "claude-waiting").unwrap();
@@ -119,7 +119,7 @@ fn conversations_are_measured_with_their_children() {
     assert_eq!(row["status"], "needs_reply");
     let gone = rows.as_array().unwrap().iter().find(|r| r["name"] == "claude-gone").unwrap();
     assert!(gone["memory"].is_null(), "{gone}");
-    let text = Command::new(env!("CARGO_BIN_EXE_shifu")).arg("status").output().unwrap();
+    let text = Command::new(env!("CARGO_BIN_EXE_bca")).arg("status").output().unwrap();
     let text = String::from_utf8_lossy(&text.stdout);
     assert!(text.contains(" MB  [claude-waiting]"), "{text}");
 }

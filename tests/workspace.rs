@@ -17,7 +17,7 @@ struct Repo {
 impl Repo {
     fn new() -> Self {
         let dir = std::env::temp_dir().join(format!(
-            "shifu-workspace-{}-{}",
+            "bca-workspace-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
@@ -79,14 +79,14 @@ fn git(cwd: &Path, args: &[&str]) -> String {
 }
 
 fn run(cwd: &Path, args: &[&str]) -> Output {
-    // A home of its own: the shell running the tests may point SHIFU_HOME at a real one, whose recorded language
+    // A home of its own: the shell running the tests may point BCA_HOME at a real one, whose recorded language
     // would change what these expectations read.
-    let home = std::env::temp_dir().join(format!("shifu-workspace-test-home-{}", std::process::id()));
+    let home = std::env::temp_dir().join(format!("bca-workspace-test-home-{}", std::process::id()));
     std::fs::create_dir_all(&home).unwrap();
-    Command::new(env!("CARGO_BIN_EXE_shifu"))
+    Command::new(env!("CARGO_BIN_EXE_bca"))
         .arg("workspace")
         .args(args)
-        .env("SHIFU_HOME", &home)
+        .env("BCA_HOME", &home)
         .current_dir(cwd)
         .output()
         .unwrap()
@@ -127,7 +127,7 @@ fn real_worktree_handoff_keeps_versions_and_references_without_copying_payloads(
     let initial = json(&tree, &["brief", "--json"]);
     assert_eq!(initial["task"]["goal"], "修改指定文件");
     assert_eq!(initial["task"]["scope"][0], "src.txt");
-    assert_eq!(initial["branch"], "shifu/worker-a");
+    assert_eq!(initial["branch"], "bca/worker-a");
     assert_eq!(initial["head"], initial["task"]["base_commit"]);
     fs::write(tree.join("src.txt"), "agent A result\n").unwrap();
     json(
@@ -190,7 +190,7 @@ fn list_shows_each_goal_and_marks_workspaces_nobody_registered() {
             .unwrap()["goal"]
             .clone()
     };
-    assert_eq!(goal("shifu/recorded"), "修改指定文件");
+    assert_eq!(goal("bca/recorded"), "修改指定文件");
     assert!(goal("bare").is_null());
 
     let text = String::from_utf8(run(&repo.root, &["list"]).stdout).unwrap();
@@ -200,7 +200,7 @@ fn list_shows_each_goal_and_marks_workspaces_nobody_registered() {
             .unwrap()
             .to_string()
     };
-    assert!(line("shifu/recorded").ends_with("\t修改指定文件"));
+    assert!(line("bca/recorded").ends_with("\t修改指定文件"));
     assert!(line("bare").ends_with("\t（没有任务记录）"));
     assert!(text.trim_end().ends_with("workspace init --goal … --scope … 补登记。"));
 }
@@ -486,7 +486,7 @@ fn creating_a_workspace_warns_when_an_active_one_already_covers_the_same_files()
     let (_a, _) = repo.scoped("style-a", "app/src");
     let (_b, out) = repo.scoped("style-b", "app/src/style.css");
     let warning = String::from_utf8_lossy(&out.stderr);
-    assert!(warning.contains("shifu/style-a"), "{warning}");
+    assert!(warning.contains("bca/style-a"), "{warning}");
     assert!(warning.contains("app/src"), "{warning}");
     let (_c, quiet) = repo.scoped("docs-c", "docs");
     assert!(quiet.stderr.is_empty(), "{}", String::from_utf8_lossy(&quiet.stderr));
@@ -499,7 +499,7 @@ fn a_branch_that_landed_as_one_squashed_commit_counts_as_finished() {
     fs::write(done.join("src.txt"), "squashed work\n").unwrap();
     commit_all(&done, "work");
     // What a pull request merged with "squash" leaves behind: the same change as a new commit on main.
-    git(&repo.root, &["merge", "-q", "--squash", "shifu/squashed"]);
+    git(&repo.root, &["merge", "-q", "--squash", "bca/squashed"]);
     git(&repo.root, &["commit", "-q", "-m", "work (#1)"]);
 
     let (_next, out) = repo.scoped("follow-up", "src.txt");
@@ -510,7 +510,7 @@ fn a_branch_that_landed_as_one_squashed_commit_counts_as_finished() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|r| r["branch"] == "shifu/squashed")
+        .find(|r| r["branch"] == "bca/squashed")
         .unwrap();
     assert!(
         !row["reasons"].as_array().unwrap().contains(&Value::from("unmerged")),
@@ -522,7 +522,7 @@ fn a_branch_that_landed_as_one_squashed_commit_counts_as_finished() {
     fs::write(live.join("src.txt"), "not on main\n").unwrap();
     commit_all(&live, "more");
     let plan = json(&repo.root, &["plan", "--base", "main", "--json"]);
-    let row = plan.as_array().unwrap().iter().find(|r| r["branch"] == "shifu/live").unwrap();
+    let row = plan.as_array().unwrap().iter().find(|r| r["branch"] == "bca/live").unwrap();
     assert!(row["reasons"].as_array().unwrap().contains(&Value::from("unmerged")), "{row}");
 }
 
@@ -547,7 +547,7 @@ fn merge_lands_every_ready_branch_and_folds_their_changelog_notes_without_touchi
 
     let report = json(&repo.root, &["merge", "--json"]);
     let merged: Vec<_> = report["merged"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
-    assert_eq!(merged, ["shifu/feat-a", "shifu/feat-b"]);
+    assert_eq!(merged, ["bca/feat-a", "bca/feat-b"]);
     assert_eq!(report["main_updated"], true);
     assert!(repo.root.join("a.txt").exists() && repo.root.join("b.txt").exists());
     assert!(!repo.root.join("c.txt").exists());
@@ -557,7 +557,7 @@ fn merge_lands_every_ready_branch_and_folds_their_changelog_notes_without_touchi
     let at = log.find(&head).expect("today's heading");
     assert!(at < log.find("## 01-01").unwrap());
     assert!(log[at..].contains("- 新增 A") && log[at..].contains("- 新增 B"), "{log}");
-    assert!(!repo.root.join("changelog.d").join("shifu-feat-a.md").exists());
+    assert!(!repo.root.join("changelog.d").join("bca-feat-a.md").exists());
     // Running again finds nothing new to merge.
     let again = json(&repo.root, &["merge", "--json"]);
     assert!(again["merged"].as_array().unwrap().is_empty());
@@ -589,10 +589,10 @@ fn merge_skips_conflicts_failed_checks_and_branches_changed_after_ready() {
         report[k].as_array().unwrap().iter().map(|v| v["branch"].as_str().unwrap_or(v.as_str().unwrap_or("")).to_owned()).collect()
     };
     assert_eq!(report["merged"].as_array().unwrap().len(), 1);
-    assert!(names("conflicts").iter().any(|n| n == "shifu/second") || names("conflicts").iter().any(|n| n == "shifu/first"));
+    assert!(names("conflicts").iter().any(|n| n == "bca/second") || names("conflicts").iter().any(|n| n == "bca/first"));
     assert_eq!(report["conflicts"][0]["files"][0], "src.txt");
-    assert_eq!(names("changed_after_ready"), ["shifu/moved"]);
-    assert_eq!(names("check_failed"), ["shifu/broken"]);
+    assert_eq!(names("changed_after_ready"), ["bca/moved"]);
+    assert_eq!(names("check_failed"), ["bca/broken"]);
     assert!(!repo.root.join("d.txt").exists());
     assert_eq!(git(&repo.root, &["status", "--porcelain"]), "");
 }
@@ -621,7 +621,7 @@ fn changelog_notes_follow_the_existing_heading_style_and_new_workspaces_get_the_
     commit_all(&repo.root, "changelog");
     let rules = repo.dir.join("private-rules.md");
     fs::write(&rules, "# rules\n").unwrap();
-    git(&repo.root, &["config", "shifu.rules", rules.to_str().unwrap()]);
+    git(&repo.root, &["config", "bca.rules", rules.to_str().unwrap()]);
     let (a, _) = repo.scoped("feat-a", "a.txt");
     let agents = fs::read_to_string(a.join("AGENTS.md")).unwrap();
     assert!(agents.contains(rules.to_str().unwrap()), "{agents}");
@@ -630,7 +630,7 @@ fn changelog_notes_follow_the_existing_heading_style_and_new_workspaces_get_the_
     assert_eq!(git(&a, &["status", "--porcelain"]), "");
     fs::write(a.join("a.txt"), "work\n").unwrap();
     fs::create_dir_all(a.join("changelog.d")).unwrap();
-    fs::write(a.join("changelog.d/shifu-feat-a.md"), "- 新增 A\n- Adds A\n").unwrap();
+    fs::write(a.join("changelog.d/bca-feat-a.md"), "- 新增 A\n- Adds A\n").unwrap();
     commit_all(&a, "a");
     ready(&a);
     json(&repo.root, &["merge", "--json"]);

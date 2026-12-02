@@ -9,11 +9,11 @@ COPY remote/crypto/src ./remote/crypto/src
 RUN cargo build --locked --release --manifest-path remote/Cargo.toml
 
 FROM debian:bookworm-slim
-RUN useradd --uid 10001 --create-home shifu && mkdir /data && chown shifu /data
-COPY --from=build /src/remote/target/release/shifu-remote /usr/local/bin/shifu-remote
+RUN useradd --uid 10001 --create-home bca && mkdir /data && chown bca /data
+COPY --from=build /src/remote/target/release/bca-remote /usr/local/bin/bca-remote
 COPY remote/web-dist /web
-USER shifu
-ENV SHIFU_REMOTE_HOME=/data/runtime
+USER bca
+ENV BCA_REMOTE_HOME=/data/runtime
 EXPOSE 8080
-ENTRYPOINT ["shifu-remote"]
+ENTRYPOINT ["bca-remote"]
 CMD ["relay", "--bind", "0.0.0.0", "--port", "8080", "--web-root", "/web", "--key-file", "/data/join-key"]

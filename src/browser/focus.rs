@@ -1,4 +1,4 @@
-//! A visible (`--show`) Shifu Chrome activates itself when it starts and may again when it opens a window.
+//! A visible (`--show`) BC Agents Chrome activates itself when it starts and may again when it opens a window.
 //! Chrome has no launch option against that, so while a command for a visible session runs, this watches the
 //! frontmost app and hands the foreground straight back when the agent's own Chrome took it.
 use std::process::Command;

@@ -1,4 +1,4 @@
-//! agent 文件：`<SHIFU_HOME>/agents/<name>.json`，原子写入；命名规则。
+//! agent 文件：`<BCA_HOME>/agents/<name>.json`，原子写入；命名规则。
 
 use crate::status::Status;
 use serde::{Deserialize, Serialize};
@@ -23,7 +23,7 @@ pub enum Kind {
     Qwen,
     /// opencode (`opencode-ai`): status through a plugin named in `OPENCODE_CONFIG_CONTENT`, the user's config untouched.
     OpenCode,
-    /// Pi (`@mariozechner/pi-coding-agent`): the user's own `pi`, with Shifu's status extension added by `--extension`.
+    /// Pi (`@mariozechner/pi-coding-agent`): the user's own `pi`, with BC Agents' status extension added by `--extension`.
     Pi,
     Other,
 }
@@ -114,7 +114,7 @@ impl Agent {
     }
 }
 
-/// 刚开或刚恢复时写到窗格 `@shifu_status` 上的状态（标签栏圆点用）。
+/// 刚开或刚恢复时写到窗格 `@bca_status` 上的状态（标签栏圆点用）。
 /// 「其他」类命令没有 hook，之后不会再有人改它，所以直接标运行中，和侧栏的 `effective_status` 一致。
 pub fn initial_tab_status(kind: Kind) -> Status {
     match kind {
@@ -136,15 +136,15 @@ pub fn now_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-pub fn shifu_home() -> PathBuf {
-    match std::env::var_os("SHIFU_HOME") {
+pub fn bca_home() -> PathBuf {
+    match std::env::var_os("BCA_HOME") {
         Some(p) if !p.is_empty() => PathBuf::from(p),
-        _ => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".shifu"),
+        _ => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".bca"),
     }
 }
 
 fn agents_dir() -> PathBuf {
-    shifu_home().join("agents")
+    bca_home().join("agents")
 }
 
 /// 名字只留 `[A-Za-z0-9._-]`，其他换成 `-`；连续的 `-` 合并，开头的 `-`、`.` 和结尾的 `-` 去掉，空了用 `agent`。
@@ -180,7 +180,7 @@ pub fn make_name(command: &str, cwd: &Path, taken: &[String]) -> String {
         .expect("无限序列一定有空位")
 }
 
-/// The one rule for an agent name, wherever it comes from (a hook's `SHIFU_ID`, the app, the command line, a record
+/// The one rule for an agent name, wherever it comes from (a hook's `BCA_ID`, the app, the command line, a record
 /// on disk): letters, digits, `.`, `_` and `-`, not starting with `.` or `-`. So it is a plain file name in
 /// `agents/` and `inbox/` (never `.`, `..`, a path or a hidden file) and never read as an option by tmux.
 pub fn is_safe_name(name: &str) -> bool {
@@ -264,7 +264,7 @@ pub fn save_new(agent: &Agent) -> Res<bool> {
 }
 
 /// Picks a free name and writes its record in one step under the agents lock, so two launches at the same moment
-/// (two app windows, the app and `shifu new`) cannot both take it: the second sees the first's file. The file
+/// (two app windows, the app and `bca new`) cannot both take it: the second sees the first's file. The file
 /// itself is created exclusively, in case a writer that does not take the lock got there first. `also_taken`:
 /// names that are not free though no record has them.
 ///
@@ -400,7 +400,7 @@ pub fn list() -> (Vec<Agent>, Vec<String>) {
         }
         match fs::read_to_string(&path) {
             Ok(text) => match serde_json::from_str::<Agent>(&text) {
-                // A record whose name is not one Shifu makes would be joined into paths and tmux commands: left out.
+                // A record whose name is not one BC Agents makes would be joined into paths and tmux commands: left out.
                 Ok(agent) if !is_safe_name(&agent.name) => problems.push(crate::trf!(
                     "{} 里的名字 {:?} 不合法，已跳过",
                     "{} names the conversation {:?}, which is not a valid name; skipped",
@@ -534,7 +534,7 @@ mod tests {
 
     #[test]
     fn load_save_remove_and_launch_refuse_unsafe_names() {
-        // Refused before any path is built: nothing under SHIFU_HOME is read, written or deleted.
+        // Refused before any path is built: nothing under BCA_HOME is read, written or deleted.
         for bad in [".", "..", "../x", "../agents/x", ".x", "a/b"] {
             assert!(load(bad).is_err(), "load {bad:?}");
             assert!(remove(bad).is_err(), "remove {bad:?}");
@@ -549,7 +549,7 @@ mod tests {
     #[test]
     fn threads_saving_one_record_never_publish_a_partial_file() {
         use std::sync::atomic::{AtomicBool, Ordering};
-        let dir = std::env::temp_dir().join(format!("shifu-agent-saves-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-agent-saves-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let path = dir.join("claude-x.json");
         let done = AtomicBool::new(false);
@@ -616,7 +616,7 @@ mod tests {
 
     #[test]
     fn a_question_comes_before_an_older_finished_turn() {
-        // `shifu jump` goes to the first one: the question blocks on the user, the result can wait.
+        // `bca jump` goes to the first one: the question blocks on the user, the result can wait.
         let mut asking = sample("asking", Status::NeedsReply, 50, "%1");
         asking.waiting_for = Some("**要我现在合并吗？**".into());
         let mut done = sample("done", Status::NeedsReply, 10, "%2");

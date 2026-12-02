@@ -10,7 +10,7 @@
  * timers), the first diff already holds the later keys and each later diff types its own key again (11-10:
  * example51759 came out as example55175599).
  *
- * Recorded in Shifu (11-10), Apple Pinyin punctuation comes the other way round: `input` first, then the 229
+ * Recorded in BC Agents (11-10), Apple Pinyin punctuation comes the other way round: `input` first, then the 229
  * keydown. xterm.js types that `input` itself (no key down yet), and the keydown after it starts a diff that a quickly
  * following character lands in, so that character went out twice; the old timer check here, reset by that late
  * keydown, sent the punctuation itself twice too (，，。。).

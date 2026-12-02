@@ -270,7 +270,7 @@ interface Card {
   /** Defaults to the rows' own count; the task cards count finished tasks they no longer list. */
   done?: number;
   total?: number;
-  /** A Shifu task's card: its 终点／重点 show under the title, and opening it offers editing and telling. */
+  /** A BC Agents task's card: its 终点／重点 show under the title, and opening it offers editing and telling. */
   goal?: { id: string; parsed: ParsedTaskGoal; text: string; readError?: string };
 }
 

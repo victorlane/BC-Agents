@@ -10,9 +10,9 @@ export async function createService({ home, endpoint, connect, providerOptions, 
   await mkdir(home, { recursive: true, mode: 0o700 });
   if (!(await lstat(home)).isDirectory()) throw new Error('运行目录必须是真实目录。');
   const socketPath = join(home, 'browser.sock');
-  if (Buffer.byteLength(socketPath) > 100) throw new Error('运行目录路径过长，请用较短的SHIFU_BROWSER_HOME。');
+  if (Buffer.byteLength(socketPath) > 100) throw new Error('运行目录路径过长，请用较短的BCA_BROWSER_HOME。');
   const lockPath = join(home, 'runtime.lock');
-  const marker = { kind: 'shifu-browser-v1', pid: process.pid, nonce: randomUUID() };
+  const marker = { kind: 'bca-browser-v1', pid: process.pid, nonce: randomUUID() };
   try {
     const previous = JSON.parse(await readFile(lockPath, 'utf8'));
     if (previous.kind !== marker.kind || !Number.isInteger(previous.pid)) throw new Error('运行锁格式不明，未触碰原文件。');

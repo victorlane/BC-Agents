@@ -21,8 +21,8 @@ const fail = code => { throw Object.assign(new Error(code), { code }); };
 async function badge() {
   await chrome.action.setBadgeText({ text: autoEnabled ? port ? 'AUTO' : '!' : '' });
   await chrome.action.setTitle({ title: autoEnabled
-    ? port ? 'Shifu 自动接入已开启；点击暂停全部连接' : 'Shifu 连接未就绪；点击重试'
-    : 'Shifu 自动接入已暂停；点击开启' });
+    ? port ? 'BC Agents 自动接入已开启；点击暂停全部连接' : 'BC Agents 连接未就绪；点击重试'
+    : 'BC Agents 自动接入已暂停；点击开启' });
 }
 
 function publish() {
@@ -115,7 +115,7 @@ async function connect() {
   if (port) return;
   if (connecting) return connecting;
   connecting = new Promise((resolve, reject) => {
-    const candidate = chrome.runtime.connectNative('dev.longado.shifu.browser');
+    const candidate = chrome.runtime.connectNative('eu.bmlabs.bcagents.browser');
     const timer = setTimeout(() => { candidate.disconnect(); reject(new Error('HOST_TIMEOUT')); }, 8000);
     candidate.onMessage.addListener(message => {
       if (message.kind === 'ready') {

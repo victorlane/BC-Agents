@@ -27,12 +27,12 @@ describe("progressText", () => {
 });
 
 describe("release notes", () => {
-  const notes = "Shifu now **updates itself**.\nRestart when asked.\n\n- Run `shifu doctor`\n  to check\n- <b>not html</b>\n\n## Fixes\nDone.";
+  const notes = "BC Agents now **updates itself**.\nRestart when asked.\n\n- Run `bca doctor`\n  to check\n- <b>not html</b>\n\n## Fixes\nDone.";
   it("keeps paragraphs, bullets, code and bold apart", () => {
     expect(parseNotes(notes)).toEqual([
-      { kind: "p", spans: [{ kind: "text", text: "Shifu now " }, { kind: "bold", text: "updates itself" }, { kind: "text", text: ". Restart when asked." }] },
+      { kind: "p", spans: [{ kind: "text", text: "BC Agents now " }, { kind: "bold", text: "updates itself" }, { kind: "text", text: ". Restart when asked." }] },
       { kind: "ul", items: [
-        [{ kind: "text", text: "Run " }, { kind: "code", text: "shifu doctor" }, { kind: "text", text: " to check" }],
+        [{ kind: "text", text: "Run " }, { kind: "code", text: "bca doctor" }, { kind: "text", text: " to check" }],
         [{ kind: "text", text: "<b>not html</b>" }],
       ] },
       { kind: "p", spans: [{ kind: "bold", text: "Fixes" }] },
@@ -49,7 +49,7 @@ describe("release notes", () => {
     const shape = (n: Node): unknown => (n.children.length ? [n.tag, ...n.children.map(shape)] : [n.tag, n.textContent]);
     expect(box.className).toBe("update-notes");
     expect(box.children.map((n) => n.tag)).toEqual(["p", "ul", "p", "p"]);
-    expect(shape(box.children[0])).toEqual(["p", ["span", "Shifu now "], ["strong", "updates itself"], ["span", ". Restart when asked."]]);
-    expect(shape(box.children[1])).toEqual(["ul", ["li", ["span", "Run "], ["code", "shifu doctor"], ["span", " to check"]], ["li", ["span", "<b>not html</b>"]]]);
+    expect(shape(box.children[0])).toEqual(["p", ["span", "BC Agents now "], ["strong", "updates itself"], ["span", ". Restart when asked."]]);
+    expect(shape(box.children[1])).toEqual(["ul", ["li", ["span", "Run "], ["code", "bca doctor"], ["span", " to check"]], ["li", ["span", "<b>not html</b>"]]]);
   });
 });

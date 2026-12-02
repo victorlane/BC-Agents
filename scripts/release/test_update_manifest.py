@@ -21,7 +21,7 @@ spec.loader.exec_module(um)
 
 def package(tag):
     version = um.version_of(tag)
-    return f"Shifu-remote-v{version}-apple-silicon.app.tar.gz"
+    return f"BCAgents-remote-v{version}-apple-silicon.app.tar.gz"
 
 
 def url(tag, repo=um.REPO):
@@ -87,7 +87,7 @@ class Verdict(unittest.TestCase):
         self.assertIsNone(self.verdict("0.4.4-preview.1", "0.4.4-preview.2"))
 
     def test_foreign_or_unreadable_current_refused(self):
-        self.assertIn("names no", um.feed_verdict(manifest("remote-v0.4.1-preview.1", "someone/shifu"),
+        self.assertIn("names no", um.feed_verdict(manifest("remote-v0.4.1-preview.1", "someone/bca"),
                                                   "remote-v0.4.13-preview.1"))
         self.assertIn("names no", um.feed_verdict({"version": "0.4.1"}, "remote-v0.4.13-preview.1"))
 
@@ -99,10 +99,10 @@ class Problems(unittest.TestCase):
 
     def test_foreign_repo(self):
         tag = "remote-v0.4.13-preview.1"
-        for repo in ("someone/shifu", "Nalu-Lab/shifu-fork", "evil/Nalu-Lab"):
+        for repo in ("someone/bca", "victorlane/BC-Agents-fork", "evil/Nalu-Lab"):
             found = um.problems_of(manifest(tag, repo), tag, {package(tag)})
             self.assertEqual(len(found), 1, repo)
-            self.assertIn("not an asset of Nalu-Lab/shifu", found[0])
+            self.assertIn("not an asset of victorlane/BC-Agents", found[0])
 
     def test_other_tag_or_missing_asset(self):
         tag = "remote-v0.4.13-preview.1"

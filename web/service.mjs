@@ -43,7 +43,7 @@ async function tryGuard(home) {
     return () => handle.close();
   }
   if (process.platform === 'linux') {
-    const name = '\0shifu-web-' + createHash('sha256').update(await realpath(home)).digest('hex').slice(0, 40);
+    const name = '\0bca-web-' + createHash('sha256').update(await realpath(home)).digest('hex').slice(0, 40);
     const server = net.createServer();
     await new Promise((resolve, reject) => {
       server.once('error', error => reject(error.code === 'EADDRINUSE' ? busy() : error));
@@ -126,13 +126,13 @@ async function writePrivate(path, text) {
   } catch (error) { await unlink(temporary).catch(() => {}); throw error; }
 }
 
-export async function createService({ home, endpoint, connect, providerOptions, maxReceipts, capacity, allowLocal = process.env.SHIFU_WEB_ALLOW_LOCAL, lookup }) {
+export async function createService({ home, endpoint, connect, providerOptions, maxReceipts, capacity, allowLocal = process.env.BCA_WEB_ALLOW_LOCAL, lookup }) {
   await privateHome(home);
   const egress = new Egress({ allowLocal, lookup }); // Parses the opt-in first, so a bad value fails before anything starts.
   const socketPath = join(home, 'browser.sock');
-  if (Buffer.byteLength(socketPath) > 100) throw new Error(tr('运行目录路径过长，请用较短的SHIFU_WEB_HOME。', 'The runtime folder path is too long; use a shorter SHIFU_WEB_HOME.'));
+  if (Buffer.byteLength(socketPath) > 100) throw new Error(tr('运行目录路径过长，请用较短的BCA_WEB_HOME。', 'The runtime folder path is too long; use a shorter BCA_WEB_HOME.'));
   const lockPath = join(home, 'runtime.lock');
-  const marker = { kind: 'shifu-browser-v1', pid: process.pid, nonce: randomUUID() };
+  const marker = { kind: 'bca-browser-v1', pid: process.pid, nonce: randomUUID() };
   await acquireLock(home, lockPath, socketPath, marker);
   const controlToken = randomBytes(32).toString('hex');
   let provider;

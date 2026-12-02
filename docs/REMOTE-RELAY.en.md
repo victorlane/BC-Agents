@@ -1,4 +1,4 @@
-# Connect to another Mac from local Shifu
+# Connect to another Mac from local BC Agents
 
 This page moved to [docs/REMOTE-RELAY.md](REMOTE-RELAY.md).
 

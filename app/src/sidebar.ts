@@ -70,9 +70,9 @@ export interface SidebarActions {
 
 export type Role = "pm" | "daily";
 
-const HEADER_CAT_KEY = "shifu.headerCat";
+const HEADER_CAT_KEY = "bca.headerCat";
 /** Roles the user took off 我的 Bot. */
-const HIDDEN_ROLES_KEY = "shifu.hiddenRoles";
+const HIDDEN_ROLES_KEY = "bca.hiddenRoles";
 
 const ROLE_ICONS: Record<Role, string> = {
   pm: '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5.5" width="13" height="10" rx="2"/><path d="M6.5 5.5v-2h5v2M2.5 9.5a16 16 0 0 0 13 0M9 9v3"/></svg>',
@@ -743,8 +743,8 @@ export class Sidebar {
     // "deep": a press anywhere in the row moves the window, gaps between the buttons included; the buttons still
     // click, because Tauri's drag script never drags from a button.
     header.dataset.tauriDragRegion = "deep";
-    const brand = el("span", "brand", "Shifu");
-    // The acceptance copy calls itself "Shifu 测试", so it is never taken for the real one.
+    const brand = el("span", "brand", "BC Agents");
+    // The acceptance copy calls itself "BC Agents 测试", so it is never taken for the real one.
     appName().then((n) => (brand.textContent = n)).catch(reportError);
     this.catImage.alt = "";
     this.catImage.draggable = false;

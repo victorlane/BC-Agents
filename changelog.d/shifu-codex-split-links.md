@@ -1,2 +1,0 @@
-- 在 Codex 全屏里，点带下划线的文档标题可以打开 Shifu 文件菜单。右侧面板展开时，点分行路径的任一行也能选中完整文件。
-- Underlined file titles in the full-screen Codex terminal open the Shifu file menu. With a side pane open, either line of a wrapped path selects the full file.

@@ -65,7 +65,7 @@ def run_once(args, now):
 
     if not due:
         return finish("up_to_date")
-    result = subprocess.run([str(args.shifu), "status", "--json"], capture_output=True, text=True, check=True, timeout=30)
+    result = subprocess.run([str(args.bca), "status", "--json"], capture_output=True, text=True, check=True, timeout=30)
     conversations = json.loads(result.stdout)
     mine = [c for c in conversations if c.get("task") == args.task and c.get("cwd") == str(args.role_dir)]
     if any(c["status"] == "running" for c in mine):
@@ -98,7 +98,7 @@ def run_once(args, now):
     save_state(args.state, state)
     prompt = f"开始分析 {key}。按当前目录里的每日分析职责完成这一天，报告保存到 {args.reports / (key + '.md')}。这是自动补跑；只分析指定日期，已有完整报告则不要重复生成。"
     try:
-        sent = subprocess.run([str(args.shifu), "tell", selected["name"], "--from", "定时", prompt],
+        sent = subprocess.run([str(args.bca), "tell", selected["name"], "--from", "定时", prompt],
                               capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired) as error:
         record["outcome"] = "send_unknown"
@@ -117,9 +117,9 @@ def main():
     parser.add_argument("--reports", type=Path, required=True)
     parser.add_argument("--first-day", type=date.fromisoformat, required=True)
     parser.add_argument("--task", default="每日分析")
-    parser.add_argument("--role-dir", type=Path, default=Path.home() / ".shifu/app/daily")
-    parser.add_argument("--shifu", type=Path, default=Path.home() / ".cargo/bin/shifu")
-    parser.add_argument("--state", type=Path, default=Path.home() / ".shifu/daily-analysis-state.json")
+    parser.add_argument("--role-dir", type=Path, default=Path.home() / ".bca/app/daily")
+    parser.add_argument("--bca", type=Path, default=Path.home() / ".cargo/bin/bca")
+    parser.add_argument("--state", type=Path, default=Path.home() / ".bca/daily-analysis-state.json")
     parser.add_argument("--through", type=date.fromisoformat, help="One-off catch-up through this date, including before 09:10")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()

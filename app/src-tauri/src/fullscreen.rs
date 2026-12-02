@@ -43,7 +43,7 @@ pub fn spawn_watcher(app: AppHandle) {
             if *last != inset {
                 *last = inset;
                 if let Err(e) = handle.emit("fullscreen-inset", inset) {
-                    eprintln!("shifu-app: emit fullscreen-inset failed: {e}");
+                    eprintln!("bca-app: emit fullscreen-inset failed: {e}");
                 }
             }
         });

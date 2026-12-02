@@ -1,4 +1,4 @@
-# Releasing Shifu
+# Releasing BC Agents
 
 How a release is built, signed, notarized and published, which secrets it needs, how to rotate them, and what to do
 when something fails. The scripts are the source of truth: `.github/workflows/release.yml`,
@@ -31,7 +31,7 @@ Nothing is public until the draft is published. A broken draft can simply be del
 
 `update-feed.yml` runs `scripts/release/update-manifest.py feed`, which puts a release on the feed only if:
 
-- its `latest.json` names a package that is an asset of `Nalu-Lab/shifu` at that tag, with a signature;
+- its `latest.json` names a package that is an asset of `victorlane/BC-Agents` at that tag, with a signature;
 - it is not older than the release the feed offers now. Releases are ordered by tag, preview number included
   (`0.4.4-preview.1` < `0.4.4-preview.2` < `0.4.4` < `0.4.10-preview.1`); `latest.json` itself says only `0.4.4`, so
   the current release is read from its package URL. The same tag again is accepted (to refresh its notes).
@@ -64,33 +64,33 @@ a new hash).
 | Mode | Secrets | Signature | Gatekeeper on first open |
 | --- | --- | --- | --- |
 | Developer ID, notarized | all five `APPLE_*` below | `Developer ID Application: … (TEAMID)`, hardened runtime, secure timestamp, notarized, stapled | opens after one "downloaded from the internet" question |
-| Self-signed (0.4.1 – 0.4.6) | `SHIFU_RELEASE_P12`, `SHIFU_RELEASE_P12_PASSWORD` | "Shifu Release Signing", hardened runtime, no timestamp | blocked until allowed in Privacy & Security |
+| Self-signed (0.4.1 – 0.4.6) | `BCA_RELEASE_P12`, `BCA_RELEASE_P12_PASSWORD` | "BC Agents Release Signing", hardened runtime, no timestamp | blocked until allowed in Privacy & Security |
 | Ad-hoc | none | `-` | blocked; permissions lost on every update |
 
 Some but not all of the five Apple secrets is an error, not a fallback. Once the first notarized release is out, set
-the repository **variable** `SHIFU_REQUIRE_NOTARIZATION` to `true` (Settings → Secrets and variables → Actions →
+the repository **variable** `BCA_REQUIRE_NOTARIZATION` to `true` (Settings → Secrets and variables → Actions →
 Variables): the workflow then refuses to build without the Apple secrets, because a release that went back to the
 self-signed certificate would cost every user their Computer Use permissions again.
 
 Every certificate signature (self-signed or Developer ID) is applied inside out by `package.sh`:
 
-1. `Shifu Computer Use.app` (`native/computer-use-macos/build-app.sh`, with
-   `native/computer-use-macos/ShifuComputerUse.entitlements`); notarized and stapled on its own before it is copied
-   anywhere, so the copy inside Shifu.app, the zip's `helpers/` and an installed one are the same bytes.
-2. Every Mach-O file in `Shifu.app/Contents/Resources` except the helper: `bin/shifu`, `bin/tmux`,
-   `remote/shifu-remote` (Tauri leaves them with the linker's ad-hoc signature, which notarization refuses).
-3. `Shifu.app` itself, with `app/src-tauri/entitlements/Shifu.entitlements`.
-4. The zip's `bin/shifu` and `bin/tmux` are copies of the signed ones in the app (same cdhash, so notarizing the app
+1. `BC Agents Computer Use.app` (`native/computer-use-macos/build-app.sh`, with
+   `native/computer-use-macos/BcaComputerUse.entitlements`); notarized and stapled on its own before it is copied
+   anywhere, so the copy inside BC Agents.app, the zip's `helpers/` and an installed one are the same bytes.
+2. Every Mach-O file in `BC Agents.app/Contents/Resources` except the helper: `bin/bca`, `bin/tmux`,
+   `remote/bca-remote` (Tauri leaves them with the linker's ad-hoc signature, which notarization refuses).
+3. `BC Agents.app` itself, with `app/src-tauri/entitlements/BCAgents.entitlements`.
+4. The zip's `bin/bca` and `bin/tmux` are copies of the signed ones in the app (same cdhash, so notarizing the app
    covers them; a bare executable cannot carry a stapled ticket, Gatekeeper looks it up online). Any Mach-O that a
    dependency of `bin/web` might bring is signed too.
-5. Shifu.app and `bin/` go to Apple in one submission; the ticket is stapled to Shifu.app.
+5. BC Agents.app and `bin/` go to Apple in one submission; the ticket is stapled to BC Agents.app.
 
 `package.sh` reads these variables (the workflow sets them; you can set them for a local run):
 
 | Variable | Meaning |
 | --- | --- |
-| `SHIFU_RELEASE_IDENTITY` | codesign identity; unset or `-` = ad-hoc. A `Developer ID Application: … (TEAMID)` identity also gets `--timestamp`, and its team id is compiled into the app as `SHIFU_APPLE_TEAM_ID` (see [Computer Use helper](#the-computer-use-helper-after-the-switch)). |
-| `SHIFU_NOTARY_KEY`, `SHIFU_NOTARY_KEY_ID`, `SHIFU_NOTARY_ISSUER` | path of the App Store Connect API key (`.p8`), its key id, its issuer id. All three or none; they require a Developer ID identity. |
+| `BCA_RELEASE_IDENTITY` | codesign identity; unset or `-` = ad-hoc. A `Developer ID Application: … (TEAMID)` identity also gets `--timestamp`, and its team id is compiled into the app as `BCA_APPLE_TEAM_ID` (see [Computer Use helper](#the-computer-use-helper-after-the-switch)). |
+| `BCA_NOTARY_KEY`, `BCA_NOTARY_KEY_ID`, `BCA_NOTARY_ISSUER` | path of the App Store Connect API key (`.p8`), its key id, its issuer id. All three or none; they require a Developer ID identity. |
 
 It unsets `APPLE_API_KEY`, `APPLE_API_ISSUER`, `APPLE_API_KEY_PATH`, `APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID`
 before `tauri build`, because Tauri notarizes on its own when it sees them; here notarization happens once, after
@@ -107,17 +107,17 @@ Repository → Settings → Secrets and variables → Actions → New repository
 | `APPLE_API_KEY_P8` | the App Store Connect API key file `AuthKey_<KEYID>.p8`: either its text as is (`-----BEGIN PRIVATE KEY-----` …) or its base64. |
 | `APPLE_API_KEY_ID` | the key's id, 10 characters, e.g. `2X9R4HXF34` (also in the file name). |
 | `APPLE_API_ISSUER_ID` | the issuer id shown above the key list, a UUID such as `57246542-96fe-1a63-e053-0824d011072a`. |
-| `SHIFU_RELEASE_P12`, `SHIFU_RELEASE_P12_PASSWORD` | the old self-signed certificate. Keep them until the first notarized release is published, then they can be deleted. |
+| `BCA_RELEASE_P12`, `BCA_RELEASE_P12_PASSWORD` | the old self-signed certificate. Keep them until the first notarized release is published, then they can be deleted. |
 | `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | the in-app updater's minisign key (unchanged by any of this). |
 
 With `gh` (from a machine where you are logged in as an admin of the repository):
 
 ```sh
-base64 -i developer-id.p12 | gh secret set APPLE_DEVELOPER_ID_P12 -R Nalu-Lab/shifu
-gh secret set APPLE_DEVELOPER_ID_P12_PASSWORD -R Nalu-Lab/shifu     # paste, Enter
-gh secret set APPLE_API_KEY_P8 -R Nalu-Lab/shifu < AuthKey_XXXXXXXXXX.p8
-gh secret set APPLE_API_KEY_ID -R Nalu-Lab/shifu --body XXXXXXXXXX
-gh secret set APPLE_API_ISSUER_ID -R Nalu-Lab/shifu --body 00000000-0000-0000-0000-000000000000
+base64 -i developer-id.p12 | gh secret set APPLE_DEVELOPER_ID_P12 -R victorlane/BC-Agents
+gh secret set APPLE_DEVELOPER_ID_P12_PASSWORD -R victorlane/BC-Agents     # paste, Enter
+gh secret set APPLE_API_KEY_P8 -R victorlane/BC-Agents < AuthKey_XXXXXXXXXX.p8
+gh secret set APPLE_API_KEY_ID -R victorlane/BC-Agents --body XXXXXXXXXX
+gh secret set APPLE_API_ISSUER_ID -R victorlane/BC-Agents --body 00000000-0000-0000-0000-000000000000
 ```
 
 ### Getting the Developer ID certificate
@@ -128,9 +128,9 @@ certificates).
 1. Make a private key and a certificate signing request (CSR), once:
 
    ```sh
-   mkdir -p ~/.shifu/signing/apple && cd ~/.shifu/signing/apple && umask 077
+   mkdir -p ~/.bca/signing/apple && cd ~/.bca/signing/apple && umask 077
    openssl req -new -newkey rsa:2048 -nodes -keyout developer-id.key -out developer-id.csr \
-     -subj "/CN=Shifu Developer ID/C=US"
+     -subj "/CN=BC Agents Developer ID/C=US"
    ```
 
    `developer-id.key` never leaves this folder except inside the password-protected `.p12`.
@@ -140,7 +140,7 @@ certificates).
 3. Turn the `.cer` and the key into a `.p12`:
 
    ```sh
-   cd ~/.shifu/signing/apple
+   cd ~/.bca/signing/apple
    openssl x509 -inform DER -in ~/Downloads/developerID_application.cer -out developer-id.pem
    curl -fsSLO https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
    openssl x509 -inform DER -in DeveloperIDG2CA.cer -out DeveloperIDG2CA.pem
@@ -161,28 +161,28 @@ certificates).
 ### Getting the App Store Connect API key
 
 appstoreconnect.apple.com → Users and Access → **Integrations** → App Store Connect API → **Team Keys** → **+** (the
-first time: Request Access, which the Account Holder accepts) → name `Shifu notarization`, access **Developer** →
+first time: Request Access, which the Account Holder accepts) → name `BC Agents notarization`, access **Developer** →
 Generate. Download `AuthKey_<KEYID>.p8` (it can be downloaded only once), note the **Key ID** and the **Issuer ID**
 shown above the list.
 
 ## Entitlements
 
 Hardened runtime forbids JIT, unsigned executable memory, `DYLD_*` variables and loading libraries not signed by
-Apple or the same team, unless an entitlement allows it. Shifu needs none of those exceptions; both entitlements
+Apple or the same team, unless an entitlement allows it. BC Agents needs none of those exceptions; both entitlements
 files are empty dictionaries with the reasons written inside:
 
-- `app/src-tauri/entitlements/Shifu.entitlements` (also `bundle.macOS.entitlements` in `tauri.conf.json`, with
+- `app/src-tauri/entitlements/BCAgents.entitlements` (also `bundle.macOS.entitlements` in `tauri.conf.json`, with
   `hardenedRuntime: true`, so a local `build:desktop` signs the same way). WKWebView's JavaScript JIT runs in Apple's
-  WebContent process, not in Shifu, so no `com.apple.security.cs.allow-jit`. No third-party dylibs, so no
+  WebContent process, not in BC Agents, so no `com.apple.security.cs.allow-jit`. No third-party dylibs, so no
   `disable-library-validation`. The osascript calls (closed-lid setting, the updater's privileged install) are
   `do shell script … with administrator privileges` inside osascript and send no Apple Event to another app, so no
   `com.apple.security.automation.apple-events`.
-- `native/computer-use-macos/ShifuComputerUse.entitlements`. Accessibility and Screen Recording are TCC permissions,
+- `native/computer-use-macos/BcaComputerUse.entitlements`. Accessibility and Screen Recording are TCC permissions,
   not entitlements. The helper sends no Apple Events. The private symbols it resolves with `dlopen`/`dlsym` come from
   Apple's own frameworks (SkyLight, HIServices), which pass library validation.
-- `bin/shifu`, `bin/tmux`, `remote/shifu-remote` are signed with the hardened runtime and no entitlements.
+- `bin/bca`, `bin/tmux`, `remote/bca-remote` are signed with the hardened runtime and no entitlements.
 
-Note that hardened runtime makes dyld drop `DYLD_*` variables from Shifu's own environment, so they do not reach the
+Note that hardened runtime makes dyld drop `DYLD_*` variables from BC Agents' own environment, so they do not reach the
 agents it starts either. Add a key only with its reason next to it, and test it as below.
 
 ### Testing hardened runtime locally
@@ -190,19 +190,19 @@ agents it starts either. Add a key only with its reason next to it, and test it 
 No Apple account is needed: the local identity behaves the same as far as the runtime is concerned.
 
 ```sh
-bash scripts/local-signing.sh create          # once: "Shifu Local Signing" in the login keychain
-SHIFU_RELEASE_IDENTITY="Shifu Local Signing" bash scripts/release/package.sh remote-v0.0.0-preview.1
+bash scripts/local-signing.sh create          # once: "BC Agents Local Signing" in the login keychain
+BCA_RELEASE_IDENTITY="BC Agents Local Signing" bash scripts/release/package.sh remote-v0.0.0-preview.1
 ```
 
-Then run a copy as a separate instance, without touching the Shifu you use: copy `Shifu.app` into a `.noindex`
-folder, set its `CFBundleIdentifier` to a test id (e.g. `dev.longado.shifu.hr1`, so WebKit storage stays apart) and
-re-sign the bundle (`codesign --force --sign "Shifu Local Signing" --options runtime --entitlements
-app/src-tauri/entitlements/Shifu.entitlements <copy>`), then start `<copy>/Contents/MacOS/shifu-app` with
-`HOME=<tmp>/home SHIFU_APP_HOME=<tmp>/apphome SHIFU_APP_SOCKET=<unique> SHIFU_TMUX=<copy>/Contents/Resources/bin/tmux`
-and a fake `claude` first on `PATH`. Check the window, the first-run screen, a started session, `shifu status` with
-the bundled CLI, a `shifu hook claude Stop` (notifications; register the copy with `lsregister -f` first or
-notifications fall back to Terminal's id), and `shifu computer doctor` / `get-app-state --app pid:<PID>` with
-`SHIFU_COMPUTER_HELPER` pointing at a hardened helper copy outside the app bundle. Quit the copy by PID, kill its tmux
+Then run a copy as a separate instance, without touching the BC Agents you use: copy `BC Agents.app` into a `.noindex`
+folder, set its `CFBundleIdentifier` to a test id (e.g. `eu.bmlabs.bcagents.hr1`, so WebKit storage stays apart) and
+re-sign the bundle (`codesign --force --sign "BC Agents Local Signing" --options runtime --entitlements
+app/src-tauri/entitlements/BCAgents.entitlements <copy>`), then start `<copy>/Contents/MacOS/bca-app` with
+`HOME=<tmp>/home BCA_APP_HOME=<tmp>/apphome BCA_APP_SOCKET=<unique> BCA_TMUX=<copy>/Contents/Resources/bin/tmux`
+and a fake `claude` first on `PATH`. Check the window, the first-run screen, a started session, `bca status` with
+the bundled CLI, a `bca hook claude Stop` (notifications; register the copy with `lsregister -f` first or
+notifications fall back to Terminal's id), and `bca computer doctor` / `get-app-state --app pid:<PID>` with
+`BCA_COMPUTER_HELPER` pointing at a hardened helper copy outside the app bundle. Quit the copy by PID, kill its tmux
 server, `lsregister -u` it, and remove `~/Library/{WebKit,Caches}/<test id>`.
 
 ## The switch from the self-signed certificate
@@ -214,21 +214,21 @@ the notarized release in the app like to any other.
 
 **macOS permissions.** TCC ties permissions to the designated requirement, which changes from
 `certificate leaf = H"656f84a1…"` to `anchor apple generic … certificate leaf[subject.OU] = <TEAMID>`. After the
-switch macOS asks once more: Accessibility and Screen Recording for Shifu Computer Use, and possibly folder access
-(Desktop, Documents) for Shifu. Notification permission follows the bundle id and stays. From then on the requirement
+switch macOS asks once more: Accessibility and Screen Recording for BC Agents Computer Use, and possibly folder access
+(Desktop, Documents) for BC Agents. Notification permission follows the bundle id and stays. From then on the requirement
 names the team, not one certificate, so renewing the Developer ID certificate does not ask again.
 
 ### The Computer Use helper after the switch
 
 `app/src-tauri/src/update.rs` replaces an installed helper with the app's copy only when both have the same
 designated requirement. The one exception is this switch: the installed helper satisfies the pinned old requirement
-`identifier "dev.longado.shifu.computer-use" and certificate leaf = H"656f84a16146cebd29c641a87c361defa0c45e53"` and
-the bundled one satisfies `identifier "dev.longado.shifu.computer-use" and anchor apple generic and certificate
+`identifier "eu.bmlabs.bcagents.computer-use" and certificate leaf = H"656f84a16146cebd29c641a87c361defa0c45e53"` and
+the bundled one satisfies `identifier "eu.bmlabs.bcagents.computer-use" and anchor apple generic and certificate
 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate
-leaf[subject.OU] = "<TEAMID>"`, where `<TEAMID>` is compiled into the app from `SHIFU_APPLE_TEAM_ID` at build time
+leaf[subject.OU] = "<TEAMID>"`, where `<TEAMID>` is compiled into the app from `BCA_APPLE_TEAM_ID` at build time
 (the staged copy is checked again before it is moved in). Both checks are `codesign --verify -R=…`, so they rest on
 the signatures, not on what the bundles say about themselves. The previous helper is kept in
-`~/.shifu/computer/backups/app-update-*`, and the app shows one notice that macOS will ask for Accessibility and
+`~/.bca/computer/backups/app-update-*`, and the app shows one notice that macOS will ask for Accessibility and
 Screen Recording again. Helpers with any other signature (built from source, ad-hoc) are left alone, as before.
 
 The docs, site and release notes for the switch shipped with 0.4.7 (#199), the first notarized release; the one-time
@@ -259,7 +259,7 @@ tag (`git push --delete origin <tag>`), fix, tag again.
   `package.sh` signs it (a new binary in `Contents/Resources`, or a native module under `bin/web`) and that the
   helper is still signed by `build-app.sh` with `--options runtime`.
 - **`The signature of the binary is invalid`** after signing: something modified the bundle after `codesign` (e.g. a
-  file written into `Shifu.app`). Sign last; staple only after notarization.
+  file written into `BC Agents.app`). Sign last; staple only after notarization.
 - **HTTP 401 / `Unable to authenticate`**: wrong `APPLE_API_KEY_ID` / `APPLE_API_ISSUER_ID`, a revoked key, or a
   `.p8` that was pasted with lost line breaks (paste its base64 instead).
 - **Agreement errors (HTTP 403)**: the Account Holder has to accept updated agreements on developer.apple.com.
@@ -269,4 +269,4 @@ tag (`git push --delete origin <tag>`), fix, tag again.
 - **`spctl` rejects** with `source=Unnotarized Developer ID`: the stapling step was skipped or ran on another copy.
 
 Do not work around a failed notarization by removing the Apple secrets: that builds a self-signed release and moves
-users back to the old certificate (blocked by `SHIFU_REQUIRE_NOTARIZATION` once set).
+users back to the old certificate (blocked by `BCA_REQUIRE_NOTARIZATION` once set).

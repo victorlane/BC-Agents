@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use shifu::platform::OwnGroup;
+use bca::platform::OwnGroup;
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
@@ -154,7 +154,7 @@ fn probe(cli: &str, dir: &Path) -> Result<Vec<Value>, String> {
         .with_own_group()
         .spawn()
         .map_err(|e| crate::trf!("{cli} 没能启动: {e}", "{cli} did not start: {e}"))?;
-    let request = r#"{"type":"control_request","request_id":"shifu-models","request":{"subtype":"initialize"}}"#;
+    let request = r#"{"type":"control_request","request_id":"bca-models","request":{"subtype":"initialize"}}"#;
     let wrote = child.stdin.as_mut().map(|s| writeln!(s, "{request}"));
     let stdout = child.stdout.take();
     let (tx, rx) = mpsc::channel();
@@ -172,7 +172,7 @@ fn probe(cli: &str, dir: &Path) -> Result<Vec<Value>, String> {
         _ => Err(crate::trf!("{cli} 的输入写不进去", "Could not write to {cli}'s input")),
     };
     // It would wait for a prompt; nothing more is wanted from it or anything it started.
-    shifu::subprocess::kill_and_reap(&mut child, true);
+    bca::subprocess::kill_and_reap(&mut child, true);
     result
 }
 
@@ -218,8 +218,8 @@ fn listing_within(mut command: Command, dir: &Path, timeout: Duration) -> Result
     std::fs::create_dir_all(dir).map_err(|e| format!("create {} failed: {e}", dir.display()))?;
     let name = command.get_program().to_string_lossy().into_owned();
     command.current_dir(dir).stdin(Stdio::null());
-    let limits = shifu::subprocess::Limits { timeout, max_bytes: LISTING_LIMIT, own_group: true };
-    let out = shifu::subprocess::run(&mut command, &limits).map_err(|e| crate::trf!("{name} 没能启动: {e}", "{name} did not start: {e}"))?;
+    let limits = bca::subprocess::Limits { timeout, max_bytes: LISTING_LIMIT, own_group: true };
+    let out = bca::subprocess::run(&mut command, &limits).map_err(|e| crate::trf!("{name} 没能启动: {e}", "{name} did not start: {e}"))?;
     if out.timed_out() {
         return Err(crate::trf!("{name} 没在 {} 秒内回答", "{name} did not answer within {} seconds", timeout.as_secs()));
     }
@@ -255,8 +255,8 @@ pub fn collect(scratch: &Path) -> Vec<AgentModels> {
     let joined = |h: std::thread::JoinHandle<Result<Vec<ModelInfo>, String>>| h.join().unwrap_or_else(|_| Err(crate::tr("探测线程崩了", "The probe thread crashed").to_string()));
     let kimi_file = kimi_config_path();
     let kimi = std::fs::read_to_string(&kimi_file).map_err(|e| crate::trf!("读 {} 失败: {e}", "Could not read {}: {e}", kimi_file.display())).and_then(|t| parse_kimi(&t));
-    let stepfun = serde_json::from_str(shifu::stepfun::MODELS).map_err(|e| e.to_string());
-    let qwen = serde_json::from_str(shifu::qwen::MODELS).map_err(|e| e.to_string());
+    let stepfun = serde_json::from_str(bca::stepfun::MODELS).map_err(|e| e.to_string());
+    let qwen = serde_json::from_str(bca::qwen::MODELS).map_err(|e| e.to_string());
     // An empty OPENCODE_CONFIG_CONTENT keeps opencode from writing a starter ~/.config/opencode/opencode.json.
     let oc_dir = scratch.join("opencode");
     let opencode = std::thread::spawn(move || {
@@ -358,7 +358,7 @@ model = "fast"
     #[test]
     #[ignore]
     fn real_machine() {
-        let dir = std::env::temp_dir().join(format!("shifu-model-probe-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-model-probe-{}", std::process::id()));
         for a in collect(&dir) {
             println!("{} {} {:?} {:?}", a.kind, a.models.len(), a.models.first().map(|m| (&m.label, &m.efforts)), a.error);
         }
@@ -376,7 +376,7 @@ model = "fast"
 
     #[test]
     fn a_listing_reads_both_outputs_and_a_stalled_one_takes_its_children_along() {
-        let root = std::env::temp_dir().join(format!("shifu-models-listing-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("bca-models-listing-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let mut chatty = Command::new("/bin/sh");
         chatty.arg("-c").arg("head -c 300000 /dev/zero >&2; echo a/b");

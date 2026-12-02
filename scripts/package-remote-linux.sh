@@ -16,25 +16,25 @@ mkdir -p "$project_root/target/remote-distribution"
 stage=$(mktemp -d "$project_root/target/remote-distribution/linux.XXXXXX")
 chmod 755 "$stage"
 mkdir "$stage/bin"
-install -m 755 "$build_dir/release/shifu-remote" "$stage/bin/shifu-remote"
+install -m 755 "$build_dir/release/bca-remote" "$stage/bin/bca-remote"
 cp -R "$project_root/remote/web-dist" "$stage/web"
 cp -R "$project_root/remote/deploy" "$stage/deploy"
 cp "$project_root/remote/deploy/README.md" "$stage/使用说明.md"
 printf '%s\n' 'Linux-x86_64' > "$stage/PLATFORM"
-revision=${SHIFU_REMOTE_BUILD_REVISION:-unknown}
+revision=${BCA_REMOTE_BUILD_REVISION:-unknown}
 if [[ ! "$revision" =~ ^([0-9a-f]{40}|unknown)$ ]]; then
-  echo 'SHIFU_REMOTE_BUILD_REVISION必须是完整Git提交号。' >&2
+  echo 'BCA_REMOTE_BUILD_REVISION必须是完整Git提交号。' >&2
   exit 1
 fi
-dirty=${SHIFU_REMOTE_BUILD_DIRTY:-unknown}
+dirty=${BCA_REMOTE_BUILD_DIRTY:-unknown}
 if [[ ! "$dirty" =~ ^([01]|unknown)$ ]]; then
-  echo 'SHIFU_REMOTE_BUILD_DIRTY必须是0或1。' >&2
+  echo 'BCA_REMOTE_BUILD_DIRTY必须是0或1。' >&2
   exit 1
 fi
-minimum_glibc=$(readelf --version-info "$stage/bin/shifu-remote" | sed -n 's/.*Name: GLIBC_\([0-9.]*\).*/\1/p' | sort -V | tail -n 1)
+minimum_glibc=$(readelf --version-info "$stage/bin/bca-remote" | sed -n 's/.*Name: GLIBC_\([0-9.]*\).*/\1/p' | sort -V | tail -n 1)
 printf 'platform=Linux-x86_64\nsource_revision=%s\nsource_dirty=%s\nrustc_version=%s\nminimum_glibc=%s\n' \
   "$revision" "$dirty" "$(rustc --version)" "${minimum_glibc:-not-recorded}" > "$stage/BUILD-INFO"
 (cd "$stage" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
-archive="$project_root/target/remote-distribution/shifu-relay-linux-x86_64-$(date +%Y%m%d-%H%M%S).tar.gz"
+archive="$project_root/target/remote-distribution/bca-relay-linux-x86_64-$(date +%Y%m%d-%H%M%S).tar.gz"
 tar -czf "$archive" -C "$stage" .
 echo "$archive"

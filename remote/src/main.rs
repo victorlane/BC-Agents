@@ -23,8 +23,8 @@ type Result<T> = std::result::Result<T, String>;
 const SERVICE_API: u8 = 2;
 fn help() -> &'static str {
     tr(
-        "Shifu 远程入口\n\nshifu remote start [--port 3842] [--web-root 目录]  后台启动\nshifu remote serve [--port 3842] [--web-root 目录]  前台运行\nshifu remote status                              查看本机入口\nshifu remote code                                在本机显示管理访问码\nshifu remote stop                                停止入口，保留原会话\nshifu remote link https://中继 --key-file 文件      配置内置加密连接\nshifu remote pair                                显示一次性配对地址\nshifu remote devices                             查看待批准与已配对设备\nshifu remote approve 申请ID                       批准配对\nshifu remote revoke 设备ID                        撤销设备\nshifu remote relay help                          中继服务器用法\n\n本机管理页只监听127.0.0.1；配置中继后，其他设备无需安装Tailscale。",
-        "Shifu remote gateway\n\nshifu remote start [--port 3842] [--web-root DIR]   start in the background\nshifu remote serve [--port 3842] [--web-root DIR]   run in the foreground\nshifu remote status                                 show this Mac's gateway\nshifu remote code                                   show the management access code on this Mac\nshifu remote stop                                   stop the gateway; sessions keep running\nshifu remote link https://RELAY --key-file FILE     set up the built-in encrypted connection\nshifu remote pair                                   show a one-time pairing address\nshifu remote devices                                list pending and paired devices\nshifu remote approve REQUEST-ID                     approve a pairing\nshifu remote revoke DEVICE-ID                       revoke a device\nshifu remote relay help                             how to run a relay server\n\nThe management page listens on 127.0.0.1 only; with a relay set up, other devices need no Tailscale.",
+        "BC Agents 远程入口\n\nbca remote start [--port 3842] [--web-root 目录]  后台启动\nbca remote serve [--port 3842] [--web-root 目录]  前台运行\nbca remote status                              查看本机入口\nbca remote code                                在本机显示管理访问码\nbca remote stop                                停止入口，保留原会话\nbca remote link https://中继 --key-file 文件      配置内置加密连接\nbca remote pair                                显示一次性配对地址\nbca remote devices                             查看待批准与已配对设备\nbca remote approve 申请ID                       批准配对\nbca remote revoke 设备ID                        撤销设备\nbca remote relay help                          中继服务器用法\n\n本机管理页只监听127.0.0.1；配置中继后，其他设备无需安装Tailscale。",
+        "BC Agents remote gateway\n\nbca remote start [--port 3842] [--web-root DIR]   start in the background\nbca remote serve [--port 3842] [--web-root DIR]   run in the foreground\nbca remote status                                 show this Mac's gateway\nbca remote code                                   show the management access code on this Mac\nbca remote stop                                   stop the gateway; sessions keep running\nbca remote link https://RELAY --key-file FILE     set up the built-in encrypted connection\nbca remote pair                                   show a one-time pairing address\nbca remote devices                                list pending and paired devices\nbca remote approve REQUEST-ID                     approve a pairing\nbca remote revoke DEVICE-ID                       revoke a device\nbca remote relay help                             how to run a relay server\n\nThe management page listens on 127.0.0.1 only; with a relay set up, other devices need no Tailscale.",
     )
 }
 
@@ -37,10 +37,10 @@ struct Service {
 }
 
 fn home() -> PathBuf {
-    std::env::var_os("SHIFU_REMOTE_HOME")
+    std::env::var_os("BCA_REMOTE_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
-            PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".shifu/remote")
+            PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".bca/remote")
         })
 }
 
@@ -148,7 +148,7 @@ fn request(service: &Service, method: &str, path: &str, code: Option<&str>) -> R
 fn running() -> Result<Service> {
     let saved = service()?;
     let live: Service = serde_json::from_str(&request(&saved, "GET", "/health", None)?)
-        .map_err(|_| tr("该端口不是 Shifu 远程入口。", "That port is not a Shifu remote gateway.").to_string())?;
+        .map_err(|_| tr("该端口不是 BC Agents 远程入口。", "That port is not a BC Agents remote gateway.").to_string())?;
     if saved.pid != live.pid {
         return Err(tr("远程入口状态已过期。", "The remote gateway's state is out of date.").into());
     }
@@ -194,7 +194,7 @@ fn options(args: &[String]) -> Result<(u16, PathBuf)> {
 }
 
 fn run() -> Result<()> {
-    shifu::bridge::default_to_app();
+    bca::bridge::default_to_app();
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str).unwrap_or("help") {
         "manage" => {
@@ -207,8 +207,8 @@ fn run() -> Result<()> {
                 .is_some_and(|a| matches!(a.as_str(), "help" | "--help" | "-h"))
             {
                 println!("{}", tr(
-                    "shifu remote relay --port 3843 --key-file 接入凭证文件 --web-root 网页目录 [--bind 127.0.0.1]\n公网部署使用HTTPS反向代理。接入凭证不存在时自动生成，不打印到日志。",
-                    "shifu remote relay --port 3843 --key-file CREDENTIAL-FILE --web-root WEB-DIR [--bind 127.0.0.1]\nOn a public server, put it behind an HTTPS reverse proxy. A missing access credential is generated, and never printed to the log."
+                    "bca remote relay --port 3843 --key-file 接入凭证文件 --web-root 网页目录 [--bind 127.0.0.1]\n公网部署使用HTTPS反向代理。接入凭证不存在时自动生成，不打印到日志。",
+                    "bca remote relay --port 3843 --key-file CREDENTIAL-FILE --web-root WEB-DIR [--bind 127.0.0.1]\nOn a public server, put it behind an HTTPS reverse proxy. A missing access credential is generated, and never printed to the log."
                 ));
                 return Ok(());
             }
@@ -226,7 +226,7 @@ fn run() -> Result<()> {
                 }
             }
             let (port, web) = options(&rest)?;
-            let key_file=key_file.ok_or(tr("用法: shifu remote relay --port 3843 --key-file 文件 [--web-root 网页目录] [--bind 监听地址]", "Usage: shifu remote relay --port 3843 --key-file FILE [--web-root WEB-DIR] [--bind ADDRESS]"))?;
+            let key_file=key_file.ok_or(tr("用法: bca remote relay --port 3843 --key-file 文件 [--web-root 网页目录] [--bind 监听地址]", "Usage: bca remote relay --port 3843 --key-file FILE [--web-root WEB-DIR] [--bind ADDRESS]"))?;
             let token = match fs::read_to_string(&key_file) {
                 Ok(key) => key.trim().to_string(),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -248,8 +248,8 @@ fn run() -> Result<()> {
             let (Some(url), Some(flag), Some(file)) = (args.get(1), args.get(2), args.get(3))
             else {
                 return Err(tr(
-                    "用法: shifu remote link https://中继地址 --key-file 接入凭证文件",
-                    "Usage: shifu remote link https://RELAY-ADDRESS --key-file CREDENTIAL-FILE",
+                    "用法: bca remote link https://中继地址 --key-file 接入凭证文件",
+                    "Usage: bca remote link https://RELAY-ADDRESS --key-file CREDENTIAL-FILE",
                 )
                 .into());
             };
@@ -261,13 +261,13 @@ fn run() -> Result<()> {
             // The page of the gateway actually running, found as `status` finds it; the default port may not be it.
             let page = match running() {
                 Ok(s) => trf!("本机管理入口：http://127.0.0.1:{}", "Management page on this Mac: http://127.0.0.1:{}", s.port),
-                Err(_) => tr("本机管理入口：远程入口启动后运行 shifu remote status 查看", "Management page on this Mac: run shifu remote status once the gateway is running").to_string(),
+                Err(_) => tr("本机管理入口：远程入口启动后运行 bca remote status 查看", "Management page on this Mac: run bca remote status once the gateway is running").to_string(),
             };
             println!(
                 "{}",
                 trf!(
-                    "中继已配置：{}\n{page}\n生成配对码：shifu remote pair",
-                    "Relay set up: {}\n{page}\nMake a pairing code: shifu remote pair",
+                    "中继已配置：{}\n{page}\n生成配对码：bca remote pair",
+                    "Relay set up: {}\n{page}\nMake a pairing code: bca remote pair",
                     cfg.relay
                 )
             );
@@ -277,8 +277,8 @@ fn run() -> Result<()> {
             println!(
                 "{}",
                 trf!(
-                    "一次性配对地址（10分钟有效，请仅在本机显示）：\n{url}\n手机申请后，在本机网页批准或运行 shifu remote approve <申请ID>。",
-                    "One-time pairing address (valid for 10 minutes; show it on this Mac only):\n{url}\nOnce the phone asks to pair, approve it on the management page or run shifu remote approve <REQUEST-ID>."
+                    "一次性配对地址（10分钟有效，请仅在本机显示）：\n{url}\n手机申请后，在本机网页批准或运行 bca remote approve <申请ID>。",
+                    "One-time pairing address (valid for 10 minutes; show it on this Mac only):\n{url}\nOnce the phone asks to pair, approve it on the management page or run bca remote approve <REQUEST-ID>."
                 )
             );
         }
@@ -365,8 +365,8 @@ fn run() -> Result<()> {
                     println!(
                         "{}",
                         trf!(
-                            "远程入口已启动：http://127.0.0.1:{}\n在本机运行 shifu remote code 查看访问码。",
-                            "The remote gateway started: http://127.0.0.1:{}\nRun shifu remote code on this Mac to see the access code.",
+                            "远程入口已启动：http://127.0.0.1:{}\n在本机运行 bca remote code 查看访问码。",
+                            "The remote gateway started: http://127.0.0.1:{}\nRun bca remote code on this Mac to see the access code.",
                             s.port
                         )
                     );
@@ -398,7 +398,7 @@ fn run() -> Result<()> {
             let code = access_code(&home())?;
             block_on(server::serve(port, web, code))?;
         }
-        other => return Err(trf!("不认识 {other:?}。shifu remote help 看用法。", "Unknown command {other:?}. See shifu remote help.")),
+        other => return Err(trf!("不认识 {other:?}。bca remote help 看用法。", "Unknown command {other:?}. See bca remote help.")),
     }
     Ok(())
 }
@@ -409,7 +409,7 @@ fn main() -> std::process::ExitCode {
     match run() {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("shifu remote: {error}");
+            eprintln!("bca remote: {error}");
             std::process::ExitCode::FAILURE
         }
     }

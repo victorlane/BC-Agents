@@ -25,7 +25,7 @@ impl Status {
         }
     }
 
-    /// 内部值的名字（和 JSON、窗格选项 `@shifu_status` 里的写法一致）。
+    /// 内部值的名字（和 JSON、窗格选项 `@bca_status` 里的写法一致）。
     pub fn name(self) -> &'static str {
         match self {
             Status::Starting => "starting",

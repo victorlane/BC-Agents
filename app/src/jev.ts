@@ -1,6 +1,6 @@
 /**
  * Jev's verdict on a new reply (APP-SPEC-C1). Jev judges in the background whether Claude's finished turn waits for
- * the user and writes one line per turn to its `waiting-log.jsonl`. Shifu reads that log (never writes it) and holds
+ * the user and writes one line per turn to its `waiting-log.jsonl`. BC Agents reads that log (never writes it) and holds
  * back the notification only when Jev says the turn was a report.
  */
 

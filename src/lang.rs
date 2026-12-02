@@ -1,22 +1,22 @@
-//! The language of what Shifu says to people and to agents, and the one place its precedence is written down.
+//! The language of what BC Agents says to people and to agents, and the one place its precedence is written down.
 //!
 //! **The setting.** One stored choice, "Follow the Mac", English or 中文: `language` in the desktop app's home
-//! (`~/.shifu/app/settings.json`), `"en"` or `"zh"`; no key (or `"system"`) follows the Mac. The app's menu
-//! (Shifu → Language) and its Appearance panel write it (`save_choice`). The app also records the Mac's language in
+//! (`~/.bca/app/settings.json`), `"en"` or `"zh"`; no key (or `"system"`) follows the Mac. The app's menu
+//! (BC Agents → Language) and its Appearance panel write it (`save_choice`). The app also records the Mac's language in
 //! `<home>/system-language` at every launch, so the CLI and the hooks run inside agents know it without asking.
 //!
 //! **The CLI** (`english`: its messages, `status` / `tell` / `ask` / `reply` / `read`, and the guidance new
 //! conversations get) takes the first of these that is set:
-//! 1. `language` in its own home's settings.json (`SHIFU_HOME`, else `~/.shifu`), a choice made for that home alone;
+//! 1. `language` in its own home's settings.json (`BCA_HOME`, else `~/.bca`), a choice made for that home alone;
 //! 2. `language` in the app's home, when the CLI is not already running in it and its home is the person's own
-//!    (`SHIFU_HOME` unset, or `~/.shifu`): the terminal workbench follows the choice made in the app's menu;
+//!    (`BCA_HOME` unset, or `~/.bca`): the terminal workbench follows the choice made in the app's menu;
 //! 3. the Mac's language the app recorded (`system-language`), in its own home, then in the app's;
-//! 4. for the person's own homes only (`~/.shifu`, `~/.shifu/app`), the Mac's language read directly (`mac_language`):
-//!    a newcomer's first `shifu` commands, before the app has ever run, speak the Mac's language;
+//! 4. for the person's own homes only (`~/.bca`, `~/.bca/app`), the Mac's language read directly (`mac_language`):
+//!    a newcomer's first `bca` commands, before the app has ever run, speak the Mac's language;
 //! 5. Chinese. Nothing set in any other home (every test home, a home set up on purpose elsewhere) stays Chinese,
 //!    so a locale exported in a test's shell does not change what the tests expect; unit tests are always Chinese.
 //!
-//! Agents started by the app run with `SHIFU_HOME=~/.shifu/app`, so their hooks read the app's choice at step 1.
+//! Agents started by the app run with `BCA_HOME=~/.bca/app`, so their hooks read the app's choice at step 1.
 //! The language is decided once per process: a new conversation gets the guidance in the language chosen when it
 //! starts, and a running remote gateway (remote/, which uses `english`) keeps its language until it restarts.
 //!
@@ -102,7 +102,7 @@ fn chosen(home: &Path) -> Option<bool> {
 }
 
 /// Steps 1 to 5 of the module's precedence: the choice in `home`, then the choice in `app_home` (when given), then
-/// the Mac's language as recorded in either, then `mac`. The terminal workbench's home (`~/.shifu`) has neither a
+/// the Mac's language as recorded in either, then `mac`. The terminal workbench's home (`~/.bca`) has neither a
 /// choice nor a recorded language of its own unless the person put one there, and the language is decided before a
 /// command may switch to the app's home (`bridge::default_to_app`), so without `app_home` it would ignore both.
 /// `mac` is the Mac's own language, asked only when nothing is chosen or recorded (it may start `defaults`).
@@ -116,10 +116,10 @@ fn decide(home: &Path, app_home: Option<&Path>, mac: impl FnOnce() -> Option<boo
         .unwrap_or(false)
 }
 
-/// Whether `home` is one of the person's own Shifu homes (`$HOME/.shifu`, `$HOME/.shifu/app`), the only ones whose
+/// Whether `home` is one of the person's own BC Agents homes (`$HOME/.bca`, `$HOME/.bca/app`), the only ones whose
 /// language falls back to the Mac's: any other home (a test's, one set up on purpose) answers for itself.
 fn own_home(home: &Path, user_home: &Path) -> bool {
-    !user_home.as_os_str().is_empty() && (home == user_home.join(".shifu") || home == user_home.join(".shifu/app"))
+    !user_home.as_os_str().is_empty() && (home == user_home.join(".bca") || home == user_home.join(".bca/app"))
 }
 
 /// A locale variable's language: `en_US.UTF-8` is English, `zh_CN.UTF-8` Chinese; the neutral `C` / `POSIX` (and
@@ -158,32 +158,32 @@ fn system_apple_languages() -> Option<String> {
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// The desktop app's home (`~/.shifu/app`), where the language is chosen and the Mac's recorded, for a CLI running in
-/// `home`: consulted when SHIFU_HOME is unset or names the person's own `~/.shifu` (the terminal workbench), never
+/// The desktop app's home (`~/.bca/app`), where the language is chosen and the Mac's recorded, for a CLI running in
+/// `home`: consulted when BCA_HOME is unset or names the person's own `~/.bca` (the terminal workbench), never
 /// from the app's home itself. Any other home set on purpose (by a test, or elsewhere) answers for itself.
-fn app_home_for(home: &Path, user_home: &Path, shifu_home_set: bool) -> Option<std::path::PathBuf> {
+fn app_home_for(home: &Path, user_home: &Path, bca_home_set: bool) -> Option<std::path::PathBuf> {
     if user_home.as_os_str().is_empty() {
         return None;
     }
-    let app = user_home.join(".shifu/app");
+    let app = user_home.join(".bca/app");
     let same = |a: &Path, b: &Path| a.components().eq(b.components());
-    (!same(home, &app) && (!shifu_home_set || same(home, &user_home.join(".shifu")))).then_some(app)
+    (!same(home, &app) && (!bca_home_set || same(home, &user_home.join(".bca")))).then_some(app)
 }
 
 /// Whether to speak English. Decided once per process. Unit tests always get the Chinese default their
-/// expectations are written in, whatever home the shell running them points at (a shell inside Shifu exports
-/// `SHIFU_HOME=~/.shifu/app`, whose `system-language` is the Mac's), as the app's `ui_chinese` does.
+/// expectations are written in, whatever home the shell running them points at (a shell inside BC Agents exports
+/// `BCA_HOME=~/.bca/app`, whose `system-language` is the Mac's), as the app's `ui_chinese` does.
 pub fn english() -> bool {
     if cfg!(test) {
         return false;
     }
     static ENGLISH: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENGLISH.get_or_init(|| {
-        let home = crate::agent::shifu_home();
+        let home = crate::agent::bca_home();
         let user_home = std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
         let mac = || own_home(&home, &user_home).then(|| mac_language(|name| std::env::var(name).ok(), system_apple_languages)).flatten();
-        let shifu_home_set = std::env::var_os("SHIFU_HOME").is_some_and(|v| !v.is_empty());
-        decide(&home, app_home_for(&home, &user_home, shifu_home_set).as_deref(), mac)
+        let bca_home_set = std::env::var_os("BCA_HOME").is_some_and(|v| !v.is_empty());
+        decide(&home, app_home_for(&home, &user_home, bca_home_set).as_deref(), mac)
     })
 }
 
@@ -221,7 +221,7 @@ mod tests {
         assert_eq!(english_in(r#"{"language":""}"#), None);
         assert_eq!(english_in(r#"{"agent_permissions":"bypass"}"#), None);
         assert_eq!(english_in("not json"), None);
-        let home = std::env::temp_dir().join(format!("shifu-lang-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("bca-lang-{}", std::process::id()));
         std::fs::create_dir_all(&home).unwrap();
         assert!(!decide(&home, None, || None));
         save_system_language(&home, "en-US").unwrap();
@@ -237,7 +237,7 @@ mod tests {
 
     #[test]
     fn a_home_without_a_recorded_language_follows_the_app_s_record() {
-        let base = std::env::temp_dir().join(format!("shifu-lang-app-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("bca-lang-app-{}", std::process::id()));
         let (terminal, app) = (base.join("terminal"), base.join("app"));
         std::fs::create_dir_all(&terminal).unwrap();
         std::fs::create_dir_all(&app).unwrap();
@@ -251,7 +251,7 @@ mod tests {
 
     #[test]
     fn the_mac_s_language_comes_before_the_chinese_default() {
-        let base = std::env::temp_dir().join(format!("shifu-lang-mac-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("bca-lang-mac-{}", std::process::id()));
         let (terminal, app) = (base.join("terminal"), base.join("app"));
         std::fs::create_dir_all(&terminal).unwrap();
         std::fs::create_dir_all(&app).unwrap();
@@ -282,7 +282,7 @@ mod tests {
 
     #[test]
     fn the_app_s_choice_reaches_the_terminal_workbench_unless_it_chose_for_itself() {
-        let base = std::env::temp_dir().join(format!("shifu-lang-cross-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("bca-lang-cross-{}", std::process::id()));
         let (terminal, app) = (base.join("terminal"), base.join("app"));
         std::fs::create_dir_all(&terminal).unwrap();
         std::fs::create_dir_all(&app).unwrap();
@@ -302,7 +302,7 @@ mod tests {
 
     #[test]
     fn the_choice_is_saved_beside_the_other_settings_and_following_the_mac_removes_it() {
-        let home = std::env::temp_dir().join(format!("shifu-lang-save-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("bca-lang-save-{}", std::process::id()));
         std::fs::create_dir_all(&home).unwrap();
         assert_eq!(choice_in(&home), Choice::Mac);
         std::fs::write(home.join("settings.json"), r#"{"agent_permissions":"own"}"#).unwrap();
@@ -322,21 +322,21 @@ mod tests {
     #[test]
     fn the_app_s_home_is_consulted_only_from_the_person_s_own_workbench() {
         let user = Path::new("/Users/someone");
-        let app = Some(user.join(".shifu/app"));
-        assert_eq!(app_home_for(&user.join(".shifu"), user, false), app, "SHIFU_HOME unset");
-        assert_eq!(app_home_for(&user.join(".shifu"), user, true), app, "SHIFU_HOME=~/.shifu");
-        assert_eq!(app_home_for(Path::new("/Users/someone/.shifu/"), user, true), app);
-        assert_eq!(app_home_for(&user.join(".shifu/app"), user, true), None, "the app's home is itself");
-        assert_eq!(app_home_for(Path::new("/tmp/shifu-test"), user, true), None, "a test home answers for itself");
-        assert_eq!(app_home_for(&user.join(".shifu"), Path::new(""), false), None);
+        let app = Some(user.join(".bca/app"));
+        assert_eq!(app_home_for(&user.join(".bca"), user, false), app, "BCA_HOME unset");
+        assert_eq!(app_home_for(&user.join(".bca"), user, true), app, "BCA_HOME=~/.bca");
+        assert_eq!(app_home_for(Path::new("/Users/someone/.bca/"), user, true), app);
+        assert_eq!(app_home_for(&user.join(".bca/app"), user, true), None, "the app's home is itself");
+        assert_eq!(app_home_for(Path::new("/tmp/bca-test"), user, true), None, "a test home answers for itself");
+        assert_eq!(app_home_for(&user.join(".bca"), Path::new(""), false), None);
     }
 
     #[test]
     fn only_the_person_s_own_homes_ask_the_mac() {
         let user = Path::new("/Users/someone");
-        assert!(own_home(Path::new("/Users/someone/.shifu"), user));
-        assert!(own_home(Path::new("/Users/someone/.shifu/app/"), user));
-        assert!(!own_home(Path::new("/tmp/shifu-test"), user));
-        assert!(!own_home(Path::new("/.shifu"), Path::new("")));
+        assert!(own_home(Path::new("/Users/someone/.bca"), user));
+        assert!(own_home(Path::new("/Users/someone/.bca/app/"), user));
+        assert!(!own_home(Path::new("/tmp/bca-test"), user));
+        assert!(!own_home(Path::new("/.bca"), Path::new("")));
     }
 }

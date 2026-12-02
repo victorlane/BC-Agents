@@ -93,7 +93,7 @@ class RemoteView {
     this.createButton.type = "submit";
     const cancel = button(tr("取消", "Cancel")); cancel.onclick = () => {this.createForm.hidden = true;};
     this.createNotice.className = "remote-error"; this.createNotice.hidden = true; this.createNotice.setAttribute("role", "alert");
-    this.versionNotice.className = "remote-note"; this.versionNotice.hidden = true; this.versionNotice.textContent = tr("远端版本较旧，更新后可新建会话。", "The remote Shifu is out of date. Update it to create conversations.");
+    this.versionNotice.className = "remote-note"; this.versionNotice.hidden = true; this.versionNotice.textContent = tr("远端版本较旧，更新后可新建会话。", "The remote BC Agents is out of date. Update it to create conversations.");
     this.createForm.append(field(tr("项目", "Project"), this.project), field("Agent", this.kind), this.createButton, cancel, this.createNotice);
     this.createForm.onsubmit = event => {event.preventDefault(); void this.createSession();};
     this.project.onchange = () => {this.project.title = this.project.value; this.controls();};
@@ -135,7 +135,7 @@ class RemoteView {
       this.versionNotice.hidden = !!text || this.channel.supportsSessionCreate;
       this.controls();
       if (reset) {this.stopped = true; this.ready = false; this.cancelPending(); this.noticeText(text); this.controls();}
-    }, tr("Shifu 控制端", "Shifu Controller"));
+    }, tr("BC Agents 控制端", "BC Agents Controller"));
     this.controls(); void this.refresh(); this.listTimer = window.setInterval(() => void this.refresh(), 5000);
   }
 
@@ -158,7 +158,7 @@ class RemoteView {
       this.project.replaceChildren(...catalog.projects.map(p => new Option(`${p.name} — ${p.path}`, p.path)));
       this.project.title = this.project.value;
       this.kind.replaceChildren(...catalog.agents.filter(a => a.installed).map(a => new Option(a.name, a.kind)));
-      if (!catalog.projects.length) this.creationText(tr("远端还没有项目，请先在远端Shifu打开项目。", "The remote has no projects yet. Open a project in the remote Shifu first."));
+      if (!catalog.projects.length) this.creationText(tr("远端还没有项目，请先在远端BC Agents打开项目。", "The remote has no projects yet. Open a project in the remote BC Agents first."));
       else if (!this.kind.options.length) this.creationText(tr("远端未安装Claude或Codex，请先完成安装。", "Claude or Codex isn't installed on the remote. Install one first."));
     } catch (error) {if (!this.disposed) this.creationText(error instanceof Error ? error.message : String(error));}
     finally {this.catalogBusy = false; this.controls();}
@@ -367,11 +367,11 @@ export function showRemoteController(anchor: HTMLElement, hostSettings: () => vo
   const error = Object.assign(document.createElement("p"), {className: "remote-error", hidden: true}); error.setAttribute("role", "alert");
   const form = document.createElement("form"); form.className = "remote-form";
   const name = Object.assign(document.createElement("input"), {placeholder: tr("例如：加州 Mac", "e.g. California Mac"), maxLength: 80}); name.setAttribute("aria-label", tr("远程 Mac 名称", "Remote Mac name"));
-  const address = Object.assign(document.createElement("input"), {type: "password", placeholder: tr("粘贴远端 Shifu 生成的配对地址", "Paste the pairing address from the remote Shifu"), required: true, autocomplete: "off"}); address.setAttribute("aria-label", tr("远端配对地址", "Remote pairing address"));
+  const address = Object.assign(document.createElement("input"), {type: "password", placeholder: tr("粘贴远端 BC Agents 生成的配对地址", "Paste the pairing address from the remote BC Agents"), required: true, autocomplete: "off"}); address.setAttribute("aria-label", tr("远端配对地址", "Remote pairing address"));
   const field = (title: string, input: HTMLInputElement) => {const label = document.createElement("label"); label.append(Object.assign(document.createElement("span"), {textContent: title}), input); return label;};
   const connect = button(tr("连接远程 Mac", "Connect to Remote Mac")); connect.type = "submit";
   form.append(field(tr("名称", "Name"), name), field(tr("远端配对地址", "Remote pairing address"), address), connect);
-  const note = Object.assign(document.createElement("p"), {className: "remote-note", textContent: tr("在远端 Mac 的 Shifu 中生成配对地址，连接后仍需远端批准。", "Generate a pairing address in Shifu on the remote Mac. The remote still has to approve the connection.")});
+  const note = Object.assign(document.createElement("p"), {className: "remote-note", textContent: tr("在远端 Mac 的 BC Agents 中生成配对地址，连接后仍需远端批准。", "Generate a pairing address in BC Agents on the remote Mac. The remote still has to approve the connection.")});
   const host = button(tr("允许其他设备访问本机…", "Allow Other Devices to Access This Mac…")); host.classList.add("remote-control-host"); host.onclick = hostSettings;
   pop.append(saved, error, form, note, host);
   if (!present(anchor, "remote-control", pop, {suspended: true})) return;

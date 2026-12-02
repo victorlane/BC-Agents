@@ -10,7 +10,7 @@ services:
     image: caddy:2
     restart: unless-stopped
     environment:
-      SHIFU_RELAY_DOMAIN: ${SHIFU_RELAY_DOMAIN:?Set SHIFU_RELAY_DOMAIN to the relay domain}
+      BCA_RELAY_DOMAIN: ${BCA_RELAY_DOMAIN:?Set BCA_RELAY_DOMAIN to the relay domain}
     ports:
       - "80:80"
       - "443:443"

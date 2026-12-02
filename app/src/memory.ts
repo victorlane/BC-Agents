@@ -14,8 +14,8 @@ export interface AgentMem {
 /** Mirrors `Resources` in app/src-tauri/src/resources.rs. */
 export interface Resources {
   agents: AgentMem[];
-  shifu: { app: number; web: number; tmux: number; cpu: number };
-  /** Terminals in Shifu's tmux that no agent owns. */
+  bca: { app: number; web: number; tmux: number; cpu: number };
+  /** Terminals in BC Agents' tmux that no agent owns. */
   strays: { session: string; bytes: number; cpu: number }[];
   host_total: number;
   host_used_percent: number;
@@ -123,7 +123,7 @@ export interface MemoryActions {
 
 /** At the window's lower right: how many agents are open and the memory they take; the machine's share on the right,
  *  amber or red when the kernel says memory is tight. A click lists each agent, biggest first, with its CPU; a
- *  click on an agent opens it. Shifu's own share is split like Orca's (app, page, tmux), and terminals no agent
+ *  click on an agent opens it. BC Agents' own share is split like Orca's (app, page, tmux), and terminals no agent
  *  owns are listed in amber so their memory is not hidden . */
 export class MemoryBar {
   readonly element = document.createElement("div");
@@ -242,15 +242,15 @@ export class MemoryBar {
       return e;
     });
     const strays = r.strays.map((s) =>
-      row(tr(`无主终端 ${s.session}`, `Orphaned terminal ${s.session}`), s.bytes, s.cpu, tr("Shifu 的 tmux 里有这个终端，但没有哪个对话认领它。确认没用的话可以在终端里关掉", "This terminal is in Shifu's tmux, but no conversation claims it. If it's unused, you can close it in a terminal"), "membar-stray"),
+      row(tr(`无主终端 ${s.session}`, `Orphaned terminal ${s.session}`), s.bytes, s.cpu, tr("BC Agents 的 tmux 里有这个终端，但没有哪个对话认领它。确认没用的话可以在终端里关掉", "This terminal is in BC Agents' tmux, but no conversation claims it. If it's unused, you can close it in a terminal"), "membar-stray"),
     );
-    const s = r.shifu;
-    const shifu = [
-      row(tr("Shifu 自己", "Shifu itself"), s.app + s.web + s.tmux, s.cpu, tr("应用、它的网页进程和托管对话的 tmux 加起来", "The app, its web processes and the tmux that hosts conversations, combined")),
-      row(tr("程序", "App"), s.app, 0, tr("Shifu 主进程", "Shifu main process"), "membar-sub"),
-      row(tr("页面", "Pages"), s.web, 0, tr("WebKit 替 Shifu 跑页面、图形和网络的几个进程", "WebKit processes running Shifu's pages, graphics and networking"), "membar-sub"),
+    const s = r.bca;
+    const bca = [
+      row(tr("BC Agents 自己", "BC Agents itself"), s.app + s.web + s.tmux, s.cpu, tr("应用、它的网页进程和托管对话的 tmux 加起来", "The app, its web processes and the tmux that hosts conversations, combined")),
+      row(tr("程序", "App"), s.app, 0, tr("BC Agents 主进程", "BC Agents main process"), "membar-sub"),
+      row(tr("页面", "Pages"), s.web, 0, tr("WebKit 替 BC Agents 跑页面、图形和网络的几个进程", "WebKit processes running BC Agents' pages, graphics and networking"), "membar-sub"),
       row("tmux", s.tmux, 0, tr("托管所有对话终端的 tmux 服务", "The tmux server hosting all conversation terminals"), "membar-sub"),
     ];
-    this.list.replaceChildren(head, ...agents, ...strays, ...shifu);
+    this.list.replaceChildren(head, ...agents, ...strays, ...bca);
   }
 }

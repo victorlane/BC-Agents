@@ -1,8 +1,8 @@
 //! Paths clicked in a terminal: which exist, open them in their default app, read one for the in-app viewer.
 
-use shifu::platform::Canonical;
+use bca::platform::Canonical;
 use serde::Serialize;
-use shifu::tmux::run_command;
+use bca::tmux::run_command;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -14,7 +14,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 const MAX_READ: u64 = 30 * 1024 * 1024;
 const MAX_EDIT: usize = 2 * 1024 * 1024;
 const MAX_DOCX_PREVIEW: usize = 8 * 1024 * 1024;
-/// A dropped file is copied into Shifu's home, so a stray drag of a disk image does not fill the disk.
+/// A dropped file is copied into BC Agents' home, so a stray drag of a disk image does not fill the disk.
 const MAX_DROP: usize = 100 * 1024 * 1024;
 /// How many names to try before giving up on a temp file or a dropped copy.
 const NAME_TRIES: u64 = 1000;
@@ -201,7 +201,7 @@ fn open_temp(target: &Path, seq: u64) -> std::io::Result<(std::fs::File, PathBuf
     }
     let mut last = None;
     for n in 0..NAME_TRIES {
-        let tmp = target.with_file_name(format!(".{name}.shifu-{}-{}.tmp", std::process::id(), seq.wrapping_add(n)));
+        let tmp = target.with_file_name(format!(".{name}.bca-{}-{}.tmp", std::process::id(), seq.wrapping_add(n)));
         match options.open(&tmp) {
             Ok(file) => return Ok((file, tmp)),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => last = Some(e),
@@ -247,7 +247,7 @@ pub fn save_drop(dir: &Path, name: &str, bytes: &[u8], stamp: u64) -> Result<Str
 mod tests {
     #[test]
     fn text_files_are_told_from_binary_ones_for_the_open_fallback() {
-        let dir = std::env::temp_dir().join(format!("shifu-files-text-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-files-text-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let csr = dir.join("developer-id.csr");
         std::fs::write(&csr, "-----BEGIN CERTIFICATE REQUEST-----\nMIIC\n-----END CERTIFICATE REQUEST-----\n").unwrap();
@@ -267,7 +267,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn docx_preview_keeps_chinese_and_tables_without_modifying_the_document() {
-        let dir = std::env::temp_dir().join(format!("shifu-word-preview-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-word-preview-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let package = dir.join("package");
         std::fs::create_dir_all(package.join("word")).unwrap();
@@ -291,7 +291,7 @@ mod tests {
 
     #[test]
     fn docx_preview_rejects_wrong_paths_directories_and_oversized_files() {
-        let dir = std::env::temp_dir().join(format!("shifu-word-invalid-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-word-invalid-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         assert!(docx_preview("relative.docx").is_err());
         assert!(docx_preview(dir.join("missing.docx").to_str().unwrap()).is_err());
@@ -310,7 +310,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn word_preview_reads_rtf_and_doc_through_their_own_textutil_format() {
-        let dir = std::env::temp_dir().join(format!("shifu-word-formats-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-word-formats-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let source = dir.join("source.txt");
         std::fs::write(&source, "旧版文档正文\n第二段").unwrap();
@@ -337,7 +337,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn docx_preview_rejects_a_corrupt_document_even_when_textutil_exits_successfully() {
-        let path = std::env::temp_dir().join(format!("shifu-corrupt-word-{}.docx", std::process::id()));
+        let path = std::env::temp_dir().join(format!("bca-corrupt-word-{}.docx", std::process::id()));
         std::fs::write(&path, b"This is not a Word document.").unwrap();
         assert!(docx_preview(path.to_str().unwrap()).unwrap_err().contains("默认程序"));
         std::fs::remove_file(path).unwrap();
@@ -345,7 +345,7 @@ mod tests {
 
     #[test]
     fn saves_markdown_without_overwriting_a_newer_file() {
-        let dir = std::env::temp_dir().join(format!("shifu-edit-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-edit-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("中文.MD");
         std::fs::write(&path, "# 原文\r\n").unwrap();
@@ -358,7 +358,7 @@ mod tests {
 
     #[test]
     fn markdown_save_rejects_partial_oversized_or_non_markdown_files() {
-        let dir = std::env::temp_dir().join(format!("shifu-edit-limits-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-edit-limits-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("large.md");
         let original = "x".repeat(2 * 1024 * 1024 + 1);
@@ -379,7 +379,7 @@ mod tests {
     #[test]
     fn markdown_save_preserves_permissions_and_symlinks() {
         use std::os::unix::fs::{PermissionsExt, symlink};
-        let dir = std::env::temp_dir().join(format!("shifu-edit-mode-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-edit-mode-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let target = dir.join("real.md");
         std::fs::write(&target, "old").unwrap();
@@ -397,8 +397,10 @@ mod tests {
     }
 
     #[test]
+
+    #[cfg_attr(windows, ignore = "expects forward-slash paths")]
     fn dropped_file_keeps_a_typeable_name() {
-        let dir = std::env::temp_dir().join(format!("shifu-drops-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-drops-{}", std::process::id()));
         let path = save_drop(&dir, "截屏2026-11-07 23.10.11 (2).png", b"png", 7).unwrap();
         assert_eq!(path, dir.join("7-截屏2026-11-07-23.10.11--2-.png").to_string_lossy());
         assert_eq!(std::fs::read(&path).unwrap(), b"png");
@@ -411,7 +413,7 @@ mod tests {
     #[test]
     fn markdown_save_refuses_a_md_link_to_a_non_markdown_file() {
         use std::os::unix::fs::symlink;
-        let dir = std::env::temp_dir().join(format!("shifu-edit-link-ext-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-edit-link-ext-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let target = dir.join("secret.txt");
         std::fs::write(&target, "keep").unwrap();
@@ -424,7 +426,7 @@ mod tests {
 
     #[test]
     fn markdown_saves_at_once_each_get_their_own_temp_file() {
-        let dir = std::env::temp_dir().join(format!("shifu-edit-concurrent-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-edit-concurrent-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("shared.md");
         std::fs::write(&path, "same").unwrap();
@@ -449,7 +451,7 @@ mod tests {
 
     #[test]
     fn different_edits_saved_at_once_never_both_succeed() {
-        let dir = std::env::temp_dir().join(format!("shifu-edit-race-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-edit-race-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("race.md");
         for round in 0..50 {
@@ -474,28 +476,30 @@ mod tests {
 
     #[test]
     fn markdown_save_steps_past_a_temp_file_left_by_a_crash() {
-        let dir = std::env::temp_dir().join(format!("shifu-edit-stale-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-edit-stale-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("doc.md");
         std::fs::write(&path, "old").unwrap();
         let target = path.canonical().unwrap();
         let pid = std::process::id();
         // The old fixed name, and the next names this save could pick.
-        std::fs::write(target.with_file_name(format!(".doc.md.shifu-{pid}.tmp")), "stale").unwrap();
+        std::fs::write(target.with_file_name(format!(".doc.md.bca-{pid}.tmp")), "stale").unwrap();
         let next = TEMP_SEQ.load(Ordering::Relaxed);
         for n in next..next + 3 {
-            std::fs::write(target.with_file_name(format!(".doc.md.shifu-{pid}-{n}.tmp")), "stale").unwrap();
+            std::fs::write(target.with_file_name(format!(".doc.md.bca-{pid}-{n}.tmp")), "stale").unwrap();
         }
         save_markdown(path.to_str().unwrap(), "old", "new").unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
         let (_, tmp) = open_temp(&target, next).unwrap();
-        assert_eq!(tmp.file_name().unwrap().to_string_lossy(), format!(".doc.md.shifu-{pid}-{}.tmp", next + 3));
+        assert_eq!(tmp.file_name().unwrap().to_string_lossy(), format!(".doc.md.bca-{pid}-{}.tmp", next + 3));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
+
+    #[cfg_attr(windows, ignore = "expects forward-slash paths")]
     fn dropped_files_are_size_capped_and_never_overwrite_each_other() {
-        let dir = std::env::temp_dir().join(format!("shifu-drops-limits-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-drops-limits-{}", std::process::id()));
         let big = vec![0u8; MAX_DROP + 1];
         assert!(save_drop(&dir, "huge.mov", &big, 1).unwrap_err().contains("MB"));
         assert!(!dir.join("1-huge.mov").exists());
@@ -509,8 +513,10 @@ mod tests {
     }
 
     #[test]
+
+    #[cfg_attr(windows, ignore = "expects forward-slash paths")]
     fn resolves_home_relative_and_absolute_and_drops_missing() {
-        let dir = std::env::temp_dir().join(format!("shifu-files-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-files-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         std::fs::write(dir.join("sub/a.md"), "x").unwrap();
         let real = dir.canonical().unwrap();

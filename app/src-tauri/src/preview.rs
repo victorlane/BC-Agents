@@ -16,7 +16,7 @@
 //! Rust decides what a grant covers from the opened file, never from what the window says:
 //! - a web page (.html/.htm) opens the folder it sits in, so its relative CSS, scripts, modules and images load;
 //! - a video or audio file, or a Markdown image, opens just that file, and only if it is one by extension;
-//! - nothing dot-named is opened or served (.ssh, .env, .git). Folders the person works in are trusted roots: Shifu's
+//! - nothing dot-named is opened or served (.ssh, .env, .git). Folders the person works in are trusted roots: BC Agents'
 //!   own home, every task's project folder and every conversation's folder (an agent worktree in
 //!   `.claude/worktrees/<name>` among them). Dot-names in a root's own path are fine; below it they count again.
 //!
@@ -83,7 +83,7 @@ fn handle_path(file: &File) -> Option<PathBuf> {
 
 #[cfg(windows)]
 fn handle_path(file: &File) -> Option<PathBuf> {
-    shifu::platform::handle_path(file)
+    bca::platform::handle_path(file)
 }
 
 /// Read-only, and never waiting on a FIFO or device.
@@ -109,7 +109,7 @@ fn open_file(path: &Path) -> std::io::Result<File> {
 
 #[cfg(windows)]
 fn open_folder(path: &Path) -> std::io::Result<File> {
-    shifu::platform::open_dir_handle(path)
+    bca::platform::open_dir_handle(path)
 }
 
 #[cfg(unix)]
@@ -233,14 +233,14 @@ pub fn hidden(real: &Path, roots: &[PathBuf]) -> bool {
     dot_named(below.map_or(real, |root| real.strip_prefix(root).unwrap_or(real)))
 }
 
-/// Shifu's home, every task's project and every conversation's folder, canonical.
+/// BC Agents' home, every task's project and every conversation's folder, canonical.
 fn trusted_roots(cfg: &crate::config::Config) -> Vec<PathBuf> {
     let mut roots = vec![cfg.home.clone()];
     if let Ok(Some(file)) = crate::tasks::read(cfg) {
         roots.extend(file.tasks.into_iter().map(|t| PathBuf::from(t.project)));
     }
-    roots.extend(shifu::agent::list().0.into_iter().map(|a| PathBuf::from(a.cwd)));
-    roots.into_iter().filter_map(|r| shifu::platform::canonicalize(r).ok()).collect()
+    roots.extend(bca::agent::list().0.into_iter().map(|a| PathBuf::from(a.cwd)));
+    roots.into_iter().filter_map(|r| bca::platform::canonicalize(r).ok()).collect()
 }
 
 /// What showing `path` as `kind` needs opened, checked on the opened file itself; the root and the shown file's name.
@@ -279,7 +279,7 @@ pub fn root_for(path: &str, kind: Kind, roots: &[PathBuf]) -> Result<(Root, Stri
 
 fn new_id() -> std::io::Result<String> {
     let mut bytes = [0u8; 16];
-    shifu::platform::random_bytes(&mut bytes)?;
+    bca::platform::random_bytes(&mut bytes)?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
@@ -439,7 +439,7 @@ mod tests {
         }
     }
     fn fixture(name: &str) -> Dir {
-        let dir = std::env::temp_dir().join(format!("shifu-preview-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-preview-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         for (file, body) in [
             ("site/index.html", "<p>hi</p>"),
@@ -465,7 +465,7 @@ mod tests {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, body).unwrap();
         }
-        Dir(shifu::platform::canonicalize(&dir).unwrap())
+        Dir(bca::platform::canonicalize(&dir).unwrap())
     }
     fn path(dir: &Dir, file: &str) -> String {
         dir.0.join(file).to_string_lossy().into_owned()
@@ -513,7 +513,7 @@ mod tests {
     fn a_worktree_someone_works_in_is_a_root_but_dot_entries_below_it_are_not() {
         let dir = fixture("roots");
         let worktree = dir.0.join("proj/.claude/worktrees/wt");
-        // Shifu's home, the task's project and the conversation's worktree, as trusted_roots gives them.
+        // BC Agents' home, the task's project and the conversation's worktree, as trusted_roots gives them.
         let roots = vec![dir.0.join("home-missing"), dir.0.join("proj"), worktree.clone()];
         let (root, name) = root_for(&path(&dir, "proj/.claude/worktrees/wt/report.html"), Kind::Page, &roots).unwrap();
         assert_eq!((root_path(&root), name.as_str()), (worktree.clone(), "report.html"));

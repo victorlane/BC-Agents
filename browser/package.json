@@ -1,9 +1,9 @@
 {
-  "name": "shifu-browser-runtime",
+  "name": "bca-browser-runtime",
   "version": "0.1.0",
   "private": true,
   "license": "MIT",
-  "description": "Pinned official Playwright CLI runtime for shifu browser",
+  "description": "Pinned official Playwright CLI runtime for bca browser",
   "dependencies": {
     "@playwright/cli": "0.1.24"
   }

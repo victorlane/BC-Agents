@@ -3,11 +3,11 @@
 
     # package.sh, next to the zip: the manifest for this release's updater package
     python3 scripts/release/update-manifest.py make --tag remote-v0.4.4-preview.1 \\
-        --package Shifu-remote-v0.4.4-apple-silicon.app.tar.gz --signature <that>.sig --out latest.json
+        --package BCAgents-remote-v0.4.4-apple-silicon.app.tar.gz --signature <that>.sig --out latest.json
 
     # release.yml, before the draft: the manifest names this package and carries its .sig
     python3 scripts/release/update-manifest.py check --tag remote-v0.4.4-preview.1 --manifest latest.json \\
-        --package Shifu-remote-v0.4.4-apple-silicon.app.tar.gz
+        --package BCAgents-remote-v0.4.4-apple-silicon.app.tar.gz
 
     # update-feed.yml, once the draft is published: the manifest the app reads, with the release's own notes
     python3 scripts/release/update-manifest.py feed --tag remote-v0.4.4-preview.1 --manifest latest.json \\
@@ -27,7 +27,7 @@ import re
 import sys
 from datetime import datetime, timezone
 
-REPO = "Nalu-Lab/shifu"
+REPO = "victorlane/BC-Agents"
 FEED_TAG = "update-feed-preview"
 FEED_URL = f"https://github.com/{REPO}/releases/download/{FEED_TAG}/latest.json"
 PLATFORM = "darwin-aarch64"
@@ -65,13 +65,13 @@ def tag_of_url(url):
 
 def make(args):
     version = version_of(args.tag)
-    repo = os.environ.get("GITHUB_REPOSITORY") or "Nalu-Lab/shifu"
+    repo = os.environ.get("GITHUB_REPOSITORY") or "victorlane/BC-Agents"
     with open(args.signature, encoding="utf-8") as fh:
         signature = fh.read().strip()
     name = os.path.basename(args.package)
     manifest = {
         "version": version,
-        "notes": f"Shifu {version} preview. https://github.com/{repo}/releases/tag/{args.tag}",
+        "notes": f"BC Agents {version} preview. https://github.com/{repo}/releases/tag/{args.tag}",
         "pub_date": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "platforms": {PLATFORM: {"url": f"https://github.com/{repo}/releases/download/{args.tag}/{name}", "signature": signature}},
     }

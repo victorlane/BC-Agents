@@ -16,8 +16,8 @@ pub struct Config {
     /// Holds agents/, tasks.json, layouts/, recent.json, tmux.conf, claude-hooks.json, statusline.sh, claude-statusline.json.
     pub home: PathBuf,
     pub socket: String,
-    /// The `shifu` binary the agents' hooks call.
-    pub shifu_bin: String,
+    /// The `bca` binary the agents' hooks call.
+    pub bca_bin: String,
     /// The `statusLine` command in the user's own `~/.claude/settings.json`, read once at start (APP-SPEC-B3).
     pub user_statusline: Option<String>,
 }
@@ -122,7 +122,7 @@ fn write_atomic_mode(dest: &Path, text: &str, forced: Option<u32>) -> Result<(),
     };
     let (tmp, mut file) = loop {
         let id = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
-        let path = parent.join(format!(".shifu-write-{}-{id}.tmp", std::process::id()));
+        let path = parent.join(format!(".bca-write-{}-{id}.tmp", std::process::id()));
         if path == dest {
             continue;
         }
@@ -148,40 +148,40 @@ fn write_atomic_mode(dest: &Path, text: &str, forced: Option<u32>) -> Result<(),
     result.map_err(|e| format!("save {} failed: {e}", dest.display()))
 }
 
-/// The desktop app's tmux server: `shifu-app`, or a `shifu-app-…` one an app was pointed at for development or
-/// tests. A conversation there lives in a session of its own name; the terminal workbench's layout (one `shifu`
+/// The desktop app's tmux server: `bca-app`, or a `bca-app-…` one an app was pointed at for development or
+/// tests. A conversation there lives in a session of its own name; the terminal workbench's layout (one `bca`
 /// session, a sidebar pane in every window) is for the workbench's own server.
 pub fn app_socket(socket: &str) -> bool {
-    socket == "shifu-app" || socket.starts_with("shifu-app-")
+    socket == "bca-app" || socket.starts_with("bca-app-")
 }
 
 /// Marks the app's server (`conf_text`, and again at every launch for a server an older app started), so a CLI
-/// pointed at it under another name (`SHIFU_APP_SOCKET`) knows it too.
-const APP_MARK: &str = "@shifu_app";
+/// pointed at it under another name (`BCA_APP_SOCKET`) knows it too.
+const APP_MARK: &str = "@bca_app";
 
 /// Whether `tmux` is the desktop app's server: by its name (`app_socket`), the app's own socket setting, or the mark
 /// the app leaves on it.
 pub fn is_app_server(tmux: &Tmux) -> bool {
     app_socket(&tmux.socket)
-        || std::env::var("SHIFU_APP_SOCKET").is_ok_and(|s| s == tmux.socket)
+        || std::env::var("BCA_APP_SOCKET").is_ok_and(|s| s == tmux.socket)
         || tmux.run(["show-options", "-gqv", APP_MARK]).is_ok_and(|v| v.trim() == "1")
 }
 
-/// The app's settings as a CLI started inside it sees them (`SHIFU_HOME`, `SHIFU_SOCKET`, `SHIFU_APP_SHIFU`).
+/// The app's settings as a CLI started inside it sees them (`BCA_HOME`, `BCA_SOCKET`, `BCA_APP_BCA`).
 pub fn cli_config() -> Config {
     let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
     let user_home = var("HOME").unwrap_or_default();
     Config {
-        home: var("SHIFU_HOME").map(Into::into).unwrap_or_else(|| Path::new(&user_home).join(".shifu/app")),
-        socket: var("SHIFU_SOCKET").unwrap_or_else(|| "shifu-app".into()),
+        home: var("BCA_HOME").map(Into::into).unwrap_or_else(|| Path::new(&user_home).join(".bca/app")),
+        socket: var("BCA_SOCKET").unwrap_or_else(|| "bca-app".into()),
         // This CLI itself runs, so it stands in for the app's bundled copy when nothing is set.
-        shifu_bin: crate::clis::resolve_shifu(
-            var("SHIFU_APP_SHIFU").as_deref(),
+        bca_bin: crate::clis::resolve_bca(
+            var("BCA_APP_BCA").as_deref(),
             std::env::current_exe().ok().as_deref(),
             &user_home,
             &var("PATH").unwrap_or_default(),
         )
-        .unwrap_or_else(|| "shifu".into()),
+        .unwrap_or_else(|| "bca".into()),
         user_statusline: statusline::user_command_from_file(&Path::new(&user_home).join(".claude/settings.json")),
     }
 }
@@ -206,7 +206,7 @@ pub fn attachment_target(tmux: &Tmux, agent: &Agent) -> Res<(String, String)> {
     match reclaim_moved(tmux, agent) {
         // Only the workbench can move this one: say how, instead of "can't find session".
         Err(e) if e.starts_with(WORKBENCH_ONLY) => return Err(e),
-        Err(e) => eprintln!("shifu-app: could not give {} its own session back: {e}", agent.name),
+        Err(e) => eprintln!("bca-app: could not give {} its own session back: {e}", agent.name),
         Ok(_) => {}
     }
     let target = format!("{}:", exact_target(&agent.name));
@@ -219,7 +219,7 @@ pub fn attachment_target(tmux: &Tmux, agent: &Agent) -> Res<(String, String)> {
 }
 
 /// A conversation whose own session is gone while its pane still runs elsewhere on the server: the terminal
-/// workbench's `shifu` session, where `shifu new` used to put conversations it started on the app's server (and where
+/// workbench's `bca` session, where `bca new` used to put conversations it started on the app's server (and where
 /// the workbench's split actions move panes). The app opens a conversation by its session name, so such a pane could
 /// not be opened ("can't find session"). The pane moves into a session of its name again, and a workbench sidebar
 /// left alone in its old window goes. Returns whether it moved one.
@@ -317,9 +317,9 @@ enum Owner {
 pub const WORKBENCH_ONLY: &str = "workbench-only:";
 
 /// Positive evidence that `pane` is `record`'s, not one a restarted server gave the same id (the workbench's home
-/// pane, another conversation): SHIFU_ID in its process's environment, which every launch sets, says whose it is.
+/// pane, another conversation): BCA_ID in its process's environment, which every launch sets, says whose it is.
 /// A process whose environment macOS does not show (its own binaries, such as the stock /bin/zsh of a terminal
-/// conversation) carries no identity Shifu can read: window titles and status marks come from the same records,
+/// conversation) carries no identity BC Agents can read: window titles and status marks come from the same records,
 /// and start times can match a shell that took over a stale id. Such a marked pane is `Unconfirmed`: the app does
 /// not move or end it, and says how to keep using or close it in the workbench.
 fn owns(tmux: &Tmux, pane: &str, record: &Agent) -> Owner {
@@ -327,13 +327,13 @@ fn owns(tmux: &Tmux, pane: &str, record: &Agent) -> Owner {
         Some(owner) if owner == record.name => Owner::Yes,
         Some(_) => Owner::No,
         None => {
-            let mark = tmux.run(["display-message", "-p", "-t", pane, "#{@shifu_status}"]).unwrap_or_default();
+            let mark = tmux.run(["display-message", "-p", "-t", pane, "#{@bca_status}"]).unwrap_or_default();
             if mark.trim().is_empty() { Owner::No } else { Owner::Unconfirmed }
         }
     }
 }
 
-/// The conversation a pane was started for: `SHIFU_ID` in the environment of the pane's process (`new_session_args`,
+/// The conversation a pane was started for: `BCA_ID` in the environment of the pane's process (`new_session_args`,
 /// `open_agent_window` and Resume all set it). `None` when it has none or it cannot be read.
 fn pane_owner(tmux: &Tmux, pane: &str) -> Option<String> {
     let pid = tmux.run(["display-message", "-p", "-t", pane, "#{pane_pid}"]).ok()?;
@@ -350,10 +350,10 @@ fn pane_owner(tmux: &Tmux, pane: &str) -> Option<String> {
             run_command(ps).ok()?.split_whitespace().map(str::to_string).collect()
         }
     };
-    vars.iter().rev().find_map(|v| v.strip_prefix("SHIFU_ID=")).map(str::to_string)
+    vars.iter().rev().find_map(|v| v.strip_prefix("BCA_ID=")).map(str::to_string)
 }
 
-/// The workbench's sidebar pane as tmux reports its start command: `"'<…>/shifu' sidebar"`, the
+/// The workbench's sidebar pane as tmux reports its start command: `"'<…>/bca' sidebar"`, the
 /// `tmux::sidebar_command` text in double quotes.
 fn workbench_sidebar(command: &str) -> bool {
     let command = command.trim();
@@ -361,14 +361,14 @@ fn workbench_sidebar(command: &str) -> bool {
     command
         .strip_suffix(" sidebar")
         .and_then(|program| program.strip_prefix('\'').and_then(|p| p.strip_suffix('\'')))
-        .is_some_and(|path| Path::new(path).file_name().is_some_and(|f| f == "shifu"))
+        .is_some_and(|path| Path::new(path).file_name().is_some_and(|f| f == "bca"))
 }
 
 /// Config the app writes before it starts a tmux server (APP-SPEC-A1 §1).
 pub fn conf_text() -> String {
     "\
 set -g mouse on
-set -g @shifu_app 1
+set -g @bca_app 1
 set -g status off
 set -s escape-time 10
 set -g history-limit 50000
@@ -390,7 +390,7 @@ setw -g remain-on-exit on
 }
 
 /// Lets OSC 8 links (Claude shows a Markdown link as its label only, the path rides in the link) reach the app's
-/// terminal. `conf_text` covers a new server; a server started by an older Shifu gets it here, before the window
+/// terminal. `conf_text` covers a new server; a server started by an older BC Agents gets it here, before the window
 /// attaches, since tmux reads a client's features only when it attaches.
 pub fn ensure_links(tmux: &Tmux) -> Res<()> {
     if tmux.run(["show", "-s", "terminal-features"])?.contains("hyperlinks") {
@@ -403,7 +403,7 @@ pub fn ensure_links(tmux: &Tmux) -> Res<()> {
 pub fn new_session_args(agent_name: &str, cwd: &str, launch: &str) -> Vec<String> {
     let mut args: Vec<String> = [
         "new-session", "-d", "-P", "-F", "#{pane_id} #{window_id}", "-s", &session_name(agent_name), "-c", cwd, "-e",
-        &format!("SHIFU_ID={agent_name}"), "-x", NEW_COLS, "-y", NEW_ROWS,
+        &format!("BCA_ID={agent_name}"), "-x", NEW_COLS, "-y", NEW_ROWS,
     ]
     .iter()
     .map(|s| s.to_string())
@@ -455,10 +455,10 @@ fn start_session_locked(tmux: &Tmux, record: &Agent, launch: &str) -> Res<()> {
 /// hooks without the status line.
 fn write_settings(cfg: &Config, kind: Kind) -> Res<String> {
     if kind != Kind::Claude {
-        return write_claude_hooks(kind, &cfg.shifu_bin);
+        return write_claude_hooks(kind, &cfg.bca_bin);
     }
-    let path = crate::agent::shifu_home().join("claude-hooks.json");
-    let mut settings = crate::launch::claude_hooks_json(&cfg.shifu_bin);
+    let path = crate::agent::bca_home().join("claude-hooks.json");
+    let mut settings = crate::launch::claude_hooks_json(&cfg.bca_bin);
     statusline::install(cfg, &mut settings)?;
     let text = serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?;
     write_atomic(&path, &text)?;
@@ -503,7 +503,7 @@ pub fn create_offered_agent(cfg: &Config, kind: &str, cwd: &str, model: Option<&
     create_agent_in(cfg, kind, cwd, model, effort, &[], Some(&users))
 }
 
-/// `create_agent`, with `extra` words passed on to the agent after the model flags (`shifu new … -- <extra>`).
+/// `create_agent`, with `extra` words passed on to the agent after the model flags (`bca new … -- <extra>`).
 pub fn create_agent_with(cfg: &Config, command: &str, cwd: &str, model: Option<&str>, effort: Option<&str>, extra: &[String]) -> Res<String> {
     create_agent_in(cfg, command, cwd, model, effort, extra, None)
 }
@@ -546,7 +546,7 @@ fn create_agent_in(
     let started = write_settings(cfg, kind).and_then(|settings| {
         let mut flags = model_flags(kind, model, effort);
         flags.extend(extra.iter().cloned());
-        let launch = agent_command_with(kind, command, &cfg.shifu_bin, &settings, &flags, crate::launch::permissions(), users);
+        let launch = agent_command_with(kind, command, &cfg.bca_bin, &settings, &flags, crate::launch::permissions(), users);
         start_session(cfg, &record, &launch)
     });
     if let Err(e) = started {
@@ -554,7 +554,7 @@ fn create_agent_in(
         return Err(e);
     }
     if let Err(e) = record_recent(&record.cwd) {
-        eprintln!("shifu-app: recent directory not recorded: {e}");
+        eprintln!("bca-app: recent directory not recorded: {e}");
     }
     Ok(name)
 }
@@ -591,9 +591,9 @@ fn restart_agent(cfg: &Config, name: &str, fresh: bool) -> Res<()> {
     let settings = write_settings(cfg, record.kind)?;
     let pick = model_flags(record.kind, record.model.as_deref(), record.effort.as_deref());
     let launch = if fresh {
-        agent_command(record.kind, &record.command, &cfg.shifu_bin, &settings, &pick, crate::launch::permissions())
+        agent_command(record.kind, &record.command, &cfg.bca_bin, &settings, &pick, crate::launch::permissions())
     } else {
-        resume_command(record.kind, &record.command, &cfg.shifu_bin, &settings, record.session_id.as_deref(), &pick, crate::launch::permissions())
+        resume_command(record.kind, &record.command, &cfg.bca_bin, &settings, record.session_id.as_deref(), &pick, crate::launch::permissions())
     };
     // Reattaching a saved Codex conversation need not emit SessionStart, and does not submit a turn.
     // Write before launch so a prompt/tool hook during startup can still replace this idle state.
@@ -608,7 +608,7 @@ fn restart_agent(cfg: &Config, name: &str, fresh: bool) -> Res<()> {
                 let _ = tmux.run(["send-keys", "-R", "-t", pane.as_str()]);
                 let _ = tmux.run(["clear-history", "-t", pane.as_str()]);
             }
-            let id = format!("SHIFU_ID={name}");
+            let id = format!("BCA_ID={name}");
             let mut args: Vec<String> =
                 ["respawn-pane", "-k", "-t", pane.as_str(), "-c", record.cwd.as_str(), "-e", id.as_str()].map(String::from).to_vec();
             args.extend(path_env());
@@ -660,7 +660,7 @@ fn end_conversation_pane(tmux: &Tmux, record: &Agent, pane: &str) -> Res<()> {
     reclaim_locked(tmux, record)?;
     let own = session_name(name);
     if !plain_name(name) {
-        return Err(format!("{name} is not a name Shifu makes; nothing was closed"));
+        return Err(format!("{name} is not a name BC Agents makes; nothing was closed"));
     }
     // tmux checks that the pane is still in the intended session when it ends the session.
     let holds = format!("#{{==:#{{session_name}},{own}}}");
@@ -733,8 +733,8 @@ mod tests {
 
     #[test]
     fn only_the_workbench_sidebar_counts_as_one() {
-        assert!(workbench_sidebar("\"'/Users/me/.cargo/bin/shifu' sidebar\""));
-        assert!(workbench_sidebar("'/Applications/Shifu.app/Contents/Resources/bin/shifu' sidebar"));
+        assert!(workbench_sidebar("\"'/Users/me/.cargo/bin/bca' sidebar\""));
+        assert!(workbench_sidebar("'/Applications/BC Agents.app/Contents/Resources/bin/bca' sidebar"));
         assert!(!workbench_sidebar("\"tail -f sidebar-notes.txt\""));
         assert!(!workbench_sidebar("\"sh -c 'sleep 603' notes sidebar\""));
         assert!(!workbench_sidebar("\"'/usr/bin/vim' sidebar\""));
@@ -751,7 +751,7 @@ mod tests {
 
     #[test]
     fn names_a_task_still_lists_count_as_taken() {
-        let home = std::env::temp_dir().join(format!("shifu-names-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("bca-names-{}", std::process::id()));
         std::fs::create_dir_all(&home).unwrap();
         assert!(names_in_tasks(&home).is_empty());
         std::fs::write(home.join("tasks.json"), r#"{"tasks":[{"agents":["claude-w-10"]},{"agents":["codex-w","claude-w-10"]},{}]}"#).unwrap();
@@ -768,7 +768,7 @@ mod tests {
         use std::os::unix::fs::{FileTypeExt, symlink};
         use std::sync::mpsc;
         use std::time::Duration;
-        let dir = std::env::temp_dir().join(format!("shifu-bounded-record-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-bounded-record-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let regular = dir.join("regular");
         fs::write(&regular, b"1234").unwrap();
@@ -792,7 +792,7 @@ mod tests {
     #[test]
     fn a_private_save_is_owner_only_even_over_a_readable_file() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!("shifu-private-write-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-private-write-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("keys.json");
         std::fs::write(&path, "old").unwrap();
@@ -809,7 +809,7 @@ mod tests {
         use std::{fs, sync::Barrier, thread};
         use std::os::unix::fs::PermissionsExt;
 
-        let dir = std::env::temp_dir().join(format!("shifu-overlapping-writes-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-overlapping-writes-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
         let shared = dir.join("shared.json");
         fs::write(&shared, "before").unwrap();
@@ -857,7 +857,7 @@ mod tests {
         let got = new_session_args("codex-a.b", "/tmp/中文 目录", "'codex' -c 'x'");
         let want = [
             "new-session", "-d", "-P", "-F", "#{pane_id} #{window_id}", "-s", "codex-a_b", "-c", "/tmp/中文 目录", "-e",
-            "SHIFU_ID=codex-a.b", "-x", "120", "-y", "40", "'codex' -c 'x'",
+            "BCA_ID=codex-a.b", "-x", "120", "-y", "40", "'codex' -c 'x'",
         ];
         assert_eq!(got, want);
     }

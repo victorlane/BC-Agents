@@ -101,12 +101,12 @@ export function emptyProjectsText(left: readonly string[], partial = false): str
 /** Under a list from a scan that ran out of time: there may be more than what is listed. */
 export const partialNote = (): string => tr("查找没找完就停了，可能还有没列出的项目。", "The search stopped early; some projects may not be listed.");
 
-/** The line under the title: what Shifu does and what 开始 does. Whether an agent asks before acting is up to its own
+/** The line under the title: what BC Agents does and what 开始 does. Whether an agent asks before acting is up to its own
  *  settings (permissions.ts, 「按 Agent 自己的设置」; Pi never asks), so it promises no prompt. */
 export const guideLead = (): string =>
   tr(
-    "Shifu 在你的项目里运行编程 Agent。「开始」用选中的 Agent 打开勾选的项目，何时问你由各 Agent 自己的设置决定；以后都能改。",
-    "Shifu runs coding agents in your projects. Start opens the ticked project with the chosen agent; each agent's own settings decide when it asks you. You can change all of this later.",
+    "BC Agents 在你的项目里运行编程 Agent。「开始」用选中的 Agent 打开勾选的项目，何时问你由各 Agent 自己的设置决定；以后都能改。",
+    "BC Agents runs coding agents in your projects. Start opens the ticked project with the chosen agent; each agent's own settings decide when it asks you. You can change all of this later.",
   );
 
 /** Creates one task per folder with `kind`, in order, and opens the first. Resolves with how many were made. */
@@ -131,7 +131,7 @@ export function showGuide(createTasks: CreateTasks): void {
   const overlay = el("div", "guide");
   const card = el("div", "guide-card guide-scan");
   card.setAttribute("role", "dialog");
-  card.setAttribute("aria-label", tr("开始使用 Shifu", "Welcome to Shifu"));
+  card.setAttribute("aria-label", tr("开始使用 BC Agents", "Welcome to BC Agents"));
   overlay.append(card);
 
   let kind: string | null = null;
@@ -325,7 +325,7 @@ export function showGuide(createTasks: CreateTasks): void {
   foot.append(why, skip, start);
 
   card.append(
-    el("h1", "guide-title", tr("开始使用 Shifu", "Welcome to Shifu")),
+    el("h1", "guide-title", tr("开始使用 BC Agents", "Welcome to BC Agents")),
     el("p", "guide-lead", guideLead()),
     el("div", "guide-step-title", "Agent"),
     agentBox,

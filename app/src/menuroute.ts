@@ -1,4 +1,4 @@
-/** Where a native menu item goes. App-wide preferences (Shifu → Language) first: they belong to no workspace, so the
+/** Where a native menu item goes. App-wide preferences (BC Agents → Language) first: they belong to no workspace, so the
  *  remote controller, which keeps the menu's workspace shortcuts away from the hidden local workspace while it is
  *  in front (remotecontrol.ts), must not swallow them. Then the remote controller, then the local workspace. */
 export function routeMenu(

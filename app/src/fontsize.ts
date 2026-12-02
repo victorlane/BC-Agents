@@ -14,7 +14,7 @@ export const TERMINAL_RANGE = { min: 10, max: 24, step: 1 };
 export const SIDEBAR_RANGE = { min: 80, max: 150, step: 10 };
 export const SIDEBAR_WIDTH_RANGE = { min: 180, max: 520, step: 20 };
 
-const KEY = "shifu.fontSizes";
+const KEY = "bca.fontSizes";
 const listeners = new Set<(s: FontSizes) => void>();
 
 const clamp = (v: unknown, range: { min: number; max: number }, fallback: number): number =>

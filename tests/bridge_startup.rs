@@ -8,23 +8,23 @@ const WELCOME: &str = "  >_ OpenAI Codex (v0.169.0)\n  To get started, describe 
 
 #[test]
 fn only_a_fresh_codex_at_its_empty_welcome_prompt_accepts_the_first_message() {
-    let root = std::env::temp_dir().join(format!("shifu-bridge-startup-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("bca-bridge-startup-{}", std::process::id()));
     fs::create_dir_all(&root).unwrap();
     let tmux = root.join("tmux");
     fs::write(&tmux, r#"#!/bin/sh
 case " $* " in
   *" list-panes "*)
-    printf 'listed\n' >> "$SHIFU_HOME/queries"
+    printf 'listed\n' >> "$BCA_HOME/queries"
     case " $* " in
-      *pane_dead*pane_title*) printf '%%1 %s @1 0\tReview draft\n' "$SHIFU_TEST_DEAD" ;;
-      *pane_dead*) printf '%%1 %s @1 0\n' "$SHIFU_TEST_DEAD" ;;
+      *pane_dead*pane_title*) printf '%%1 %s @1 0\tReview draft\n' "$BCA_TEST_DEAD" ;;
+      *pane_dead*) printf '%%1 %s @1 0\n' "$BCA_TEST_DEAD" ;;
       *) printf '%%1 Codex\n' ;;
     esac ;;
   *" capture-pane "*)
-    [ "$SHIFU_TEST_CAPTURE_FAIL" = 1 ] && exit 1
-    cat "$SHIFU_HOME/screen.txt" ;;
+    [ "$BCA_TEST_CAPTURE_FAIL" = 1 ] && exit 1
+    cat "$BCA_HOME/screen.txt" ;;
   *" set-buffer "*|*" paste-buffer "*|*" send-keys "*)
-    printf '%s\n' "$*" >> "$SHIFU_HOME/sent.txt" ;;
+    printf '%s\n' "$*" >> "$BCA_HOME/sent.txt" ;;
 esac
 "#).unwrap();
     fs::set_permissions(&tmux, fs::Permissions::from_mode(0o755)).unwrap();
@@ -49,10 +49,10 @@ esac
         fs::write(home.join("agents/codex-daily.json"), &record_text).unwrap();
         fs::write(home.join("screen.txt"), screen).unwrap();
         let cli = || {
-            let mut cmd = Command::new(env!("CARGO_BIN_EXE_shifu"));
-            cmd.env("SHIFU_HOME", &home).env("SHIFU_SOCKET", "isolated-test").env("SHIFU_TMUX", &tmux)
-                .env("SHIFU_TEST_DEAD", if dead { "1" } else { "0" })
-                .env("SHIFU_TEST_CAPTURE_FAIL", if capture_fail { "1" } else { "0" });
+            let mut cmd = Command::new(env!("CARGO_BIN_EXE_bca"));
+            cmd.env("BCA_HOME", &home).env("BCA_SOCKET", "isolated-test").env("BCA_TMUX", &tmux)
+                .env("BCA_TEST_DEAD", if dead { "1" } else { "0" })
+                .env("BCA_TEST_CAPTURE_FAIL", if capture_fail { "1" } else { "0" });
             cmd
         };
         let out = cli().args(["status", "--json"]).output().unwrap();
@@ -71,13 +71,13 @@ esac
 
 #[test]
 fn an_empty_status_report_does_not_launch_tmux() {
-    let root = std::env::temp_dir().join(format!("shifu-empty-status-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("bca-empty-status-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
     let tmux = root.join("tmux");
-    fs::write(&tmux, "#!/bin/sh\ntouch \"$SHIFU_HOME/called\"\nexit 1\n").unwrap();
+    fs::write(&tmux, "#!/bin/sh\ntouch \"$BCA_HOME/called\"\nexit 1\n").unwrap();
     fs::set_permissions(&tmux, fs::Permissions::from_mode(0o700)).unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_shifu")).args(["status", "--json"])
-        .env("SHIFU_HOME", &root).env("SHIFU_TMUX", &tmux).output().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_bca")).args(["status", "--json"])
+        .env("BCA_HOME", &root).env("BCA_TMUX", &tmux).output().unwrap();
     assert!(out.status.success());
     assert_eq!(serde_json::from_slice::<Value>(&out.stdout).unwrap(), json!([]));
     assert!(!root.join("called").exists());
@@ -89,13 +89,13 @@ fn listing_and_status_finish_quietly_when_the_pipe_reader_leaves() {
     use std::os::fd::OwnedFd;
     use std::os::unix::net::UnixStream;
 
-    let root = std::env::temp_dir().join(format!("shifu-closed-report-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("bca-closed-report-{}", std::process::id()));
     std::fs::create_dir(&root).unwrap();
     for args in [&["ls"][..], &["status"], &["status", "--json"]] {
         let (reader, writer) = UnixStream::pair().unwrap();
         drop(reader);
-        let result = std::process::Command::new(env!("CARGO_BIN_EXE_shifu")).args(args)
-            .env("SHIFU_HOME", &root).env("SHIFU_TMUX", "/usr/bin/false")
+        let result = std::process::Command::new(env!("CARGO_BIN_EXE_bca")).args(args)
+            .env("BCA_HOME", &root).env("BCA_TMUX", "/usr/bin/false")
             .stdout(OwnedFd::from(writer)).output().unwrap();
         assert!(result.status.success(), "{args:?}: {}", String::from_utf8_lossy(&result.stderr));
         assert!(result.stderr.is_empty());

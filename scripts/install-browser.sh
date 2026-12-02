@@ -1,8 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 repo_dir=$(cd "$(dirname "$0")/.." && pwd)
-browser_home=${SHIFU_BROWSER_HOME:-"$HOME/.shifu/browser"}
-case "$browser_home" in /*) ;; *) echo 'SHIFU_BROWSER_HOME 必须是绝对路径。' >&2; exit 1;; esac
+browser_home=${BCA_BROWSER_HOME:-"$HOME/.bca/browser"}
+case "$browser_home" in /*) ;; *) echo 'BCA_BROWSER_HOME 必须是绝对路径。' >&2; exit 1;; esac
 if ! command -v node >/dev/null || ! command -v npm >/dev/null; then
   echo '安装浏览器运行时需要 Node.js 20+ 和 npm；安装后不再依赖系统 PATH 中的 Node。' >&2
   exit 1
@@ -46,4 +46,4 @@ else
 fi
 trap - EXIT
 echo "浏览器运行时已安装：$browser_home/runtime"
-echo '下一步：shifu browser doctor；shifu browser open https://example.com'
+echo '下一步：bca browser doctor；bca browser open https://example.com'

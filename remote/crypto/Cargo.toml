@@ -1,6 +1,6 @@
 [package]
 license = "MIT"
-name = "shifu-channel"
+name = "bca-channel"
 version = "0.1.0"
 edition = "2024"
 

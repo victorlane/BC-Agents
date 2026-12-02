@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
-# 集成冒烟：专用 socket + 临时 SHIFU_HOME，用假 agent，不碰真 claude/codex/默认 tmux。
+# 集成冒烟：专用 socket + 临时 BCA_HOME，用假 agent，不碰真 claude/codex/默认 tmux。
 set -u
 cd "$(dirname "$0")/.."
-BIN="${SHIFU_BIN:-$PWD/target/release/shifu}"
+BIN="${BCA_BIN:-$PWD/target/release/bca}"
 [ -x "$BIN" ] || { echo "先 cargo build --release"; exit 1; }
 
-export SHIFU_SOCKET=shifu-smoke
-TMP="$(mktemp -d /tmp/shifu-smoke.XXXXXXXX)" || exit 1
+export BCA_SOCKET=bca-smoke
+TMP="$(mktemp -d /tmp/bca-smoke.XXXXXXXX)" || exit 1
 # tmux's Unix socket paths must be short. A private parent also isolates parallel smoke runs.
 export TMUX_TMPDIR="$TMP"
-export SHIFU_HOME="$TMP/home"
-TMUX_BIN="${SHIFU_TMUX:-/opt/homebrew/bin/tmux}"
-T() { "$TMUX_BIN" -L "$SHIFU_SOCKET" "$@"; }
+export BCA_HOME="$TMP/home"
+TMUX_BIN="${BCA_TMUX:-/opt/homebrew/bin/tmux}"
+T() { "$TMUX_BIN" -L "$BCA_SOCKET" "$@"; }
 # 侧栏只在自己那一页正显示在某个终端上时才刷新，所以要看侧栏就得真有个终端 attach 着：
 # 用另一个 tmux 服务的窗格当「终端」，里面跑一个 attach 到冒烟服务的客户端。
-OUTER() { "$TMUX_BIN" -L shifu-smoke-outer -f /dev/null "$@"; }
-attach_client() { OUTER kill-server 2>/dev/null; OUTER new-session -d -x 160 -y 40 "env TMUX= '$TMUX_BIN' -L '$SHIFU_SOCKET' attach"; sleep 1; }
+OUTER() { "$TMUX_BIN" -L bca-smoke-outer -f /dev/null "$@"; }
+attach_client() { OUTER kill-server 2>/dev/null; OUTER new-session -d -x 160 -y 40 "env TMUX= '$TMUX_BIN' -L '$BCA_SOCKET' attach"; sleep 1; }
 cleanup() { OUTER kill-server 2>/dev/null; T kill-server 2>/dev/null; rm -rf "$TMP"; }
 trap cleanup EXIT
 
@@ -57,25 +57,25 @@ echo "== 没有 agent"
 echo "== 开假 agent（目录含中文和空格）"
 "$BIN" new sh "$DIR" -- -c 'sleep 600'
 check "ls 看到 sh 在运行中" ls_has "^sh .*运行中"
-PANE="$(python3 -c "import json,sys;print(json.load(open('$SHIFU_HOME/agents/sh.json'))['pane_id'])")"
-WIN="$(python3 -c "import json,sys;print(json.load(open('$SHIFU_HOME/agents/sh.json'))['window_id'])")"
-check "窗格目录是中文空格目录" bash -c "[ \"\$('$TMUX_BIN' -L $SHIFU_SOCKET display-message -p -t '$PANE' '#{pane_current_path}')\" = \"\$(cd '$DIR' && pwd -P)\" ]"
-check "窗口里有侧栏窗格（共 2 个）" bash -c "[ \"\$('$TMUX_BIN' -L $SHIFU_SOCKET list-panes -t '$WIN' | wc -l | tr -d ' ')\" = 2 ]"
-check "agent 文件里目录正确" grep -q '中文 目录' "$SHIFU_HOME/agents/sh.json"
+PANE="$(python3 -c "import json,sys;print(json.load(open('$BCA_HOME/agents/sh.json'))['pane_id'])")"
+WIN="$(python3 -c "import json,sys;print(json.load(open('$BCA_HOME/agents/sh.json'))['window_id'])")"
+check "窗格目录是中文空格目录" bash -c "[ \"\$('$TMUX_BIN' -L $BCA_SOCKET display-message -p -t '$PANE' '#{pane_current_path}')\" = \"\$(cd '$DIR' && pwd -P)\" ]"
+check "窗口里有侧栏窗格（共 2 个）" bash -c "[ \"\$('$TMUX_BIN' -L $BCA_SOCKET list-panes -t '$WIN' | wc -l | tr -d ' ')\" = 2 ]"
+check "agent 文件里目录正确" grep -q '中文 目录' "$BCA_HOME/agents/sh.json"
 
 echo "== 模拟 hook"
-SHIFU_ID=sh "$BIN" hook claude PermissionRequest < /dev/null > "$TMP/hook.out" 2>&1
+BCA_ID=sh "$BIN" hook claude PermissionRequest < /dev/null > "$TMP/hook.out" 2>&1
 check "hook 没有任何输出" bash -c "[ ! -s '$TMP/hook.out' ]"
 check "ls 显示等你批准" ls_has "^sh .*等你批准"
 
 echo "== 侧栏渲染"
-SIDE="$(T list-panes -t "$WIN" -F '#{pane_id} #{pane_current_command}' | awk '$2=="shifu"{print $1}' | head -1)"
+SIDE="$(T list-panes -t "$WIN" -F '#{pane_id} #{pane_current_command}' | awk '$2=="bca"{print $1}' | head -1)"
 attach_client
 T select-window -t "$WIN"
 sleep 2
 CAP="$(T capture-pane -p -t "$SIDE")"
 echo "$CAP" | sed 's/^/  | /'
-check "侧栏标题" bash -c "echo '$CAP' | grep -q shifu"
+check "侧栏标题" bash -c "echo '$CAP' | grep -q bca"
 check "侧栏显示 agent 名和状态" bash -c "echo '$CAP' | grep -q '等你批准'"
 
 echo "== 同目录再开一个 → 重名加后缀"
@@ -86,15 +86,15 @@ echo "== 假 claude：hooks 文件与参数"
 "$BIN" new claude "$DIR"
 wait_for "假 claude 收到参数" test -f "$TMP/rec/claude.args"
 check "带 --settings" grep -qx -- '--settings' "$TMP/rec/claude.args"
-check "settings 指向 claude-hooks.json" grep -qx "$SHIFU_HOME/claude-hooks.json" "$TMP/rec/claude.args"
-check "SHIFU_ID 传进去了" grep -q '^SHIFU_ID=claude$' "$TMP/rec/claude.env"
+check "settings 指向 claude-hooks.json" grep -qx "$BCA_HOME/claude-hooks.json" "$TMP/rec/claude.args"
+check "BCA_ID 传进去了" grep -q '^BCA_ID=claude$' "$TMP/rec/claude.env"
 check "TMUX_PANE 传进去了" grep -q '^TMUX_PANE=%' "$TMP/rec/claude.env"
 check "CLAUDECODE 已清掉" bash -c "! grep -q '^CLAUDECODE=' '$TMP/rec/claude.env'"
 check "CLAUDE_CODE_* 已清掉" bash -c "! grep -q '^CLAUDE_CODE_' '$TMP/rec/claude.env'"
 check "CODEX_THREAD_ID 已清掉" bash -c "! grep -q '^CODEX_THREAD_ID=' '$TMP/rec/claude.env'"
 check "CODEX_HOME 保留" grep -q "^CODEX_HOME=$TMP/codex-home\$" "$TMP/rec/claude.env"
-HOOK_CMD="$(python3 -c "import json;print(json.load(open('$SHIFU_HOME/claude-hooks.json'))['hooks']['Stop'][0]['hooks'][0]['command'])")"
-SHIFU_ID=claude sh -c "$HOOK_CMD" < /dev/null
+HOOK_CMD="$(python3 -c "import json;print(json.load(open('$BCA_HOME/claude-hooks.json'))['hooks']['Stop'][0]['hooks'][0]['command'])")"
+BCA_ID=claude sh -c "$HOOK_CMD" < /dev/null
 check "hooks 文件里的 Stop 命令能用" ls_has "^claude .*等你回复"
 
 echo "== 假 codex：七个 -c 覆盖"
@@ -119,9 +119,9 @@ echo "== jump"
 check "jump 没报错" test $? -eq 0
 
 # ---------------------------------------------------------------- v1.1
-jf() { python3 -c "import json;print(json.load(open('$SHIFU_HOME/agents/$1.json'))['$2'])"; } # jf <agent> <字段>
+jf() { python3 -c "import json;print(json.load(open('$BCA_HOME/agents/$1.json'))['$2'])"; } # jf <agent> <字段>
 win_of() { T display-message -p -t "$1" '#{window_id}'; }
-opt() { T show-options -p -v -t "$1" @shifu_status; }
+opt() { T show-options -p -v -t "$1" @bca_status; }
 sidebar_of() { T list-panes -t "$1" -F '#{pane_index} #{pane_id}' | awk '$1==0{print $2}'; }
 pane_info() { T display-message -p -t "$1" "$2"; }
 has_window() { T list-windows -F '#{window_id}' | grep -qx "$1"; }
@@ -142,10 +142,10 @@ refuses() { # refuses <页里的窗格> <报错里的字> <act 参数...>：act 
   local err; err="$(TMUX_PANE="$(sidebar_of "$(win_of "$pane")")" "$BIN" act "$@" 2>&1 >/dev/null)"; local rc=$?
   [ "$rc" -ne 0 ] && echo "$err" | grep -q "$word"
 }
-sidebar_shifu() { [ "$(T list-panes -t "$1" | wc -l | tr -d ' ')" = 2 ] && [ "$(pane_info "$(sidebar_of "$1")" '#{pane_current_command}')" = shifu ]; }
+sidebar_bca() { [ "$(T list-panes -t "$1" | wc -l | tr -d ' ')" = 2 ] && [ "$(pane_info "$(sidebar_of "$1")" '#{pane_current_command}')" = bca ]; }
 TMUXVAR="$(T display-message -p '#{socket_path},#{pid},0')"
 hook_as() { # hook_as <agent> <事件> [stdin]：带着 TMUX/TMUX_PANE 跑 hook，和 agent 里的真实环境一样
-  printf '%s' "${3:-}" | SHIFU_ID="$1" TMUX="$TMUXVAR" TMUX_PANE="$(jf "$1" pane_id)" "$BIN" hook claude "$2"
+  printf '%s' "${3:-}" | BCA_ID="$1" TMUX="$TMUXVAR" TMUX_PANE="$(jf "$1" pane_id)" "$BIN" hook claude "$2"
 }
 act_in() { # act_in <页里任意窗格> <动作...>：当作用户正在看那一页
   local pane="$1"; shift
@@ -158,11 +158,11 @@ mkdir -p "$TMP/pa" "$TMP/pb" "$TMP/pc"
 "$BIN" new sh "$TMP/pb" -- -c 'sleep 600'
 A=sh-pa; B=sh-pb
 PA="$(jf $A pane_id)"; PB="$(jf $B pane_id)"
-check "没有 hook 的命令，new 直接把 @shifu_status 设成 running" test "$(opt "$PA")" = running
-check "recent.json 记了目录" grep -q '/pb"' "$SHIFU_HOME/recent.json"
+check "没有 hook 的命令，new 直接把 @bca_status 设成 running" test "$(opt "$PA")" = running
+check "recent.json 记了目录" grep -q '/pb"' "$BCA_HOME/recent.json"
 hook_as $A PermissionRequest > "$TMP/hook2.out" 2>&1
 check "带 TMUX 的 hook 也没有任何输出" bash -c "[ ! -s '$TMP/hook2.out' ]"
-check "hook 把 @shifu_status 改成 needs_approval" test "$(opt "$PA")" = needs_approval
+check "hook 把 @bca_status 改成 needs_approval" test "$(opt "$PA")" = needs_approval
 hook_as $A PostToolUse; check "批准后变 running" test "$(opt "$PA")" = running
 hook_as $A PermissionRequest
 hook_as $B Stop
@@ -175,7 +175,7 @@ check "等回复是蓝点加页名" bash -c "[ \"\$1\" = '#[fg=brightblue]●#[f
 TALLY="$("$BIN" tally)"
 echo "  | tally: $TALLY"
 check "tally 有 1 个等批准、2 个等回复（sh-pb 和前面的假 claude）" bash -c "[ \"\$1\" = '#[fg=yellow]等你批准 1#[default]  #[fg=brightblue]等你回复 2#[default]' ]" _ "$TALLY"
-check "tmux 能展开状态栏右边" bash -c "T() { '$TMUX_BIN' -L $SHIFU_SOCKET \"\$@\"; }; T show-options -gv status-right | grep -q 'tally'"
+check "tmux 能展开状态栏右边" bash -c "T() { '$TMUX_BIN' -L $BCA_SOCKET \"\$@\"; }; T show-options -gv status-right | grep -q 'tally'"
 
 echo "== v1.1：并排到右边"
 OLD_WB="$(win_of "$PB")"
@@ -204,7 +204,7 @@ act_in "$PA" own $B
 check "B 单独一个窗口" test "$(win_of "$PB")" != "$(win_of "$PA")"
 check "A 的页名回到 sh-pa" test "$(pane_info "$PA" '#{window_name}')" = "sh-pa"
 check "B 的页名是 sh-pb" test "$(pane_info "$PB" '#{window_name}')" = "sh-pb"
-check "B 的窗口左边有侧栏（2 个窗格，第 0 个是 shifu）" sidebar_shifu "$(win_of "$PB")"
+check "B 的窗口左边有侧栏（2 个窗格，第 0 个是 bca）" sidebar_bca "$(win_of "$PB")"
 check "已经是单独一页 → 报错" refuses "$PB" 已经是单独一页 own $B
 
 echo "== v1.1：并排到下面，再关闭其中一个"
@@ -214,7 +214,7 @@ act_in "$PA" even $A
 check "上下两个窗格高度差不超过 1" within_one '#{pane_height}' "$PA" "$PB"
 act_in "$PA" close $B
 check "close 后 B 的窗格没了" not has_pane "$PB"
-check "close 后 B 的文件删了" test ! -e "$SHIFU_HOME/agents/$B.json"
+check "close 后 B 的文件删了" test ! -e "$BCA_HOME/agents/$B.json"
 check "close 后页名回到 sh-pa" test "$(pane_info "$PA" '#{window_name}')" = "sh-pa"
 check "A 还活着" bash -c "$BIN ls | grep -q '^sh-pa '"
 "$BIN" new sh "$TMP/pc" -- -c 'sleep 600'
@@ -226,7 +226,7 @@ echo "== v1.1：jump 按 tmux 里的位置跳"
 HOME_WIN="$(T list-windows -F '#{window_id} #{window_name}' | awk '$2=="home"{print $1}')"
 T select-window -t "$HOME_WIN"
 act_in "$PA" jump $A
-check "jump 切到 A 所在的窗口" test "$(T display-message -p -t shifu: '#{window_id}')" = "$(win_of "$PA")"
+check "jump 切到 A 所在的窗口" test "$(T display-message -p -t bca: '#{window_id}')" = "$(win_of "$PA")"
 
 echo "== v1.1：并到主页（页里只有 shell）再拆回去"
 HOME_SIDE="$(sidebar_of "$HOME_WIN")"
@@ -247,7 +247,7 @@ wait_for "resume 后 A 又在运行" ls_has "^sh-pa .*运行中"
 check "pane_id 没变" test "$(jf $A pane_id)" = "$PA"
 check "窗格不再是死的" test "$(pane_info "$PA" '#{pane_dead}')" = 0
 check "agent 文件状态回到 starting" test "$(jf $A status)" = starting
-check "恢复后 @shifu_status 是 running（没有 hook 的命令）" test "$(opt "$PA")" = running
+check "恢复后 @bca_status 是 running（没有 hook 的命令）" test "$(opt "$PA")" = running
 
 echo "== v1.1：窗格整个没了时，resume 新开一页"
 mkdir -p "$TMP/pd"
@@ -258,7 +258,7 @@ check "窗格没了，ls 显示已退出" ls_has "^sh-pd .*已退出"
 act_in "$PA" resume sh-pd
 check "新开了窗格，pane_id 换了" test "$(jf sh-pd pane_id)" != "$PD_OLD"
 check "新窗格在运行" ls_has "^sh-pd .*运行中"
-check "新窗格的 @shifu_status 是 running（没有 hook 的命令）" test "$(opt "$(jf sh-pd pane_id)")" = running
+check "新窗格的 @bca_status 是 running（没有 hook 的命令）" test "$(opt "$(jf sh-pd pane_id)")" = running
 
 echo "== v1.1：假 claude 带 session_id 恢复"
 hook_as claude SessionStart '{"session_id":"sess-123"}'
@@ -286,7 +286,7 @@ check "最后一个参数是 --last" bash -c "[ \"\$(tail -n 1 '$TMP/rec/codex.a
 
 echo "== v1.1：SessionEnd 把圆点变成 exited"
 hook_as sh-2 SessionEnd
-check "@shifu_status 是 exited" test "$(opt "$(jf sh-2 pane_id)")" = exited
+check "@bca_status 是 exited" test "$(opt "$(jf sh-2 pane_id)")" = exited
 
 if [ "$fail" = 0 ]; then echo "SMOKE PASS"; else echo "SMOKE FAIL"; fi
 exit "$fail"

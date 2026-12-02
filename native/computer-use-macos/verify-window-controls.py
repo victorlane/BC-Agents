@@ -12,9 +12,9 @@ import time
 output = Path(sys.argv[1]).resolve()
 output.mkdir(parents=True, exist_ok=False)
 fixture = Path(sys.argv[2]).resolve()
-cli = os.environ['SHIFU_CLI']
-home = Path(os.environ['SHIFU_COMPUTER_HOME']).resolve()
-assert home != Path.home() / '.shifu/computer', 'use an isolated broker'
+cli = os.environ['BCA_CLI']
+home = Path(os.environ['BCA_COMPUTER_HOME']).resolve()
+assert home != Path.home() / '.bca/computer', 'use an isolated broker'
 counter = output / 'counter.txt'
 checks = {}
 
@@ -27,7 +27,7 @@ def command(*args):
 
 @contextmanager
 def launch(**settings):
-    env = dict(os.environ, SHIFU_FIXTURE_COUNTER_PATH=str(counter), **settings)
+    env = dict(os.environ, BCA_FIXTURE_COUNTER_PATH=str(counter), **settings)
     with (output / 'fixture.log').open('a') as log, subprocess.Popen([fixture], env=env, stderr=log) as child:
         def call(method, *args, ok=True):
             result = command(method, '--app', f'pid:{child.pid}', *args)
@@ -79,7 +79,7 @@ def text_field(snapshot, label):
 
 
 def verify_indexed_text():
-    with launch(SHIFU_FIXTURE_INDEXED_TEXT='1') as call:
+    with launch(BCA_FIXTURE_INDEXED_TEXT='1') as call:
         window, = wait_windows(call, lambda windows: len(windows) == 1)
         args = ('--window-id', window['id'], '--no-screenshot')
         before = call('get-app-state', *args, '--background-only')['result']['snapshot']
@@ -125,9 +125,9 @@ try:
     verify_indexed_text()
     if sys.argv[3:] == ['--indexed-text-only']:
         sys.exit(0)
-    with launch(SHIFU_FIXTURE_OBSERVATION='1', SHIFU_FIXTURE_WINDOW_CONTROLS='1') as call:
+    with launch(BCA_FIXTURE_OBSERVATION='1', BCA_FIXTURE_WINDOW_CONTROLS='1') as call:
         main, existing = wait_windows(call, lambda windows: len(windows) == 2)
-        assert main['title'] == 'Shifu Computer Use 测试窗口', (main, existing)
+        assert main['title'] == 'BC Agents Computer Use 测试窗口', (main, existing)
         by_id = ('--window-id', main['id'])
         by_index = ('--window-index', main['index'])
         response = call('get-app-state', *by_index, '--background-only', '--screenshot-format', 'jpeg', '--screenshot-max-edge', 256)
@@ -177,7 +177,7 @@ try:
         checks['async_window_and_enabled_control_action_count'] = 1
 
     for visibility in ('minimized', 'app_hidden'):
-        with launch(SHIFU_FIXTURE_VISIBILITY=visibility) as call:
+        with launch(BCA_FIXTURE_VISIBILITY=visibility) as call:
             window = wait_windows(call, lambda windows: any(w['visibility'] == visibility for w in windows))[0]
             assert window['isOffscreen'] and window['isMinimized'] == (visibility == 'minimized')
             result = call('get-app-state', '--window-id', window['id'], '--background-only')['result']

@@ -1,4 +1,4 @@
-import init, { Channel } from "../../remote/crypto/pkg/shifu_channel.js";
+import init, { Channel } from "../../remote/crypto/pkg/bca_channel.js";
 
 export interface TerminalSocket {
   readyState: number; binaryType: BinaryType;
@@ -77,10 +77,10 @@ export function joinAgentPart(sofar: AgentParts | undefined, reply: {part?: unkn
 
 export function parsePairLink(link: string): {target: RelayTarget; credential: Credential} {
   let url: URL;
-  try { url = new URL(link); } catch { throw new Error("请粘贴远端 Shifu 生成的完整配对地址"); }
+  try { url = new URL(link); } catch { throw new Error("请粘贴远端 BC Agents 生成的完整配对地址"); }
   const host = url.pathname.match(/^\/h\/([a-f0-9]{32})\/?$/i)?.[1];
   const local = ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
-  if (!host || url.username || url.password || url.search || !(url.protocol === "https:" || (local && url.protocol === "http:")) || !url.hash.startsWith("#pair=")) throw new Error("请粘贴远端 Shifu 生成的完整配对地址");
+  if (!host || url.username || url.password || url.search || !(url.protocol === "https:" || (local && url.protocol === "http:")) || !url.hash.startsWith("#pair=")) throw new Error("请粘贴远端 BC Agents 生成的完整配对地址");
   try {
     const value = url.hash.slice(6).replace(/-/g, "+").replace(/_/g, "/");
     return {target: {relay: url.origin, host}, credential: parseCredential(JSON.parse(atob(value)))};
@@ -108,7 +108,7 @@ export class RemoteChannel {
     this.report(this.temporary ? "正在申请配对" : "正在连接远端 Mac");
     const ws = new WebSocket(`${this.target.relay.replace(/^https:/, "wss:").replace(/^http:/, "ws:")}/relay/view/${this.target.host}`);
     ws.binaryType = "arraybuffer"; this.socket = ws;
-    const cipher = new Channel(true, decode(this.credential.key), `shifu-relay-v1/${this.target.host}/${this.credential.id}`); this.cipher = cipher;
+    const cipher = new Channel(true, decode(this.credential.key), `bca-relay-v1/${this.target.host}/${this.credential.id}`); this.cipher = cipher;
     ws.onopen = () => {
       ws.send(JSON.stringify({ credential: this.credential.id }));
       ws.send(cipher.write(new Uint8Array()));
@@ -116,7 +116,7 @@ export class RemoteChannel {
     ws.onmessage = async event => {
       if (this.socket !== ws) return;
       try {
-        if (typeof event.data === "string") { this.report("暂时无法连接远端 Mac，请确认它已经联网并启动 Shifu。"); return; }
+        if (typeof event.data === "string") { this.report("暂时无法连接远端 Mac，请确认它已经联网并启动 BC Agents。"); return; }
         const wasReady = cipher.ready();
         const clear = cipher.read(new Uint8Array(event.data));
         if (!wasReady) {
@@ -206,7 +206,7 @@ export class RemoteChannel {
   }
   private async sessionRequest(op: "catalog" | "create", fields: Record<string, string>) {
     await this.ready();
-    if (!this.supportsSessionCreate) throw new Error("请更新远端Shifu以使用远程新建会话");
+    if (!this.supportsSessionCreate) throw new Error("请更新远端BC Agents以使用远程新建会话");
     const id = ++this.sequence;
     return new Promise<any>((resolve, reject) => {
       let sent = false;

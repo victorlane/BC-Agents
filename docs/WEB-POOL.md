@@ -1,18 +1,18 @@
-# Shifu web：多个 Agent 并行查网页
+# BC Agents web：多个 Agent 并行查网页
 
-`shifu web` 让几个 Agent 同时在各自独立的无界面网页里查资料。同时开几个由本机空闲内存决定，满了自动排队，Agent 查完自己释放。它不接管你自己的浏览器，也不保留登录；需要可见窗口、登录状态或截图时用 [`shifu browser`](BROWSER-USE.md)。
+`bca web` 让几个 Agent 同时在各自独立的无界面网页里查资料。同时开几个由本机空闲内存决定，满了自动排队，Agent 查完自己释放。它不接管你自己的浏览器，也不保留登录；需要可见窗口、登录状态或截图时用 [`bca browser`](BROWSER-USE.md)。
 
 ## 安装与启动
 
-需要 Node.js 18+，以及一个本机已在运行的 Playwright 无界面 Chromium 服务端（例如 `chromium.launchServer({ headless: true, port: 9339, wsPath: 'pw' })`）。`shifu web` 不自行下载或启动浏览器。
+需要 Node.js 18+，以及一个本机已在运行的 Playwright 无界面 Chromium 服务端（例如 `chromium.launchServer({ headless: true, port: 9339, wsPath: 'pw' })`）。`bca web` 不自行下载或启动浏览器。
 
 ```bash
 cargo install --path . --locked --force
 npm --prefix web ci --ignore-scripts      # 只装一个固定版本的 playwright-core
-shifu web serve --endpoint ws://127.0.0.1:9339/pw
+bca web serve --endpoint ws://127.0.0.1:9339/pw
 ```
 
-安装包里 `shifu` 旁边的 `web/cli.mjs` 会被优先使用；也可用 `SHIFU_WEB_RUNTIME` 指定。运行目录默认 `~/.shifu/web`，可用 `SHIFU_WEB_HOME` 切换。客户端与服务端的 Playwright 版本须一致。
+安装包里 `bca` 旁边的 `web/cli.mjs` 会被优先使用；也可用 `BCA_WEB_RUNTIME` 指定。运行目录默认 `~/.bca/web`，可用 `BCA_WEB_HOME` 切换。客户端与服务端的 Playwright 版本须一致。
 
 ## 本机与内网地址
 
@@ -23,21 +23,21 @@ shifu web serve --endpoint ws://127.0.0.1:9339/pw
 确需打开本机页面（例如自己的开发服务器）时，由本人在启动服务时明确放行，默认关闭：
 
 ```bash
-SHIFU_WEB_ALLOW_LOCAL=127.0.0.1:3000,localhost:5173 shifu web serve --endpoint ws://127.0.0.1:9339/pw
-shifu web serve --endpoint ws://127.0.0.1:9339/pw --allow-local 127.0.0.1:3000
+BCA_WEB_ALLOW_LOCAL=127.0.0.1:3000,localhost:5173 bca web serve --endpoint ws://127.0.0.1:9339/pw
+bca web serve --endpoint ws://127.0.0.1:9339/pw --allow-local 127.0.0.1:3000
 ```
 
 每项是 `主机:端口` 或只写 `主机`（任意端口），逗号分隔；`*` 放行全部本机与内网地址，只在完全信任任务内容时使用。
 
 ## 能同时开几个
 
-取当前可用内存的四分之一，按每个任务 256 MiB 折算，再不超过 CPU 核数，至少 1 个。例如 32 GB、10 核、约七成内存空闲时为 10 个。`shifu web status` 的 `capacity` 显示上限、依据、已用和排队数；`SHIFU_WEB_MAX_TASKS`（1 到 32）可固定上限。
+取当前可用内存的四分之一，按每个任务 256 MiB 折算，再不超过 CPU 核数，至少 1 个。例如 32 GB、10 核、约七成内存空闲时为 10 个。`bca web status` 的 `capacity` 显示上限、依据、已用和排队数；`BCA_WEB_MAX_TASKS`（1 到 32）可固定上限。
 
 满额时 `open` 最多排队 30 秒，有任务释放或内存回升就继续，仍满返回 `CAPACITY_REACHED`；加 `"wait":false` 不排队。
 
 ## 一个 Agent 的查资料流程
 
-每条请求是一行 JSON，经 stdin 传入：`printf '%s\n' '<JSON>' | shifu web request`。
+每条请求是一行 JSON，经 stdin 传入：`printf '%s\n' '<JSON>' | bca web request`。
 
 1. `{"method":"open","task":"t1","url":"https://..."}`：建本任务自己的独立页面。
 2. `{"method":"join","task":"t1","label":"A"}` 得到 `actorId`；`{"method":"claim","task":"t1","actorId":"..."}` 得到 `lease`。
@@ -51,7 +51,7 @@ shifu web serve --endpoint ws://127.0.0.1:9339/pw --allow-local 127.0.0.1:3000
 
 `fill_form`（textbox）和 `click` 需要当前观察里唯一出现的 role/name，并绑定到观察当时的控件。观察和动作回执带有 `pageId` 与 `documentId`。页面重载或旧控件被替换时，派发前拦下的动作返回 `phase:"not_dispatched"`，可重新观察，再用新的 `requestId` 和下一个 `sequence` 操作。
 
-动作开始后结果不明会返回 `phase:"outcome_unknown"`，任务暂停，旧动作不自动重发。由本人用 `shifu web request --control` 核对后 `resume` 或 `close`。同一任务可由多个执行者排队交接（`wait`、`yield`），旧执行者交出后不能再写。
+动作开始后结果不明会返回 `phase:"outcome_unknown"`，任务暂停，旧动作不自动重发。由本人用 `bca web request --control` 核对后 `resume` 或 `close`。同一任务可由多个执行者排队交接（`wait`、`yield`），旧执行者交出后不能再写。
 
 页面卡在脚本里不响应时，读取和派发前检查最多等 5 秒，返回 `PAGE_UNRESPONSIVE`（`not_dispatched`），任务不会一直处于在途。仍有调用在途时，本人可用 `close` 加 `"force":true` 强制释放。任务和排队者很多时 `status` 会分页并标 `truncated:true`，用返回的 `nextCursor` 以 `{"method":"status","cursor":N}` 取下一页；加 `"task":"t1"` 查看单个任务的完整状态。正文、观察和未建成主体时的 HTML 超过上限时在传回前就拒绝（观察按页面内估算的快照大小，HTML 等接收完按最终大小）。打开超时后迟到的页面在浏览器确认关闭前仍占额度，`status` 的 `cleanup` 列出它们；本人可用 `{"method":"cleanup"}`（`--control`）重试关闭。
 

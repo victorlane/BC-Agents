@@ -1,15 +1,15 @@
 #![cfg(unix)] // drives tmux and fake sh agents
 //! Restore the real agent record through the shared lifecycle, with only tmux replaced.
 
-use shifu::{agent::{self, Agent, Kind}, app_session::{self, Config}, status::Status};
+use bca::{agent::{self, Agent, Kind}, app_session::{self, Config}, status::Status};
 use std::{fs, io::Write, os::unix::fs::PermissionsExt, path::Path, process::{Command, Stdio}};
 
 const NAME: &str = "codex-restore";
 
 fn hook(home: &Path, event: &str) {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_shifu"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_bca"))
         .args(["hook", "codex", event])
-        .env("SHIFU_HOME", home).env("SHIFU_ID", NAME)
+        .env("BCA_HOME", home).env("BCA_ID", NAME)
         .env_remove("TMUX").env_remove("TMUX_PANE")
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
         .spawn().unwrap();
@@ -21,7 +21,7 @@ fn hook(home: &Path, event: &str) {
 }
 
 fn fixture(scenario: &str) {
-    let home = agent::shifu_home();
+    let home = agent::bca_home();
     fs::create_dir_all(home.join("agents")).unwrap();
     let record = Agent {
         name: NAME.into(), kind: if scenario == "claude" { Kind::Claude } else { Kind::Codex },
@@ -37,7 +37,7 @@ fn fixture(scenario: &str) {
     agent::save(&record).unwrap();
     let config = Config {
         home: home.clone(), socket: "isolated-test".into(),
-        shifu_bin: env!("CARGO_BIN_EXE_shifu").into(), user_statusline: None,
+        bca_bin: env!("CARGO_BIN_EXE_bca").into(), user_statusline: None,
     };
     let outcome = app_session::resume_agent(&config, NAME);
     if scenario == "active" {
@@ -92,7 +92,7 @@ fn fixture(scenario: &str) {
 
 /// The tmux server is gone (a restart of the Mac): every record still names a pane of the old server.
 fn lost_server_fixture(scenario: &str) {
-    let home = agent::shifu_home();
+    let home = agent::bca_home();
     fs::create_dir_all(home.join("agents")).unwrap();
     let record = |name: &str, kind: Kind, pane: &str, status: Status, since: u64, session: Option<&str>| Agent {
         name: name.into(), kind, command: kind.as_str().into(), cwd: home.to_string_lossy().into(), created_at: 100,
@@ -107,7 +107,7 @@ fn lost_server_fixture(scenario: &str) {
     ] { agent::save(&agent).unwrap(); }
     let config = Config {
         home: home.clone(), socket: "isolated-test".into(),
-        shifu_bin: env!("CARGO_BIN_EXE_shifu").into(), user_statusline: None,
+        bca_bin: env!("CARGO_BIN_EXE_bca").into(), user_statusline: None,
     };
     let load = |name: &str| agent::load(name).unwrap().unwrap();
     let outcome = app_session::resume_agent(&config, "claude-recent");
@@ -140,26 +140,26 @@ fn lost_server_fixture(scenario: &str) {
 #[test]
 fn restored_sessions_and_activity_without_startup_callbacks() {
     // Re-exec with isolated environment instead of changing the test runner's environment.
-    if let Ok(scenario) = std::env::var("SHIFU_TEST_RESTORE") {
+    if let Ok(scenario) = std::env::var("BCA_TEST_RESTORE") {
         if scenario.starts_with("server-") { lost_server_fixture(&scenario) } else { fixture(&scenario) }
         return;
     }
-    let root = std::env::temp_dir().join(format!("shifu-restore-status-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("bca-restore-status-{}", std::process::id()));
     fs::create_dir_all(&root).unwrap();
     let tmux = root.join("tmux");
     fs::write(&tmux, r#"#!/bin/sh
 for last do :; done
 case " $* " in
   *" list-panes "*)
-    case "$SHIFU_TEST_RESTORE" in
+    case "$BCA_TEST_RESTORE" in
       *dead) printf '%%old 1 @old 0\n';;
       active) printf '%%old 0 @old 0\n';;
     esac
     ;;
   *" new-session "*|*" respawn-pane "*)
-    printf '%s' "$last" > "$SHIFU_HOME/launch.txt"
-    case "$SHIFU_TEST_RESTORE" in
-      prompt-*) printf '{"session_id":"saved-conversation"}' | "$SHIFU_TEST_CLI" hook codex UserPromptSubmit ;;
+    printf '%s' "$last" > "$BCA_HOME/launch.txt"
+    case "$BCA_TEST_RESTORE" in
+      prompt-*) printf '{"session_id":"saved-conversation"}' | "$BCA_TEST_CLI" hook codex UserPromptSubmit ;;
       fail-*|server-gone-launch-fails) exit 1 ;;
     esac
     case " $* " in *" new-session "*) printf '%%new @new\n';; esac
@@ -170,9 +170,9 @@ esac
     for scenario in ["new", "dead", "prompt-new", "prompt-dead", "fresh", "claude", "fail-new", "fail-dead", "active", "server-gone", "server-gone-launch-fails"] {
         let out = Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "restored_sessions_and_activity_without_startup_callbacks", "--nocapture"])
-            .env("SHIFU_TEST_RESTORE", scenario).env("SHIFU_TEST_CLI", env!("CARGO_BIN_EXE_shifu"))
-            .env("SHIFU_HOME", root.join(scenario)).env("SHIFU_SOCKET", "isolated-test")
-            .env("SHIFU_TMUX", &tmux).env("SHIFU_ID", NAME)
+            .env("BCA_TEST_RESTORE", scenario).env("BCA_TEST_CLI", env!("CARGO_BIN_EXE_bca"))
+            .env("BCA_HOME", root.join(scenario)).env("BCA_SOCKET", "isolated-test")
+            .env("BCA_TMUX", &tmux).env("BCA_ID", NAME)
             .env_remove("TMUX").env_remove("TMUX_PANE")
             .output().unwrap();
         assert!(out.status.success(), "{scenario}: {}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));

@@ -2,7 +2,7 @@
 
 可选的本机Chrome组件。启用一次后，Agent按任务的准确标签页ID和网址后台接入，最多三个页面，不需要逐页点击扩展。工具栏显示AUTO，点击扩展图标可暂停或恢复全局连接；状态保存在当前Chrome资料中。
 
-组件使用Chrome公开的debugger、Native Messaging和storage接口，不开启调试端口、不复制个人浏览器资料、不扫描全部标签页。普通`shifu browser`入口继续使用官方Playwright CLI；本组件使用下面的独立Node入口，不需要重启桌面App。
+组件使用Chrome公开的debugger、Native Messaging和storage接口，不开启调试端口、不复制个人浏览器资料、不扫描全部标签页。普通`bca browser`入口继续使用官方Playwright CLI；本组件使用下面的独立Node入口，不需要重启桌面App。
 
 ## 安装与开启
 
@@ -20,7 +20,7 @@ Chrome组件保持一个本地Node连接进程，以便后续任务页免点击�
 以下`<CLI>`为准备命令返回的`runtime`路径：
 
 ```sh
-export SHIFU_BROWSER_HOME="$HOME/.shifu/browser-chrome"
+export BCA_BROWSER_HOME="$HOME/.bca/browser-chrome"
 node <CLI> status
 node <CLI> bindings
 node <CLI> request
@@ -48,6 +48,6 @@ node <CLI> request
 
 This optional local component attaches to an exact task tab after one-time enablement. It uses Chrome's debugger/native-messaging APIs, retains the user's existing browser session, and limits active bindings to three. No per-page toolbar click, debugging port, copied profile, or global tab scan is required. AUTO indicates readiness; the toolbar action globally pauses/resumes and persists that setting.
 
-Prepare with `node browser/chrome-session/cli.mjs chrome-prepare --output /absolute/new-directory`, register the returned native-host manifest, then load/reload the unpacked extension. Use the returned Node CLI, set `SHIFU_BROWSER_HOME` to the Chrome runtime directory, and send requests on stdin. `attach` requires `bindingId:"chrome_<actual-tab-id>"` and the exact `expectedUrl`; continue with join/claim/observe/act. Release a task with the user control API to detach while retaining its page. A single local process remains while automatic access is enabled; stop or the toolbar pause ends it.
+Prepare with `node browser/chrome-session/cli.mjs chrome-prepare --output /absolute/new-directory`, register the returned native-host manifest, then load/reload the unpacked extension. Use the returned Node CLI, set `BCA_BROWSER_HOME` to the Chrome runtime directory, and send requests on stdin. `attach` requires `bindingId:"chrome_<actual-tab-id>"` and the exact `expectedUrl`; continue with join/claim/observe/act. Release a task with the user control API to detach while retaining its page. A single local process remains while automatic access is enabled; stop or the toolbar pause ends it.
 
 Ordinary text fields, exact native selects, approved native file inputs and declared text postconditions are supported. Custom widgets and cross-origin frames require further support. Page-level business authorization still applies. This source module is separate from the existing official Playwright CLI and does not update packaged desktop downloads.

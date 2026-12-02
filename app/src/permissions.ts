@@ -67,7 +67,7 @@ export function permissionChoice(initial: Permissions, onPick: (mode: Permission
     row.className = "perm-option";
     const radio = Object.assign(document.createElement("input"), {
       type: "radio",
-      name: "shifu-permissions",
+      name: "bca-permissions",
       value: o.id,
       checked: o.id === initial,
     });

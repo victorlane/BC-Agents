@@ -1,4 +1,4 @@
-//! CLI boundary for Shifu's independent macOS computer-use helper.
+//! CLI boundary for BC Agents' independent macOS computer-use helper.
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::io::Read;
@@ -9,11 +9,11 @@ mod guide;
 mod observation;
 pub(crate) mod foreground;
 
-pub const HELP: &str = "shifu computer — 操作本机窗口，不依赖 Orca
+pub const HELP: &str = "bca computer — 操作本机窗口，不依赖 Orca
 
   doctor [--json]               检查辅助程序、签名和系统权限，不打开授权框
   guide [--json]
-  install                       把 Shifu 自带的辅助程序装到 ~/Applications（首次操作时也会自动装）
+  install                       把 BC Agents 自带的辅助程序装到 ~/Applications（首次操作时也会自动装）
   capabilities / list-apps / permissions / stop
   list-windows --app <bundle-id|pid:PID|应用名>
   get-app-state --app <应用> [--window-id ID] [--no-screenshot]
@@ -43,15 +43,15 @@ pub const HELP: &str = "shifu computer — 操作本机窗口，不依赖 Orca
 默认后台操作，不切前台、不动鼠标和剪贴板。--restore-window 和 paste-text 会占用前台或剪贴板：
 只在本人已有 10 秒没碰键盘鼠标时执行：默认最多等 90 秒（--idle-wait-ms 可改，上限 600000；只给 --timeout-ms 时按它），仍在用才返回 user_active；结束后还原原应用、窗口和鼠标位置。
 多步前台流程的中间一步可加 --keep-foreground，暂不还原前台（鼠标仍还原）。
-SHIFU_COMPUTER_FOREGROUND=never 或 settings.json 的 \"computer_foreground\": \"never\" 完全禁止前台；
-SHIFU_COMPUTER_IDLE_SECONDS / \"computer_idle_seconds\" 调整空闲秒数。
-首次使用运行 permissions，由本人在系统设置给 Shifu Computer Use 授权。";
+BCA_COMPUTER_FOREGROUND=never 或 settings.json 的 \"computer_foreground\": \"never\" 完全禁止前台；
+BCA_COMPUTER_IDLE_SECONDS / \"computer_idle_seconds\" 调整空闲秒数。
+首次使用运行 permissions，由本人在系统设置给 BC Agents Computer Use 授权。";
 
-pub const HELP_EN: &str = "shifu computer — operate windows on this Mac, without Orca
+pub const HELP_EN: &str = "bca computer — operate windows on this Mac, without Orca
 
   doctor [--json]               check the helper, its signature and system permissions; opens no permission prompt
   guide [--json]
-  install                       install the helper Shifu ships into ~/Applications (also done on first use)
+  install                       install the helper BC Agents ships into ~/Applications (also done on first use)
   capabilities / list-apps / permissions / stop
   list-windows --app <bundle-id|pid:PID|app name>
   get-app-state --app <app> [--window-id ID] [--no-screenshot]
@@ -81,9 +81,9 @@ Every action returns JSON; screenshots are saved as local files. Read the window
 Actions run in the background by default: no switching apps, no moving the mouse, no clipboard. --restore-window and paste-text take the foreground or the clipboard:
 they run only once the person has not touched keyboard or mouse for 10 seconds: by default wait up to 90 seconds (--idle-wait-ms changes it, up to 600000; with only --timeout-ms, that is used), and return user_active if they are still busy; afterwards the previous app, window and mouse position are restored.
 A middle step of a multi-step foreground flow may add --keep-foreground to keep the foreground for now (the mouse is still restored).
-SHIFU_COMPUTER_FOREGROUND=never or \"computer_foreground\": \"never\" in settings.json forbids the foreground entirely;
-SHIFU_COMPUTER_IDLE_SECONDS / \"computer_idle_seconds\" sets the idle seconds.
-On first use run permissions, and the person grants Shifu Computer Use access in System Settings.";
+BCA_COMPUTER_FOREGROUND=never or \"computer_foreground\": \"never\" in settings.json forbids the foreground entirely;
+BCA_COMPUTER_IDLE_SECONDS / \"computer_idle_seconds\" sets the idle seconds.
+On first use run permissions, and the person grants BC Agents Computer Use access in System Settings.";
 
 pub fn run(args: &[String]) -> Result<(), String> {
     if args.is_empty() || matches!(args[0].as_str(), "help" | "--help" | "-h") {
@@ -112,7 +112,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             }
             return runtime::permissions();
         }
-        let namespace = std::env::var("SHIFU_ID").unwrap_or_else(|_| "default".into());
+        let namespace = std::env::var("BCA_ID").unwrap_or_else(|_| "default".into());
         let r = request(args, &namespace)?;
         let gate = foreground::Gate::from_environment(runtime::home()?)?;
         let mut response = observation::execute_gated(r, &gate, runtime::call)?;

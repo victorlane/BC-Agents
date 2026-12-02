@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { expect, it } from "vitest";
 import { createServer } from "vite";
 
-const connector = process.env.SHIFU_TEST_CONNECTOR;
+const connector = process.env.BCA_TEST_CONNECTOR;
 
 // The policy the desktop window gets from Tauri, sent here as a header on the test page.
 const csp = JSON.parse(readFileSync(new URL("../src-tauri/tauri.conf.json", import.meta.url), "utf8")).app.security.csp;
@@ -81,7 +81,7 @@ it.skipIf(!connector)("a previewed web page runs its scripts, module charts and 
       contentType: "text/html",
       headers: cspHeader ? { "Content-Security-Policy": cspHeader } : {},
       // No inline script: the policy would refuse it, as it would in the app.
-      body: `<title>Shifu</title><div id="tab"></div>`,
+      body: `<title>BC Agents</title><div id="tab"></div>`,
     }));
     await page.route("**/app-page", route => route.fulfill({ contentType: "text/html", body: "<p>app page</p>" }));
     await page.route("http://preview.localhost/**", route => {

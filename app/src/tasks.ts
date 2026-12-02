@@ -163,7 +163,7 @@ export function waitingGroup(agent: WaitingAgent): WaitingGroup {
 const SUMMARY_CHARS = 72;
 
 /** What a waiting row says under its name, from the record the hooks wrote (`waiting_for`, the same field
- *  `shifu status` prints as 在等): the approval in words ("要运行：git push"), the question asked, or the closing
+ *  `bca status` prints as 在等): the approval in words ("要运行：git push"), the question asked, or the closing
  *  line of the reply. `line` is clipped to one short line per item; `full` is for the tooltip. Never fetched. */
 export function waitingSummary(agent: WaitingAgent, nowSecs?: number): { status: ViewKey; line: string; full: string } {
   const { status, text } = waitingPresentation(agent, nowSecs);

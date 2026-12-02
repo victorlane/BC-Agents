@@ -40,7 +40,7 @@ impl Action {
     }
 }
 
-/// 「当前页」：从 `shifu act` 跑起来的这一刻，用户正在看的那个窗口。
+/// 「当前页」：从 `bca act` 跑起来的这一刻，用户正在看的那个窗口。
 pub fn current_window(tmux: &Tmux) -> Res<String> {
     let mut args = vec!["display-message".to_string(), "-p".to_string()];
     if let Some(pane) = std::env::var("TMUX_PANE").ok().filter(|p| !p.is_empty()) {
@@ -51,17 +51,17 @@ pub fn current_window(tmux: &Tmux) -> Res<String> {
 }
 
 /// 对名叫 `name` 的 agent 做 `action`；`page` 是当前页（窗口 id）。
-pub fn run(tmux: &Tmux, shifu: &str, action: Action, name: &str, page: &str) -> Res<()> {
+pub fn run(tmux: &Tmux, bca: &str, action: Action, name: &str, page: &str) -> Res<()> {
     agent::check_name(name)?;
     let agent = agent::load(name)?.ok_or_else(|| crate::trf!("没有叫 {name} 的 agent", "No agent named {name}"))?;
     match action {
         Action::Jump => jump(tmux, window_of(&agent, &tmux.panes()), &agent),
         Action::Right => join(tmux, &agent, &tmux.panes(), page, "-h"),
         Action::Below => join(tmux, &agent, &tmux.panes(), page, "-v"),
-        Action::Own => own(tmux, shifu, &agent, &tmux.panes()),
+        Action::Own => own(tmux, bca, &agent, &tmux.panes()),
         Action::Even => even(tmux, page),
         Action::Finder => open_in_finder(&agent),
-        Action::Resume => resume(tmux, shifu, &agent),
+        Action::Resume => resume(tmux, bca, &agent),
         Action::Close => close(tmux, &agent.name),
     }
 }
@@ -113,7 +113,7 @@ fn join(tmux: &Tmux, agent: &Agent, panes: &HashMap<String, PaneInfo>, page: &st
 }
 
 /// 单独成页：拆成新窗口，左边开侧栏，切过去。
-fn own(tmux: &Tmux, shifu: &str, agent: &Agent, panes: &HashMap<String, PaneInfo>) -> Res<()> {
+fn own(tmux: &Tmux, bca: &str, agent: &Agent, panes: &HashMap<String, PaneInfo>) -> Res<()> {
     let (pane, info) = live(agent, panes)?;
     let neighbours = page_panes(panes, &info.window_id).iter().filter(|(index, id)| *index != 0 && id != pane).count();
     if neighbours == 0 {
@@ -122,7 +122,7 @@ fn own(tmux: &Tmux, shifu: &str, agent: &Agent, panes: &HashMap<String, PaneInfo
     let new_window = tmux.run(["break-pane", "-d", "-P", "-F", "#{window_id}", "-s", pane])?;
     tmux.run(["set-option", "-w", "-t", &new_window, "allow-rename", "off"])?;
     tmux.run(["set-option", "-w", "-t", &new_window, "automatic-rename", "off"])?;
-    tmux.run(["split-window", "-h", "-b", "-l", SIDEBAR_WIDTH, "-t", pane, &crate::tmux::sidebar_command(shifu)])?;
+    tmux.run(["split-window", "-h", "-b", "-l", SIDEBAR_WIDTH, "-t", pane, &crate::tmux::sidebar_command(bca)])?;
     settle_pages(tmux, &[&info.window_id, &new_window])?;
     tmux.run(["select-window", "-t", &new_window])?;
     tmux.run(["select-pane", "-t", pane])?;
@@ -232,7 +232,7 @@ fn open_in_finder(agent: &Agent) -> Res<()> {
 }
 
 /// 恢复已退出的会话。窗格还在（remain-on-exit 留下的死窗格）就原地重开，pane_id 不变；窗格没了就新开一页。
-fn resume(tmux: &Tmux, shifu: &str, agent: &Agent) -> Res<()> {
+fn resume(tmux: &Tmux, bca: &str, agent: &Agent) -> Res<()> {
     // One launch at a time, decided on what is there now (see `agent::Launch`): what the caller saw may predate a
     // create or another Resume that has since given this agent a live pane.
     let _launch = agent::Launch::begin(&agent.name)?;
@@ -243,20 +243,20 @@ fn resume(tmux: &Tmux, shifu: &str, agent: &Agent) -> Res<()> {
     if !abandoned && agent.effective_status(panes) != Status::Exited {
         return Err(crate::trf!("{} 还在运行", "{} is still running", agent.name));
     }
-    let settings = write_claude_hooks(agent.kind, shifu)?;
+    let settings = write_claude_hooks(agent.kind, bca)?;
     let pick = model_flags(agent.kind, agent.model.as_deref(), agent.effort.as_deref());
-    let launch = resume_command(agent.kind, &agent.command, shifu, &settings, agent.session_id.as_deref(), &pick, crate::launch::permissions());
+    let launch = resume_command(agent.kind, &agent.command, bca, &settings, agent.session_id.as_deref(), &pick, crate::launch::permissions());
     // 先写文件再起进程：新进程的第一个 hook 不能被这次写入盖掉
     let restarted = Agent { status: Status::Starting, status_since: now_secs(), ..agent.clone() };
     agent::save(&restarted)?;
     match agent.pane_id.as_ref().filter(|p| panes.contains_key(*p)) {
         Some(pane) => {
-            tmux.run(["set-option", crate::tmux::USER_PANE_SCOPE, "-t", pane, "@shifu_status", agent::initial_tab_status(agent.kind).name()])?;
-            let id = format!("SHIFU_ID={}", agent.name);
+            tmux.run(["set-option", crate::tmux::USER_PANE_SCOPE, "-t", pane, "@bca_status", agent::initial_tab_status(agent.kind).name()])?;
+            let id = format!("BCA_ID={}", agent.name);
             tmux.run(["respawn-pane", "-k", "-t", pane, "-c", &agent.cwd, "-e", &id, &launch])?;
             Ok(())
         }
-        None => open_agent_window(tmux, shifu, &restarted, &launch, &[]).map(|_| ()),
+        None => open_agent_window(tmux, bca, &restarted, &launch, &[]).map(|_| ()),
     }
 }
 

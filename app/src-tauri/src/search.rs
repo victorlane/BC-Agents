@@ -495,7 +495,7 @@ mod tests {
 
     #[test]
     fn question_projection_is_incremental_session_scoped_and_rebuilds_after_truncation() {
-        let dir = std::env::temp_dir().join(format!("shifu-pending-questions-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-pending-questions-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let a = dir.join("a.jsonl");
         let b = dir.join("b.jsonl");
@@ -576,7 +576,7 @@ mod tests {
 
     #[test]
     fn session_file_labels_use_only_recent_assistant_replies_and_incremental_updates() {
-        let dir = std::env::temp_dir().join(format!("shifu-file-labels-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-file-labels-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let a = dir.join("a.jsonl");
         let b = dir.join("b.jsonl");
@@ -657,11 +657,11 @@ mod tests {
     #[test]
     fn counts_matches_and_shows_the_newest_ignoring_ascii_case() {
         let msgs = vec![
-            Msg { user: true, text: "first Shifu note".into() },
+            Msg { user: true, text: "first Bca note".into() },
             Msg { user: false, text: "nothing here".into() },
-            Msg { user: false, text: "later the SHIFU sidebar".into() },
+            Msg { user: false, text: "later the BCA sidebar".into() },
         ];
-        assert_eq!(find(&msgs, "shifu"), Some((2, "later the SHIFU sidebar".into(), false)));
+        assert_eq!(find(&msgs, "bca"), Some((2, "later the BCA sidebar".into(), false)));
         assert_eq!(find(&msgs, "absent"), None);
     }
 
@@ -675,7 +675,7 @@ mod tests {
 
     #[test]
     fn reads_only_what_was_appended() {
-        let dir = std::env::temp_dir().join(format!("shifu-search-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-search-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let f = dir.join("t.jsonl");
         std::fs::write(&f, "{\"type\":\"message\",\"role\":\"user\",\"content\":\"one\"}\n{\"type\":\"message\",\"role\"").unwrap();

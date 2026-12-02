@@ -36,7 +36,7 @@ struct Row {
 }
 
 pub fn home() -> PathBuf {
-    match std::env::var_os("SHIFU_WORKBUDDY_HOME") {
+    match std::env::var_os("BCA_WORKBUDDY_HOME") {
         Some(h) => PathBuf::from(h),
         None => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".workbuddy"),
     }
@@ -103,7 +103,7 @@ mod tests {
 
     #[test]
     fn task_files_in_number_order_and_rows_parsed() {
-        let dir = std::env::temp_dir().join(format!("shifu-wb-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-wb-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         for (n, s) in [(10, "completed"), (2, "in_progress"), (1, "completed")] {
@@ -122,6 +122,6 @@ mod tests {
 
     #[test]
     fn no_workbuddy_is_empty_not_an_error() {
-        assert_eq!(read(Path::new("/nonexistent-shifu")).unwrap(), vec![]);
+        assert_eq!(read(Path::new("/nonexistent-bca")).unwrap(), vec![]);
     }
 }

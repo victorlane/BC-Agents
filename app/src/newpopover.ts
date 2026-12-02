@@ -22,7 +22,7 @@ import { permissionOptions, hintOf } from "./permissions";
 import { tr } from "./i18n";
 
 /** The agent a new task starts with: the one last picked here or in the first-run guide, kept across restarts. */
-const KIND_KEY = "shifu.defaultKind";
+const KIND_KEY = "bca.defaultKind";
 function storedKind(): string | null {
   try {
     return localStorage.getItem(KIND_KEY);

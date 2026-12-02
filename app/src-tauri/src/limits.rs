@@ -1,10 +1,10 @@
 //! Plan limits for the sidebar footer (APP-SPEC-B3): how much of each usage window is spent and when it resets.
 //! Codex/Claude: query their installed clients, with local records as a read-only fallback.
-//! Kimi: asked from its server every few minutes with the login Kimi Code keeps fresh while it runs. Shifu only
+//! Kimi: asked from its server every few minutes with the login Kimi Code keeps fresh while it runs. BC Agents only
 //! reads that login and never refreshes it (the refresh token changes on every refresh: a second refresher would
 //! log Kimi out); with no fresh login the last numbers stay.
 //! CodeBuddy: the per-turn usage it writes into its own session files (read-only too).
-//! Qwen: the tokens in Shifu's own Qwen transcripts, and the Bailian Token Plan quota through the installed `bl`.
+//! Qwen: the tokens in BC Agents' own Qwen transcripts, and the Bailian Token Plan quota through the installed `bl`.
 
 use crate::config::Config;
 use crate::statusline::capture_path;
@@ -194,7 +194,7 @@ pub fn read_codex(sessions: &Path, cache: &mut CodexCache) -> Option<VendorLimit
     let value = files.iter().take(FILES_TRIED).find_map(|(path, _, _)| match codex_from_file(path) {
         Ok(found) => found,
         Err(e) => {
-            eprintln!("shifu-app: limits: {e}");
+            eprintln!("bca-app: limits: {e}");
             None
         }
     });
@@ -209,7 +209,7 @@ pub fn read_claude(home: &Path) -> Option<VendorLimits> {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
         Err(e) => {
-            eprintln!("shifu-app: limits: read {} failed: {e}", path.display());
+            eprintln!("bca-app: limits: read {} failed: {e}", path.display());
             return None;
         }
     };
@@ -282,7 +282,7 @@ fn round(kind: &str, installed: impl Fn(&str) -> bool, read: &dyn Fn(), skip: &d
     if installed(kind) { read() } else { skip() }
 }
 
-/// Installation is looked at every round: a CLI installed while Shifu runs is read from the next round on.
+/// Installation is looked at every round: a CLI installed while BC Agents runs is read from the next round on.
 fn spawn_reader(slow: &SlowLimits, kind: &'static str, read: impl Fn() + Send + 'static, skip: impl Fn() + Send + 'static) {
     let slow = slow.clone();
     std::thread::spawn(move || {
@@ -479,8 +479,8 @@ fn ask_kimi(token: &str) -> Result<VendorLimits, String> {
     drop(writer);
     let mut command = Command::new("curl");
     command.args(&args).stdin(reader);
-    let limits = shifu::subprocess::Limits { timeout: Duration::from_secs(25), max_bytes: 1 << 20, own_group: true };
-    let out = shifu::subprocess::run(&mut command, &limits).map_err(|e| crate::trf!("启动 curl 失败: {e}", "Could not start curl: {e}"))?;
+    let limits = bca::subprocess::Limits { timeout: Duration::from_secs(25), max_bytes: 1 << 20, own_group: true };
+    let out = bca::subprocess::run(&mut command, &limits).map_err(|e| crate::trf!("启动 curl 失败: {e}", "Could not start curl: {e}"))?;
     match out.status {
         Some(status) if status.success() && !out.stdout_truncated => {}
         Some(_) => return Err(crate::trf!("查用量失败: {}", "Usage check failed: {}", String::from_utf8_lossy(&out.stderr).trim())),
@@ -515,11 +515,11 @@ fn kimi_request(base: &str, token: &str) -> Result<(Vec<String>, String), String
     Ok((args, format!("header = \"Authorization: Bearer {token}\"\n")))
 }
 
-/// Kimi's last answer, kept across restarts: Shifu can ask only while Kimi Code's own login is fresh (about a quarter of
+/// Kimi's last answer, kept across restarts: BC Agents can ask only while Kimi Code's own login is fresh (about a quarter of
 /// an hour after Kimi last ran), and nothing is spent on the plan while Kimi is closed, so the last answer stays right
 /// until Kimi runs again .
 fn kimi_saved() -> PathBuf {
-    shifu::agent::shifu_home().join("kimi-limits.json")
+    bca::agent::bca_home().join("kimi-limits.json")
 }
 
 pub fn load_kimi(path: &Path) -> Option<VendorLimits> {
@@ -556,7 +556,7 @@ pub fn spawn_watcher(app: AppHandle) {
             }
         }, move || clear(&empty.antigravity));
     }
-    // The plan quota sits behind a Bailian console login Shifu never performs, so a round that cannot reach it keeps
+    // The plan quota sits behind a Bailian console login BC Agents never performs, so a round that cannot reach it keeps
     // the last numbers instead of emptying the row.
     {
         let slot = slow.clone();
@@ -578,7 +578,7 @@ pub fn spawn_watcher(app: AppHandle) {
         if let (Some(saved), Ok(mut k)) = (load_kimi(&kimi_saved()), slow.kimi.lock()) {
             *k = Some(saved);
         }
-        // Looked for every round: Kimi Code may log in, or start and refresh its login, while Shifu runs.
+        // Looked for every round: Kimi Code may log in, or start and refresh its login, while BC Agents runs.
         let slot = slow.clone();
         let empty = slow.clone();
         spawn_reader(&slow, "kimi", move || {
@@ -586,7 +586,7 @@ pub fn spawn_watcher(app: AppHandle) {
             match fresh_kimi_token(&credentials, secs(SystemTime::now())).map(|token| ask_kimi(&token)) {
                 Some(Ok(v)) => {
                     if let Err(e) = save_kimi(&kimi_saved(), &v) {
-                        eprintln!("shifu-app: limits: Kimi not saved: {e}");
+                        eprintln!("bca-app: limits: Kimi not saved: {e}");
                     }
                     keep_result(&slot.kimi, Ok(v));
                 }
@@ -615,7 +615,7 @@ pub fn spawn_watcher(app: AppHandle) {
             let limits = collect(&cfg, &mut slow.codex_cache(), &slow);
             if last.as_ref() != Some(&limits) {
                 if let Err(e) = app.emit("limits", &limits) {
-                    eprintln!("shifu-app: emit limits failed: {e}");
+                    eprintln!("bca-app: emit limits failed: {e}");
                 }
                 last = Some(limits);
             }
@@ -766,7 +766,7 @@ mod tests {
     }
 
     fn temp_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("shifu-limits-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-limits-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir

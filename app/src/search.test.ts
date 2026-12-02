@@ -10,7 +10,7 @@ const task = (id: string, name: string, agents: string[]): Task => ({ id, projec
 
 describe("findAgents", () => {
   const agents = [agent("a", 10, "相册云端同步"), agent("b", 30, "股市", "分屏已经做好"), agent("c", 20, "Kimi 接入"), agent("orphan", 99, "分屏")];
-  const tasks = [task("t1", "游戏", ["a"]), task("t2", "Shifu 分屏", ["b", "c"])];
+  const tasks = [task("t1", "游戏", ["a"]), task("t2", "BC Agents 分屏", ["b", "c"])];
 
   it("puts name matches first, then conversation matches, newest first within each", () => {
     const got = findAgents("分屏", tasks, agents, [{ agent: "a", count: 3, snippet: "…讲到分屏…", user: true }]);

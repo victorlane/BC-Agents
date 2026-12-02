@@ -1,20 +1,20 @@
 #![cfg(unix)] // drives tmux and fake sh agents
 //! tmux turns `.` into `_` in session names, so conversations in folders `my.proj` and `my_proj` used to get one
 //! session name between them: the second failed to start ("duplicate session"), and keys meant for one could reach
-//! the other. Runs against an isolated `shifu-app-…` server.
-use shifu::{agent, app_session};
+//! the other. Runs against an isolated `bca-app-…` server.
+use bca::{agent, app_session};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
 use std::time::Duration;
 
 fn tmux(socket: &str, args: &[&str]) -> String {
-    let out = Command::new(shifu::tmux::find_tmux_bin()).arg("-L").arg(socket).args(args).output().unwrap();
+    let out = Command::new(bca::tmux::find_tmux_bin()).arg("-L").arg(socket).args(args).output().unwrap();
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
 fn has_session(socket: &str, name: &str) -> bool {
-    Command::new(shifu::tmux::find_tmux_bin())
+    Command::new(bca::tmux::find_tmux_bin())
         .args(["-L", socket, "has-session", "-t", &format!("={name}")])
         .status()
         .unwrap()
@@ -23,33 +23,33 @@ fn has_session(socket: &str, name: &str) -> bool {
 
 #[test]
 fn folders_differing_only_by_dot_and_underscore_get_separate_sessions() {
-    if std::env::var_os("SHIFU_COLLISION_TEST_CHILD").is_none() {
-        let dir = std::env::temp_dir().join(format!("shifu-collision-{}", std::process::id()));
+    if std::env::var_os("BCA_COLLISION_TEST_CHILD").is_none() {
+        let dir = std::env::temp_dir().join(format!("bca-collision-{}", std::process::id()));
         fs::create_dir_all(dir.join("bin")).unwrap();
         // The "terminal" conversations run this instead of a login shell: it echoes what is typed into it.
         let shell = dir.join("bin/echo-shell");
         fs::write(&shell, "#!/bin/sh\nexec cat\n").unwrap();
         fs::set_permissions(&shell, fs::Permissions::from_mode(0o755)).unwrap();
-        let socket = format!("shifu-app-collision-{}", std::process::id());
+        let socket = format!("bca-app-collision-{}", std::process::id());
         let output = Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "folders_differing_only_by_dot_and_underscore_get_separate_sessions", "--nocapture"])
-            .env("SHIFU_COLLISION_TEST_CHILD", "1")
-            .env("SHIFU_HOME", &dir)
-            .env("SHIFU_SOCKET", &socket)
-            .env("SHIFU_APP_SHIFU", env!("CARGO_BIN_EXE_shifu"))
+            .env("BCA_COLLISION_TEST_CHILD", "1")
+            .env("BCA_HOME", &dir)
+            .env("BCA_SOCKET", &socket)
+            .env("BCA_APP_BCA", env!("CARGO_BIN_EXE_bca"))
             .env("SHELL", &shell)
             .env_remove("TMUX")
             .env_remove("TMUX_PANE")
             .output()
             .unwrap();
-        let _ = Command::new(shifu::tmux::find_tmux_bin()).args(["-L", &socket, "kill-server"]).output();
+        let _ = Command::new(bca::tmux::find_tmux_bin()).args(["-L", &socket, "kill-server"]).output();
         fs::remove_dir_all(&dir).unwrap();
         assert!(output.status.success(), "{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
         return;
     }
 
-    let home = agent::shifu_home();
-    let socket = std::env::var("SHIFU_SOCKET").unwrap();
+    let home = agent::bca_home();
+    let socket = std::env::var("BCA_SOCKET").unwrap();
     let cfg = app_session::cli_config();
     let dotted = home.join("a/my.proj");
     let underscored = home.join("b/my_proj");

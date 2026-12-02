@@ -1,10 +1,10 @@
-//! The language setting in the app: Shifu → Language in the menu bar and the Appearance panel choose Follow the Mac,
-//! English or 中文, stored once in the app's home (`shifu::lang`, whose module comment holds the whole precedence).
+//! The language setting in the app: BC Agents → Language in the menu bar and the Appearance panel choose Follow the Mac,
+//! English or 中文, stored once in the app's home (`bca::lang`, whose module comment holds the whole precedence).
 //! The window, its menu bar and its notifications are decided at launch (`crate::ui_chinese`), so a change applies
-//! when Shifu restarts, which the page offers (`app_relaunch`); the CLI and new conversations follow it at once.
+//! when BC Agents restarts, which the page offers (`app_relaunch`); the CLI and new conversations follow it at once.
 
 use crate::config::Config;
-use shifu::lang::Choice;
+use bca::lang::Choice;
 use tauri::menu::{CheckMenuItem, CheckMenuItemBuilder, Submenu, SubmenuBuilder};
 use tauri::{AppHandle, Manager, State, Wry};
 
@@ -42,9 +42,9 @@ struct LanguageMenu {
     shown: std::sync::Mutex<Choice>,
 }
 
-/// Shifu → Language (语言), with a checkmark on the stored choice.
+/// BC Agents → Language (语言), with a checkmark on the stored choice.
 pub fn submenu(app: &AppHandle, chinese: bool) -> tauri::Result<Submenu<Wry>> {
-    let choice = shifu::lang::choice_in(&shifu::agent::shifu_home());
+    let choice = bca::lang::choice_in(&bca::agent::bca_home());
     let mut items = Vec::new();
     for ((id, checked), (_, c)) in checks(choice).into_iter().zip(ITEMS) {
         items.push((c, CheckMenuItemBuilder::with_id(id, label(c, chinese)).checked(checked).build(app)?));
@@ -66,7 +66,7 @@ fn mark(app: &AppHandle, saved: Option<Choice>) {
     *shown = choice;
     for (c, item) in &menu.items {
         if let Err(e) = item.set_checked(*c == choice) {
-            eprintln!("shifu-app: language menu: {e}");
+            eprintln!("bca-app: language menu: {e}");
         }
     }
 }
@@ -74,14 +74,14 @@ fn mark(app: &AppHandle, saved: Option<Choice>) {
 /// The stored choice: `"system"`, `"en"` or `"zh"`.
 #[tauri::command]
 pub fn language_get(cfg: State<Config>) -> &'static str {
-    shifu::lang::choice_in(&cfg.home).as_str()
+    bca::lang::choice_in(&cfg.home).as_str()
 }
 
 /// Stores the choice, moves the menu's checkmark, and answers whether the window will be Chinese after a restart.
 #[tauri::command]
 pub fn language_set(app: AppHandle, cfg: State<Config>, choice: String) -> Result<bool, String> {
     let choice = Choice::parse(&choice).ok_or_else(|| format!("unknown language {choice:?}"))?;
-    let saved = shifu::lang::save_choice(&cfg.home, choice);
+    let saved = bca::lang::save_choice(&cfg.home, choice);
     // macOS ticks or unticks a clicked item itself: the marks go back on the stored choice either way, and a
     // failed save (settings.json unreadable, left as it was) leaves the previous choice ticked.
     mark(&app, saved.is_ok().then_some(choice));
@@ -89,7 +89,7 @@ pub fn language_set(app: AppHandle, cfg: State<Config>, choice: String) -> Resul
     Ok(chinese_for(choice, crate::preferred_language().as_deref()))
 }
 
-/// Restarts Shifu so the window and the menu bar take the new language. Agents keep running in tmux.
+/// Restarts BC Agents so the window and the menu bar take the new language. Agents keep running in tmux.
 #[tauri::command]
 pub fn app_relaunch(app: AppHandle) -> Result<(), String> {
     crate::update::relaunch(&app)
@@ -136,13 +136,13 @@ mod tests {
 
     #[test]
     fn the_app_s_choice_is_read_from_its_home() {
-        let home = std::env::temp_dir().join(format!("shifu-app-language-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("bca-app-language-{}", std::process::id()));
         std::fs::create_dir_all(&home).unwrap();
-        assert_eq!(shifu::lang::choice_in(&home), Choice::Mac);
-        shifu::lang::save_choice(&home, Choice::English).unwrap();
-        assert!(!chinese_for(shifu::lang::choice_in(&home), Some("zh-Hans-CN")));
-        shifu::lang::save_choice(&home, Choice::Mac).unwrap();
-        assert!(chinese_for(shifu::lang::choice_in(&home), Some("zh-Hans-CN")));
+        assert_eq!(bca::lang::choice_in(&home), Choice::Mac);
+        bca::lang::save_choice(&home, Choice::English).unwrap();
+        assert!(!chinese_for(bca::lang::choice_in(&home), Some("zh-Hans-CN")));
+        bca::lang::save_choice(&home, Choice::Mac).unwrap();
+        assert!(chinese_for(bca::lang::choice_in(&home), Some("zh-Hans-CN")));
         std::fs::remove_dir_all(&home).unwrap();
     }
 }

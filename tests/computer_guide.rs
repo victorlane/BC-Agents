@@ -1,10 +1,10 @@
 #![cfg(unix)] // drives tmux and fake sh agents
 use std::process::Command;
 
-/// A home of its own for the CLI: the shell running the tests may point SHIFU_HOME at a real one, whose recorded
+/// A home of its own for the CLI: the shell running the tests may point BCA_HOME at a real one, whose recorded
 /// language would change the text these tests read.
 fn own_home() -> std::path::PathBuf {
-    let home = std::env::temp_dir().join(format!("shifu-test-home-{}", std::process::id()));
+    let home = std::env::temp_dir().join(format!("bca-test-home-{}", std::process::id()));
     std::fs::create_dir_all(&home).unwrap();
     home
 }
@@ -12,10 +12,10 @@ fn own_home() -> std::path::PathBuf {
 #[test]
 fn common_guide_is_available_without_a_native_helper() {
     let run = |extra: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_shifu")).env("SHIFU_HOME", own_home())
+        Command::new(env!("CARGO_BIN_EXE_bca")).env("BCA_HOME", own_home())
             .args(["computer", "guide"])
             .args(extra)
-            .env("SHIFU_COMPUTER_HELPER", "/nonexistent/shifu-guide-helper")
+            .env("BCA_COMPUTER_HELPER", "/nonexistent/bca-guide-helper")
             .output().unwrap()
     };
     let plain = run(&[]);
@@ -41,9 +41,9 @@ fn background_only_rejects_foreground_routes_without_starting_a_helper() {
         vec!["paste-text", "--app", "test", "--text", "hello", "--background-only"],
         vec!["get-app-state", "--app", "test", "--restore-window", "--background-only"],
     ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_shifu")).env("SHIFU_HOME", own_home())
+        let output = Command::new(env!("CARGO_BIN_EXE_bca")).env("BCA_HOME", own_home())
             .arg("computer").args(&args)
-            .env("SHIFU_COMPUTER_HELPER", "/nonexistent/strict-background-helper")
+            .env("BCA_COMPUTER_HELPER", "/nonexistent/strict-background-helper")
             .output().unwrap();
         assert!(!output.status.success(), "{args:?}");
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -59,7 +59,7 @@ fn background_only_stops_after_the_real_cli_sees_an_old_helper() {
     use std::os::unix::net::UnixListener;
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
     let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-    let home = std::path::PathBuf::from(format!("/tmp/shifu-bg-{}-{nonce}", std::process::id()));
+    let home = std::path::PathBuf::from(format!("/tmp/bca-bg-{}-{nonce}", std::process::id()));
     std::fs::create_dir(&home).unwrap();
     let socket = home.join("bridge.sock");
     let listener = UnixListener::bind(&socket).unwrap();
@@ -83,10 +83,10 @@ fn background_only_stops_after_the_real_cli_sees_an_old_helper() {
         assert_eq!(request["method"], "handshake", "an action was sent before capability negotiation");
         writeln!(stream, "{}", serde_json::json!({"ok":true,"result":{"supports":{"input":{"background":true}}}})).unwrap();
     });
-    let output = Command::new(env!("CARGO_BIN_EXE_shifu")).env("SHIFU_HOME", own_home())
+    let output = Command::new(env!("CARGO_BIN_EXE_bca")).env("BCA_HOME", own_home())
         .args(["computer", "set-value", "--app", "test", "--element-index", "1", "--value", "hello", "--background-only"])
-        .env("SHIFU_COMPUTER_HOME", &home)
-        .env("SHIFU_COMPUTER_HELPER", "/nonexistent/strict-background-helper")
+        .env("BCA_COMPUTER_HOME", &home)
+        .env("BCA_COMPUTER_HELPER", "/nonexistent/strict-background-helper")
         .output().unwrap();
     server.join().unwrap();
     std::fs::remove_file(&socket).unwrap();
@@ -100,14 +100,14 @@ fn background_only_stops_after_the_real_cli_sees_an_old_helper() {
 #[cfg(target_os = "macos")]
 #[test]
 fn doctor_reports_the_missing_helper_without_opening_permissions() {
-    let output = Command::new(env!("CARGO_BIN_EXE_shifu")).env("SHIFU_HOME", own_home())
+    let output = Command::new(env!("CARGO_BIN_EXE_bca")).env("BCA_HOME", own_home())
         .args(["computer", "doctor", "--json"])
-        .env("SHIFU_COMPUTER_HELPER", "/nonexistent/shifu-doctor-helper")
+        .env("BCA_COMPUTER_HELPER", "/nonexistent/bca-doctor-helper")
         .output().unwrap();
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert!(!output.status.success());
     assert_eq!(value["result"]["installed"], false);
-    // Where to get it: from the Shifu.app on this Mac when there is one, else the repo script.
+    // Where to get it: from the BC Agents.app on this Mac when there is one, else the repo script.
     let next = value["result"]["nextStep"].as_str().unwrap();
-    assert!(next.contains("install-computer.sh") || next.contains("shifu computer install"), "{next}");
+    assert!(next.contains("install-computer.sh") || next.contains("bca computer install"), "{next}");
 }

@@ -1,18 +1,18 @@
 #![cfg(unix)] // drives tmux and fake sh agents
 //! Conversations started on the desktop app's tmux server live in sessions of their own name, which is how the app
-//! opens them. `shifu new` run inside the app used to put them in the terminal workbench's `shifu` session instead,
-//! where the app failed with "can't find session". Runs against an isolated `shifu-app-…` server.
-use shifu::{agent, app_session, tmux::Tmux};
+//! opens them. `bca new` run inside the app used to put them in the terminal workbench's `bca` session instead,
+//! where the app failed with "can't find session". Runs against an isolated `bca-app-…` server.
+use bca::{agent, app_session, tmux::Tmux};
 use std::fs;
 use std::process::Command;
 
 fn tmux(socket: &str, args: &[&str]) -> String {
-    let out = Command::new(shifu::tmux::find_tmux_bin()).arg("-L").arg(socket).args(args).output().unwrap();
+    let out = Command::new(bca::tmux::find_tmux_bin()).arg("-L").arg(socket).args(args).output().unwrap();
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
 fn has_session(socket: &str, name: &str) -> bool {
-    Command::new(shifu::tmux::find_tmux_bin())
+    Command::new(bca::tmux::find_tmux_bin())
         .args(["-L", socket, "has-session", "-t", &format!("={name}")])
         .status()
         .unwrap()
@@ -22,9 +22,9 @@ fn has_session(socket: &str, name: &str) -> bool {
 /// A pane's process in the test above; does nothing in a normal run.
 #[test]
 fn sleeper() {
-    if std::env::var_os("SHIFU_TEST_SLEEPER").is_some() {
-        // Running now, so the pane's process shows this environment (SHIFU_ID), not the one before exec.
-        if let Some(ready) = std::env::var_os("SHIFU_TEST_SLEEPER_READY") {
+    if std::env::var_os("BCA_TEST_SLEEPER").is_some() {
+        // Running now, so the pane's process shows this environment (BCA_ID), not the one before exec.
+        if let Some(ready) = std::env::var_os("BCA_TEST_SLEEPER_READY") {
             fs::write(ready, "").unwrap();
         }
         std::thread::sleep(std::time::Duration::from_secs(600));
@@ -33,59 +33,59 @@ fn sleeper() {
 
 #[test]
 fn app_conversations_get_their_own_session() {
-    if std::env::var_os("SHIFU_APP_NEW_TEST_CHILD").is_none() {
-        let dir = std::env::temp_dir().join(format!("shifu-app-new-{}", std::process::id()));
+    if std::env::var_os("BCA_APP_NEW_TEST_CHILD").is_none() {
+        let dir = std::env::temp_dir().join(format!("bca-app-new-{}", std::process::id()));
         fs::create_dir_all(dir.join("project")).unwrap();
-        let socket = format!("shifu-app-test-{}", std::process::id());
+        let socket = format!("bca-app-test-{}", std::process::id());
         let output = Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "app_conversations_get_their_own_session", "--nocapture"])
-            .env("SHIFU_APP_NEW_TEST_CHILD", "1")
-            .env("SHIFU_HOME", &dir)
-            .env("SHIFU_SOCKET", &socket)
-            .env("SHIFU_APP_SHIFU", env!("CARGO_BIN_EXE_shifu"))
+            .env("BCA_APP_NEW_TEST_CHILD", "1")
+            .env("BCA_HOME", &dir)
+            .env("BCA_SOCKET", &socket)
+            .env("BCA_APP_BCA", env!("CARGO_BIN_EXE_bca"))
             .env_remove("TMUX")
             .env_remove("TMUX_PANE")
             .output()
             .unwrap();
-        let _ = Command::new(shifu::tmux::find_tmux_bin()).args(["-L", &socket, "kill-server"]).output();
+        let _ = Command::new(bca::tmux::find_tmux_bin()).args(["-L", &socket, "kill-server"]).output();
         fs::remove_dir_all(&dir).unwrap();
         assert!(output.status.success(), "{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
         return;
     }
 
-    let home = agent::shifu_home();
-    let socket = std::env::var("SHIFU_SOCKET").unwrap();
+    let home = agent::bca_home();
+    let socket = std::env::var("BCA_SOCKET").unwrap();
     let project = home.join("project").canonicalize().unwrap();
     let project = project.to_str().unwrap();
     // The workbench's session is already on this server, as it was on the Mac where this went wrong.
-    tmux(&socket, &["-f", "/dev/null", "new-session", "-d", "-s", "shifu", "-n", "home", "sleep 600"]);
+    tmux(&socket, &["-f", "/dev/null", "new-session", "-d", "-s", "bca", "-n", "home", "sleep 600"]);
 
-    // 1. `shifu new` from inside the app: its own session, not a window in `shifu`.
-    let out = Command::new(env!("CARGO_BIN_EXE_shifu")).args(["new", "terminal", project]).output().unwrap();
+    // 1. `bca new` from inside the app: its own session, not a window in `bca`.
+    let out = Command::new(env!("CARGO_BIN_EXE_bca")).args(["new", "terminal", project]).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let started = agent::list().0.into_iter().find(|a| a.command == "terminal").expect("a record for the new conversation");
     assert!(has_session(&socket, &started.name), "no session named {}", started.name);
-    assert_eq!(tmux(&socket, &["list-windows", "-t", "=shifu", "-F", "#{window_name}"]), "home");
+    assert_eq!(tmux(&socket, &["list-windows", "-t", "=bca", "-F", "#{window_name}"]), "home");
     let tmux_here = Tmux::from_env();
     let (_, pane) = app_session::attachment_target(&tmux_here, &started).unwrap();
     assert_eq!(Some(&pane), started.pane_id.as_ref());
 
-    // 2. One already in the workbench's session (made by an older `shifu new`), with its sidebar beside it.
-    let fake_shifu = home.join("bin/shifu");
-    fs::create_dir_all(fake_shifu.parent().unwrap()).unwrap();
-    fs::write(&fake_shifu, "#!/bin/sh\nexec sleep 600\n").unwrap();
-    fs::set_permissions(&fake_shifu, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-    let sidebar = format!("'{}' sidebar", fake_shifu.display());
+    // 2. One already in the workbench's session (made by an older `bca new`), with its sidebar beside it.
+    let fake_bca = home.join("bin/bca");
+    fs::create_dir_all(fake_bca.parent().unwrap()).unwrap();
+    fs::write(&fake_bca, "#!/bin/sh\nexec sleep 600\n").unwrap();
+    fs::set_permissions(&fake_bca, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let sidebar = format!("'{}' sidebar", fake_bca.display());
     let workbench_window = |name: &str| {
-        // As `open_agent_window` starts one: named after the conversation, SHIFU_ID in its environment.
-        let id = format!("SHIFU_ID={name}");
+        // As `open_agent_window` starts one: named after the conversation, BCA_ID in its environment.
+        let id = format!("BCA_ID={name}");
         // The pane runs this test program as a sleeper (`sleeper`): macOS does not show the environment of its own
         // system binaries such as /bin/sleep, while an agent's process (node, codex) shows it like this one.
         let sleeper = format!("'{}' --exact sleeper --nocapture", std::env::current_exe().unwrap().display());
         let ready = home.join(format!("sleeper-ready-{name}"));
-        let ready_var = format!("SHIFU_TEST_SLEEPER_READY={}", ready.display());
-        let created = tmux(&socket, &["new-window", "-d", "-P", "-F", "#{window_id} #{pane_id}", "-t", "=shifu:", "-n", name, "-e", &id, "-e", "SHIFU_TEST_SLEEPER=1", "-e", &ready_var, &sleeper]);
-        // Until the sleeper runs, the pane's process can still be tmux's fork without SHIFU_ID (seen on Linux).
+        let ready_var = format!("BCA_TEST_SLEEPER_READY={}", ready.display());
+        let created = tmux(&socket, &["new-window", "-d", "-P", "-F", "#{window_id} #{pane_id}", "-t", "=bca:", "-n", name, "-e", &id, "-e", "BCA_TEST_SLEEPER=1", "-e", &ready_var, &sleeper]);
+        // Until the sleeper runs, the pane's process can still be tmux's fork without BCA_ID (seen on Linux).
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while !ready.exists() {
             assert!(std::time::Instant::now() < deadline, "the sleeper in {name} did not start");
@@ -106,7 +106,7 @@ fn app_conversations_get_their_own_session() {
     assert_eq!(pane, moved_pane);
     assert!(has_session(&socket, "moved"));
     assert_eq!(tmux(&socket, &["list-windows", "-t", "=moved", "-F", "#{window_id}"]).lines().count(), 1, "placeholder window left");
-    assert_eq!(tmux(&socket, &["list-windows", "-t", "=shifu", "-F", "#{window_name}"]), "home", "sidebar-only window left behind");
+    assert_eq!(tmux(&socket, &["list-windows", "-t", "=bca", "-F", "#{window_name}"]), "home", "sidebar-only window left behind");
     let saved = agent::load("moved").unwrap().unwrap();
     assert_eq!(saved.window_id.unwrap(), tmux(&socket, &["display-message", "-p", "-t", moved_pane, "#{window_id}"]));
 
@@ -118,7 +118,7 @@ fn app_conversations_get_their_own_session() {
     kept.pane_id = Some(kept_pane.clone());
     agent::save(&kept).unwrap();
     app_session::attachment_target(&tmux_here, &kept).unwrap();
-    assert_eq!(tmux(&socket, &["display-message", "-p", "-t", &neighbour, "#{session_name}"]), "shifu", "a non-sidebar pane was killed");
+    assert_eq!(tmux(&socket, &["display-message", "-p", "-t", &neighbour, "#{session_name}"]), "bca", "a non-sidebar pane was killed");
 
     // 5. The record changed before the lock (a launch after a tmux restart cleared its pane): nothing moves.
     let (_, stale_pane) = workbench_window("cleared");
@@ -128,7 +128,7 @@ fn app_conversations_get_their_own_session() {
     agent::save(&cleared).unwrap();
     let snapshot = agent::Agent { pane_id: Some(stale_pane.clone()), ..cleared.clone() };
     assert!(!app_session::reclaim_moved(&tmux_here, &snapshot).unwrap());
-    assert_eq!(tmux(&socket, &["display-message", "-p", "-t", &stale_pane, "#{session_name}"]), "shifu");
+    assert_eq!(tmux(&socket, &["display-message", "-p", "-t", &stale_pane, "#{session_name}"]), "bca");
 
     // 6. A pane two records claim (left from an earlier restart) is not taken by either.
     let (_, shared_pane) = workbench_window("shared");
@@ -164,15 +164,15 @@ fn app_conversations_get_their_own_session() {
     assert!(agent::load("closing").unwrap().is_none());
     assert_eq!(tmux(&socket, &["display-message", "-p", "-t", &closing_pane, "#{pane_id}"]), "", "the closed conversation's pane still runs");
 
-    // 6c. A stale record whose id a restarted server gave to the workbench's home pane: no SHIFU_ID of its own, so
+    // 6c. A stale record whose id a restarted server gave to the workbench's home pane: no BCA_ID of its own, so
     //     it is not taken.
-    let home_pane = tmux(&socket, &["list-panes", "-t", "=shifu:home", "-F", "#{pane_id}"]);
+    let home_pane = tmux(&socket, &["list-panes", "-t", "=bca:home", "-F", "#{pane_id}"]);
     let mut legacy = started.clone();
     legacy.name = "legacy".into();
     legacy.pane_id = Some(home_pane.clone());
     agent::save(&legacy).unwrap();
     assert!(!app_session::reclaim_moved(&tmux_here, &legacy).unwrap());
-    assert_eq!(tmux(&socket, &["display-message", "-p", "-t", &home_pane, "#{session_name}"]), "shifu");
+    assert_eq!(tmux(&socket, &["display-message", "-p", "-t", &home_pane, "#{session_name}"]), "bca");
     agent::remove("legacy").unwrap();
 
     // 7c. `x.y` and `x_y` share the session name `x_y`. Closing `x_y` while that session holds `x.y` ends nothing.
@@ -200,7 +200,7 @@ fn app_conversations_get_their_own_session() {
         && has_session(&socket, "x_y");
 
     // An exited legacy pane has no process identity left to inspect. Dismiss its record without taking the pane.
-    let dead_pane = tmux(&socket, &["new-window", "-d", "-P", "-F", "#{pane_id}", "-t", "=shifu:", "sleep 600"]);
+    let dead_pane = tmux(&socket, &["new-window", "-d", "-P", "-F", "#{pane_id}", "-t", "=bca:", "sleep 600"]);
     tmux(&socket, &["set-option", "-p", "-t", &dead_pane, "remain-on-exit", "on"]);
     tmux(&socket, &["respawn-pane", "-k", "-t", &dead_pane, "exit 0"]);
     for _ in 0..100 {
@@ -214,22 +214,22 @@ fn app_conversations_get_their_own_session() {
     agent::save(&dead).unwrap();
     let dead_close = app_session::kill_agent(&dead.name);
     let dead_removed = agent::load(&dead.name).unwrap().is_none();
-    let dead_preserved = tmux(&socket, &["display-message", "-p", "-t", &dead_pane, "#{pane_dead} #{session_name}"]) == "1 shifu";
+    let dead_preserved = tmux(&socket, &["display-message", "-p", "-t", &dead_pane, "#{pane_dead} #{session_name}"]) == "1 bca";
     assert!(alias_close.is_err() && alias_kept && dead_close.is_ok() && dead_removed && dead_preserved,
         "alias close={alias_close:?}, alias kept={alias_kept}; dead close={dead_close:?}, record removed={dead_removed}, pane preserved={dead_preserved}");
 
     // 7d. Stock shells (an older terminal conversation runs the system's own /bin/sh or /bin/zsh, whose environment
-    //     macOS hides) carry no identity Shifu can read. Whether fresh, in a Split Right ("a + b"), or a newer shell
+    //     macOS hides) carry no identity BC Agents can read. Whether fresh, in a Split Right ("a + b"), or a newer shell
     //     that took over a stale record's pane id in the same second, the app neither moves nor ends one: Open and
     //     Close say where to keep using or close it, and the record stays.
     let shell_in = |window: &str, first: bool| -> String {
         let pane = if first {
-            tmux(&socket, &["new-window", "-d", "-P", "-F", "#{pane_id}", "-t", "=shifu:", "-n", window, "/bin/sh"])
+            tmux(&socket, &["new-window", "-d", "-P", "-F", "#{pane_id}", "-t", "=bca:", "-n", window, "/bin/sh"])
         } else {
-            let target = tmux(&socket, &["list-panes", "-t", &format!("=shifu:{window}"), "-F", "#{pane_id}"]);
+            let target = tmux(&socket, &["list-panes", "-t", &format!("=bca:{window}"), "-F", "#{pane_id}"]);
             tmux(&socket, &["split-window", "-d", "-P", "-F", "#{pane_id}", "-t", target.lines().next().unwrap(), "/bin/sh"])
         };
-        tmux(&socket, &["set-option", "-p", "-t", &pane, "@shifu_status", "running"]);
+        tmux(&socket, &["set-option", "-p", "-t", &pane, "@bca_status", "running"]);
         pane
     };
     let record_for = |name: &str, pane: &str, created_at: u64| {
@@ -255,7 +255,7 @@ fn app_conversations_get_their_own_session() {
         assert!(app_session::kill_agent(name).unwrap_err().starts_with("workbench-only:"), "{name}");
         assert!(agent::load(name).unwrap().is_some(), "{name}: Close kept the record");
         assert!(!has_session(&socket, name), "{name} was moved");
-        assert_eq!(tmux(&socket, &["display-message", "-p", "-t", pane, "#{session_name}"]), "shifu", "{name} was moved or ended");
+        assert_eq!(tmux(&socket, &["display-message", "-p", "-t", pane, "#{session_name}"]), "bca", "{name} was moved or ended");
     }
 
     // 7g. A pane whose environment names another conversation is not taken, whatever its window says.
@@ -273,14 +273,14 @@ fn app_conversations_get_their_own_session() {
     assert!(has_session(&socket, &started.name), "Close ended another conversation");
     agent::remove("impostor").unwrap();
 
-    // 8. The app's server under a name of its own (`SHIFU_APP_SOCKET`): its mark says it is the app's.
+    // 8. The app's server under a name of its own (`BCA_APP_SOCKET`): its mark says it is the app's.
     let custom = format!("review-custom-desktop-{}", std::process::id());
-    tmux(&custom, &["-f", "/dev/null", "new-session", "-d", "-s", "shifu", "-n", "home", "sleep 600"]);
-    tmux(&custom, &["set-option", "-g", "@shifu_app", "1"]);
-    let out = Command::new(env!("CARGO_BIN_EXE_shifu")).args(["new", "terminal", project]).env("SHIFU_SOCKET", &custom).output().unwrap();
-    let custom_windows = tmux(&custom, &["list-windows", "-t", "=shifu", "-F", "#{window_name}"]);
+    tmux(&custom, &["-f", "/dev/null", "new-session", "-d", "-s", "bca", "-n", "home", "sleep 600"]);
+    tmux(&custom, &["set-option", "-g", "@bca_app", "1"]);
+    let out = Command::new(env!("CARGO_BIN_EXE_bca")).args(["new", "terminal", project]).env("BCA_SOCKET", &custom).output().unwrap();
+    let custom_windows = tmux(&custom, &["list-windows", "-t", "=bca", "-F", "#{window_name}"]);
     let custom_sessions = tmux(&custom, &["list-sessions", "-F", "#{session_name}"]);
-    let _ = Command::new(shifu::tmux::find_tmux_bin()).args(["-L", &custom, "kill-server"]).output();
+    let _ = Command::new(bca::tmux::find_tmux_bin()).args(["-L", &custom, "kill-server"]).output();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     assert_eq!(custom_windows, "home", "workbench window made on the app's server");
     assert_eq!(custom_sessions.lines().count(), 2, "{custom_sessions}");

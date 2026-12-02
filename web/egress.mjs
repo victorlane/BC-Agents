@@ -2,7 +2,7 @@
 // each host itself, refuses internal addresses (loopback, private and link-local ranges, cloud metadata,
 // unique-local and IPv4-mapped/embedded IPv6 forms) and then connects to the exact address it checked, so a
 // redirect, a link, a frame, a later DNS answer or a script cannot reach them either. Local pages are an
-// explicit opt-in: SHIFU_WEB_ALLOW_LOCAL (or serve --allow-local) names host:port pairs, or * for all.
+// explicit opt-in: BCA_WEB_ALLOW_LOCAL (or serve --allow-local) names host:port pairs, or * for all.
 import http from 'node:http';
 import net from 'node:net';
 import { lookup as dnsLookup } from 'node:dns/promises';
@@ -10,7 +10,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { BrowserError } from './playwright.mjs';
 import { tr } from './lang.mjs';
 
-const BLOCKED_HEADER = 'x-shifu-egress';
+const BLOCKED_HEADER = 'x-bca-egress';
 // Dropped from upstream responses: hop-by-hop headers, and the proxy's own refusal marker.
 const HOP_BY_HOP = new RegExp(`^(connection|keep-alive|transfer-encoding|upgrade|proxy-.*|${BLOCKED_HEADER})$`, 'i');
 
@@ -94,16 +94,16 @@ export function parseAllowLocal(value) {
   return text.split(',').map(entry => entry.trim()).filter(Boolean).map(entry => {
     const match = entry.match(/^(\[[^\]]+\]|[^:[\]]+)(?::(\d{1,5}))?$/);
     if (!match || (match[2] && (Number(match[2]) < 1 || Number(match[2]) > 65535))) {
-      throw new Error(tr(`SHIFU_WEB_ALLOW_LOCAL里的“${entry}”不是主机或主机:端口；多项用逗号分隔，*表示全部本机与内网地址。`,
-        `"${entry}" in SHIFU_WEB_ALLOW_LOCAL is not a host or host:port; separate entries with commas, or use * for every local and internal address.`));
+      throw new Error(tr(`BCA_WEB_ALLOW_LOCAL里的“${entry}”不是主机或主机:端口；多项用逗号分隔，*表示全部本机与内网地址。`,
+        `"${entry}" in BCA_WEB_ALLOW_LOCAL is not a host or host:port; separate entries with commas, or use * for every local and internal address.`));
     }
     return { host: hostOf(match[1]), port: match[2] ? Number(match[2]) : null };
   });
 }
 
 const blockedError = host => new BrowserError('ADDRESS_BLOCKED', tr(
-  `${host}是本机或内网地址，任务页不能访问；确需打开本机页面时由本人设置SHIFU_WEB_ALLOW_LOCAL（见docs/WEB-POOL.md）。`,
-  `${host} is a local or internal address, which task pages cannot reach. If you need a local page, set SHIFU_WEB_ALLOW_LOCAL yourself (see docs/WEB-POOL.md).`), 'not_dispatched');
+  `${host}是本机或内网地址，任务页不能访问；确需打开本机页面时由本人设置BCA_WEB_ALLOW_LOCAL（见docs/WEB-POOL.md）。`,
+  `${host} is a local or internal address, which task pages cannot reach. If you need a local page, set BCA_WEB_ALLOW_LOCAL yourself (see docs/WEB-POOL.md).`), 'not_dispatched');
 
 export class Egress {
   constructor({ allowLocal = [], lookup = (host) => dnsLookup(host, { all: true, verbatim: true }) } = {}) {
@@ -206,20 +206,20 @@ export class Egress {
 
   async forward(request, response) {
     const record = this.authorized(request.headers['proxy-authorization']);
-    if (!record) { response.writeHead(407, { 'proxy-authenticate': 'Basic realm="shifu-web"', connection: 'close' }).end(); return; }
+    if (!record) { response.writeHead(407, { 'proxy-authenticate': 'Basic realm="bca-web"', connection: 'close' }).end(); return; }
     let target;
     try { target = new URL(request.url); } catch { target = null; }
     if (!target || target.protocol !== 'http:') { response.writeHead(400, { connection: 'close' }).end(); return; }
     const port = Number(target.port) || 80;
     let verdict;
     try { verdict = await this.resolve(target.hostname, port); } catch {
-      response.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' }).end('Shifu web: the host could not be resolved.\n');
+      response.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' }).end('BC Agents web: the host could not be resolved.\n');
       return;
     }
     if (verdict.blocked) {
       this.refuse(record, hostOf(target.hostname));
       response.writeHead(403, { 'content-type': 'text/plain; charset=utf-8', [BLOCKED_HEADER]: this.marker })
-        .end('Shifu web: local and internal addresses are blocked for task pages (SHIFU_WEB_ALLOW_LOCAL).\n');
+        .end('BC Agents web: local and internal addresses are blocked for task pages (BCA_WEB_ALLOW_LOCAL).\n');
       return;
     }
     if (response.destroyed || request.destroyed) return; // The browser went away during the lookup.
@@ -252,7 +252,7 @@ export class Egress {
     socket.once('end', () => { gone = true; });
     socket.once('close', () => { gone = true; });
     const record = this.authorized(request.headers['proxy-authorization']);
-    if (!record) { socket.end('HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="shifu-web"\r\nConnection: close\r\nContent-Length: 0\r\n\r\n'); return; }
+    if (!record) { socket.end('HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="bca-web"\r\nConnection: close\r\nContent-Length: 0\r\n\r\n'); return; }
     // host:port; the host is normalized as a browser would (new URL drops a default port, so it is read here).
     const authority = /^(\[[^\]]+\]|[^:/[\]]+):(\d{1,5})$/.exec(request.url ?? '');
     let target;

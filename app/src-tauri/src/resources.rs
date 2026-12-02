@@ -3,18 +3,18 @@
 //! (Claude starts MCP servers and shells under it). The machine's figures are the kernel's free-memory percentage,
 //! the number Orca's `diagnostics memory` reports as host used.
 //!
-//! After Orca's resource manager (11-10): CPU next to memory, Shifu itself split into the app, its web page
+//! After Orca's resource manager (11-10): CPU next to memory, BC Agents itself split into the app, its web page
 //! (WebKit runs the page in separate processes launchd starts, so they are not our children) and tmux, and
 //! terminals in our tmux that no agent owns, which would otherwise take memory nobody sees.
 //!
-//! The measuring itself (process trees, footprints, the Mac's pressure and swap) is `shifu::memory`, which
-//! `shifu status` shares (#285). Called every few seconds off the main thread (`resources_get`).
+//! The measuring itself (process trees, footprints, the Mac's pressure and swap) is `bca::memory`, which
+//! `bca status` shares (#285). Called every few seconds off the main thread (`resources_get`).
 
 use serde::Serialize;
-use shifu::agent;
-use shifu::memory::{Host, Procs, WarnGate, footprint};
-use shifu::status::Status;
-use shifu::tmux::Tmux;
+use bca::agent;
+use bca::memory::{Host, Procs, WarnGate, footprint};
+use bca::status::Status;
+use bca::tmux::Tmux;
 #[cfg(target_os = "macos")]
 use std::process::Command;
 use std::sync::Mutex;
@@ -30,7 +30,7 @@ pub struct AgentMem {
 }
 
 #[derive(Serialize, Debug, Default)]
-pub struct ShifuMem {
+pub struct BcaMem {
     pub app: u64,
     /// WebKit's page, GPU and network processes working for this app.
     pub web: u64,
@@ -50,7 +50,7 @@ pub struct Stray {
 pub struct Resources {
     /// Live agents, biggest first.
     pub agents: Vec<AgentMem>,
-    pub shifu: ShifuMem,
+    pub bca: BcaMem,
     pub strays: Vec<Stray>,
     pub host_total: u64,
     /// Percent of memory in use (100 minus the kernel's free percentage).
@@ -143,12 +143,12 @@ pub fn collect() -> Resources {
     let app = procs.sum(&[me], footprint);
     let web = procs.sum(&web_helpers(me, &procs), footprint);
     let tmux_use = procs.sum(server.as_slice(), footprint);
-    let shifu = ShifuMem { app: app.bytes, web: web.bytes, tmux: tmux_use.bytes, cpu: app.cpu + web.cpu + tmux_use.cpu };
+    let bca = BcaMem { app: app.bytes, web: web.bytes, tmux: tmux_use.bytes, cpu: app.cpu + web.cpu + tmux_use.cpu };
     let host = Host::read();
     let warn = WARN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(WarnGate::default).observe(host.pressure, agent::now_secs());
     Resources {
         agents,
-        shifu,
+        bca,
         strays,
         host_total: host.total,
         host_used_percent: host.used_percent,

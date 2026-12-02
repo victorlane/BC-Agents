@@ -1,7 +1,7 @@
 #![cfg(unix)] // drives tmux and fake sh agents
-//! `Ctrl-b n` asks for an agent and a folder, then runs `shifu new`. The folder comes from `#{pane_current_path}`, so a
+//! `Ctrl-b n` asks for an agent and a folder, then runs `bca new`. The folder comes from `#{pane_current_path}`, so a
 //! folder named with quotes, `$`, `;` or `#(…)` used to break out of the shell command. Drives the real binding on an
-//! isolated tmux server with an attached client, and checks the answers reach `shifu new` unchanged.
+//! isolated tmux server with an attached client, and checks the answers reach `bca new` unchanged.
 use std::fs;
 use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 fn tmux(socket: &str, args: &[&str]) -> String {
-    let out = Command::new(shifu::tmux::find_tmux_bin()).args(["-L", socket, "-f", "/dev/null"]).args(args).output().unwrap();
+    let out = Command::new(bca::tmux::find_tmux_bin()).args(["-L", socket, "-f", "/dev/null"]).args(args).output().unwrap();
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
@@ -24,24 +24,24 @@ fn wait_for(what: &str, mut ready: impl FnMut() -> bool) {
 
 #[test]
 fn new_prompt_passes_awkward_folder_unchanged() {
-    let dir = std::env::temp_dir().join(format!("shifu-new-prompt-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("bca-new-prompt-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     let folder = dir.join("it's \"x\" $HOME; `touch pwned1` #(touch pwned2) #{pane_id} 中文 %1 \\ end");
     fs::create_dir_all(&folder).unwrap();
     let dir = dir.canonicalize().unwrap();
     let folder = folder.canonicalize().unwrap();
     let record = dir.join("args.txt");
-    let fake = dir.join("fake shifu");
+    let fake = dir.join("fake bca");
     fs::write(&fake, format!("#!/bin/sh\nfor a in \"$@\"; do printf '[%s]\\n' \"$a\"; done > '{}'\n", record.display())).unwrap();
     fs::set_permissions(&fake, fs::Permissions::from_mode(0o700)).unwrap();
 
-    let tmux_bin = shifu::tmux::find_tmux_bin();
-    let conf = shifu::tmux::conf_text(fake.to_str().unwrap(), &tmux_bin.to_string_lossy());
+    let tmux_bin = bca::tmux::find_tmux_bin();
+    let conf = bca::tmux::conf_text(fake.to_str().unwrap(), &tmux_bin.to_string_lossy());
     let bind = conf.lines().find(|l| l.starts_with("bind n ")).expect("bind n line");
     let conf_file = dir.join("bind.conf");
     fs::write(&conf_file, format!("{bind}\n")).unwrap();
 
-    let socket = format!("shifu-new-prompt-{}", std::process::id());
+    let socket = format!("bca-new-prompt-{}", std::process::id());
     // The pane says when it is in the folder: tmux's own report of the folder may spell it differently (Ubuntu's
     // tmux 3.4 shows `$` as `\$`), while the binding still passes it exactly.
     let entered = dir.join("entered");
@@ -118,6 +118,6 @@ fn new_prompt_passes_awkward_folder_unchanged() {
     let _ = fs::remove_dir_all(&dir);
 
     assert!(!pwned, "a command in the folder name ran");
-    let got = got.expect("shifu new was not run");
+    let got = got.expect("bca new was not run");
     assert_eq!(got, format!("[new]\n[claude]\n[{}]\n[--focus]\n", folder.display()));
 }

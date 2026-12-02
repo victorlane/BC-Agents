@@ -94,7 +94,7 @@ export class AgentTab implements ITabRenderer {
       const status = agent ? displayKey(agent) : "exited";
       this.dot.className = `dot s-${status}`;
       this.title.textContent = agent ? agentLabel(agent) : name;
-      // The session name stays reachable for anyone who needs it (`shifu attach`, logs).
+      // The session name stays reachable for anyone who needs it (`bca attach`, logs).
       const hint = statusHint(status);
       this.element.title = hint ? `${name}\n${statusLabel(status)}${tr("：", ": ")}${hint}` : name;
       // The backend only emits when agents change; this deadline must also paint without a new callback.

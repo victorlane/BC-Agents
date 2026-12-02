@@ -177,7 +177,7 @@ export class FilePanel implements IContentRenderer {
     if (this.line) this.scrollTo(this.line);
   }
 
-  private get draftKey(): string { return `shifu.markdownDraft:${this.path}`; }
+  private get draftKey(): string { return `bca.markdownDraft:${this.path}`; }
   private get dirty(): boolean {
     return !!this.editor && this.editor.value !== this.original.replace(/\r\n?/g, "\n");
   }
@@ -246,7 +246,7 @@ export class FilePanel implements IContentRenderer {
   /**
    * Loaded from the file's own location (`preview:` protocol), so its relative CSS, scripts and modules come along.
    * Sandboxed without top navigation or an origin of its own (see PAGE_SANDBOX): its scripts run, but cannot read
-   * other files, move the Shifu window away, or reach the app.
+   * other files, move the BC Agents window away, or reach the app.
    */
   private showPage(path: string): void {
     const frame = document.createElement("iframe");
@@ -263,7 +263,7 @@ export class FilePanel implements IContentRenderer {
     media.preload = "metadata";
     media.addEventListener(
       "error",
-      () => this.body.replaceChildren(note(tr("这个文件 Shifu 里放不了，请用默认程序打开。", "Shifu can't play this file. Open it with the default app."))),
+      () => this.body.replaceChildren(note(tr("这个文件 BC Agents 里放不了，请用默认程序打开。", "BC Agents can't play this file. Open it with the default app."))),
       { once: true },
     );
     this.body.append(media);

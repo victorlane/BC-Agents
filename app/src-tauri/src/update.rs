@@ -3,7 +3,7 @@
 //! The feed is `latest.json` on the fixed `update-feed-preview` release (tauri.conf.json `plugins.updater`):
 //! the release workflow attaches one to every draft, and `update-feed.yml` copies it there when the draft is
 //! published, so the app is only ever offered a release people can download. The package it names is the
-//! signed `Shifu.app` as a `.app.tar.gz`; the plugin checks its minisign signature (and that the signature was
+//! signed `BC Agents.app` as a `.app.tar.gz`; the plugin checks its minisign signature (and that the signature was
 //! made for the announced version) before anything is replaced.
 //!
 //! Relaunching is safe for the work in progress: agents run in tmux, which outlives the app.
@@ -11,7 +11,7 @@
 use crate::config::Config;
 use serde::Serialize;
 use serde_json::{Value, json};
-use shifu::platform::OwnGroup;
+use bca::platform::OwnGroup;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, OnceLock};
@@ -21,28 +21,28 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 
 /// The quiet check at launch runs at most this often.
 const BACKGROUND_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
-const HELPER: &str = "Shifu Computer Use.app";
-const HELPER_ID: &str = "dev.longado.shifu.computer-use";
-/// Helpers from the releases signed with Shifu's own "Shifu Release Signing" certificate (0.4.1 to the last release
+const HELPER: &str = "BC Agents Computer Use.app";
+const HELPER_ID: &str = "eu.bmlabs.bcagents.computer-use";
+/// Helpers from the releases signed with BC Agents' own "BC Agents Release Signing" certificate (0.4.1 to the last release
 /// before notarization) are tied to this certificate.
 const OLD_RELEASE_LEAF: &str = "656f84a16146cebd29c641a87c361defa0c45e53";
 /// The Apple Developer team whose Developer ID signs this build (package.sh exports it when it signs with one).
 /// Only then may an installed helper move from the old certificate to this team's signature.
-const APPLE_TEAM: Option<&str> = option_env!("SHIFU_APPLE_TEAM_ID");
+const APPLE_TEAM: Option<&str> = option_env!("BCA_APPLE_TEAM_ID");
 
-/// `HOME` and the `SHIFU_*` variables this process was started with, before `config::init` exports its own:
+/// `HOME` and the `BCA_*` variables this process was started with, before `config::init` exports its own:
 /// the relaunch goes through LaunchServices, which would otherwise drop them (and with them a test's
 /// separate home and tmux socket).
 static LAUNCH_ENV: OnceLock<Vec<(String, String)>> = OnceLock::new();
 
 pub fn remember_launch_env() {
-    let _ = LAUNCH_ENV.set(std::env::vars().filter(|(k, _)| k == "HOME" || k.starts_with("SHIFU_")).collect());
+    let _ = LAUNCH_ENV.set(std::env::vars().filter(|(k, _)| k == "HOME" || k.starts_with("BCA_")).collect());
 }
 
-/// For testing only: `SHIFU_UPDATE_ENDPOINT` replaces the feed URL. Plain http is accepted for a loopback address
+/// For testing only: `BCA_UPDATE_ENDPOINT` replaces the feed URL. Plain http is accepted for a loopback address
 /// only (the package's signature is checked either way).
 pub fn configure<R: tauri::Runtime>(context: &mut tauri::Context<R>) {
-    let Some(endpoint) = std::env::var("SHIFU_UPDATE_ENDPOINT").ok().filter(|e| !e.is_empty()) else { return };
+    let Some(endpoint) = std::env::var("BCA_UPDATE_ENDPOINT").ok().filter(|e| !e.is_empty()) else { return };
     let Some(updater) = context.config_mut().plugins.0.get_mut("updater").and_then(Value::as_object_mut) else { return };
     updater.insert("endpoints".into(), json!([endpoint]));
     if loopback_http(&endpoint) {
@@ -67,12 +67,12 @@ fn bundle_of(exe: &Path) -> Option<PathBuf> {
 /// Why this copy cannot update itself, as (Chinese, English).
 fn unsupported(exe: &Path) -> Option<(&'static str, &'static str)> {
     if bundle_of(exe).is_none() {
-        return Some(("开发版不检查更新：只有打包好的 Shifu.app 能更新自己。", "Development builds do not check for updates; only a packaged Shifu.app can update itself."));
+        return Some(("开发版不检查更新：只有打包好的 BC Agents.app 能更新自己。", "Development builds do not check for updates; only a packaged BC Agents.app can update itself."));
     }
     if exe.to_string_lossy().contains("/AppTranslocation/") {
         return Some((
-            "macOS 正从一个只读的临时位置运行 Shifu，没法原地更新。先退出 Shifu，把 Shifu.app 移到「应用程序」或 ~/Applications，再打开。",
-            "macOS is running Shifu from a read-only temporary location, so it cannot update in place. Quit Shifu, move Shifu.app to Applications or ~/Applications, then open it again.",
+            "macOS 正从一个只读的临时位置运行 BC Agents，没法原地更新。先退出 BC Agents，把 BC Agents.app 移到「应用程序」或 ~/Applications，再打开。",
+            "macOS is running BC Agents from a read-only temporary location, so it cannot update in place. Quit BC Agents, move BC Agents.app to Applications or ~/Applications, then open it again.",
         ));
     }
     None
@@ -150,7 +150,7 @@ pub async fn update_check(app: AppHandle, cfg: State<'_, Config>, pending: State
     Ok(check)
 }
 
-/// Downloads the pending update with progress (`update-progress`), checks its signature, replaces this Shifu.app
+/// Downloads the pending update with progress (`update-progress`), checks its signature, replaces this BC Agents.app
 /// and relaunches it.
 #[tauri::command]
 pub async fn update_install(app: AppHandle, pending: State<'_, Pending>) -> Result<(), String> {
@@ -181,7 +181,7 @@ pub async fn update_install(app: AppHandle, pending: State<'_, Pending>) -> Resu
 /// Opens the (now replaced) bundle again once this process has exited, through LaunchServices as Finder would.
 pub(crate) fn relaunch(app: &AppHandle) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let bundle = bundle_of(&exe).ok_or("not running from Shifu.app")?;
+    let bundle = bundle_of(&exe).ok_or("not running from BC Agents.app")?;
     let mut command = Command::new("/bin/sh");
     command.args(["-c", RELAUNCH, "sh", &std::process::id().to_string()]);
     for (k, v) in LAUNCH_ENV.get().into_iter().flatten() {
@@ -200,17 +200,17 @@ exec /usr/bin/open -n "$@""#;
 
 // ---------- Computer Use helper ----------
 
-/// A release Shifu.app carries the Computer Use helper built with it (Contents/Resources/helpers). When the person
-/// installed the helper (`~/Applications/Shifu Computer Use.app`, from the download package) and it differs from
+/// A release BC Agents.app carries the Computer Use helper built with it (Contents/Resources/helpers). When the person
+/// installed the helper (`~/Applications/BC Agents Computer Use.app`, from the download package) and it differs from
 /// the one inside this app, it is replaced, so an in-app update brings the helper along. Only a helper with the
 /// same designated requirement (same certificate and identifier) is replaced: macOS then keeps its Accessibility
 /// and Screen Recording permissions. The one exception is the move to Apple's Developer ID: a helper signed with
-/// the old Shifu Release Signing certificate is replaced by one signed by this build's own team, once, and the
+/// the old BC Agents Release Signing certificate is replaced by one signed by this build's own team, once, and the
 /// person is told that macOS will ask for both permissions again. `Some(notice)` after that move, and when the
 /// helper should have been updated and could not be.
 #[tauri::command]
 pub async fn computer_helper_sync(cfg: State<'_, Config>) -> Result<Option<String>, String> {
-    let cli = cfg.shifu_bin.clone();
+    let cli = cfg.bca_bin.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let zh = crate::ui_chinese();
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -218,33 +218,33 @@ pub async fn computer_helper_sync(cfg: State<'_, Config>) -> Result<Option<Strin
         let installed = installed_helper();
         match sync_helper(&bundled, &installed, &computer_home(), &cli) {
             Ok(Some(Replaced { backup, new_signature: false })) => {
-                eprintln!("shifu-app: updated {} (previous copy in {})", installed.display(), backup.display());
+                eprintln!("bca-app: updated {} (previous copy in {})", installed.display(), backup.display());
                 Ok(None)
             }
             Ok(Some(Replaced { backup, new_signature: true })) => {
-                eprintln!("shifu-app: moved {} to the Developer ID signature (previous copy in {})", installed.display(), backup.display());
+                eprintln!("bca-app: moved {} to the Developer ID signature (previous copy in {})", installed.display(), backup.display());
                 Ok(Some(if zh {
-                    "电脑操作组件已换成 Apple 公证过的新签名，macOS 会把它当成新程序：下次用电脑操作时，请在「系统设置 → 隐私与安全性」里给 Shifu Computer Use 重新打开「辅助功能」和「屏幕录制」（列表里旧的那一项可以先用“−”删掉）。只需这一次，以后更新都会保留。".into()
+                    "电脑操作组件已换成 Apple 公证过的新签名，macOS 会把它当成新程序：下次用电脑操作时，请在「系统设置 → 隐私与安全性」里给 BC Agents Computer Use 重新打开「辅助功能」和「屏幕录制」（列表里旧的那一项可以先用“−”删掉）。只需这一次，以后更新都会保留。".into()
                 } else {
-                    "The Computer Use helper now carries Apple's notarized signature, so macOS treats it as a new app: the next time you use Computer Use, turn Accessibility and Screen Recording back on for Shifu Computer Use in System Settings → Privacy & Security (remove the old entry with − first). This happens once; later updates keep them.".into()
+                    "The Computer Use helper now carries Apple's notarized signature, so macOS treats it as a new app: the next time you use Computer Use, turn Accessibility and Screen Recording back on for BC Agents Computer Use in System Settings → Privacy & Security (remove the old entry with − first). This happens once; later updates keep them.".into()
                 }))
             }
             Ok(None) => Ok(None),
             Err(e) => {
-                eprintln!("shifu-app: Computer Use helper not updated: {e}");
+                eprintln!("bca-app: Computer Use helper not updated: {e}");
                 Ok(Some(if zh {
-                    format!("电脑操作组件没能跟着 Shifu 一起更新（{e}）。可以从同版本下载包手动替换 {}，步骤见包内 INSTALL 说明。", installed.display())
+                    format!("电脑操作组件没能跟着 BC Agents 一起更新（{e}）。可以从同版本下载包手动替换 {}，步骤见包内 INSTALL 说明。", installed.display())
                 } else {
-                    format!("The Computer Use helper was not updated with Shifu ({e}). Replace {} from the same version's download package; see INSTALL in the package.", installed.display())
+                    format!("The Computer Use helper was not updated with BC Agents ({e}). Replace {} from the same version's download package; see INSTALL in the package.", installed.display())
                 }))
             }
         }
     }).await.map_err(|e| e.to_string())?
 }
 
-/// Where `shifu computer` looks for the helper (`SHIFU_COMPUTER_HELPER` is its executable).
+/// Where `bca computer` looks for the helper (`BCA_COMPUTER_HELPER` is its executable).
 fn installed_helper() -> PathBuf {
-    if let Some(exe) = std::env::var_os("SHIFU_COMPUTER_HELPER").map(PathBuf::from)
+    if let Some(exe) = std::env::var_os("BCA_COMPUTER_HELPER").map(PathBuf::from)
         && let Some(app) = exe.parent().and_then(Path::parent).and_then(Path::parent) {
         return app.to_path_buf();
     }
@@ -252,8 +252,8 @@ fn installed_helper() -> PathBuf {
 }
 
 fn computer_home() -> PathBuf {
-    std::env::var_os("SHIFU_COMPUTER_HOME").map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".shifu/computer"))
+    std::env::var_os("BCA_COMPUTER_HOME").map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".bca/computer"))
 }
 
 #[derive(Debug, PartialEq)]
@@ -277,7 +277,7 @@ fn sync_helper(bundled: &Path, installed: &Path, computer_home: &Path, cli: &str
         _ => return Ok(None),
     };
     let parent = installed.parent().ok_or("no folder")?;
-    let stage = parent.join(format!(".shifu-computer-update.{}", std::process::id()));
+    let stage = parent.join(format!(".bca-computer-update.{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&stage);
     std::fs::create_dir_all(&stage).map_err(|e| e.to_string())?;
     let result = (|| {
@@ -288,7 +288,7 @@ fn sync_helper(bundled: &Path, installed: &Path, computer_home: &Path, cli: &str
         if new_signature && !APPLE_TEAM.and_then(developer_id_requirement).is_some_and(|r| satisfies(&staged, &r)) {
             return Err("the new helper is not signed by this build's Apple team".into());
         }
-        // The bridge runs the old helper until stopped; the next `shifu computer` starts the new one.
+        // The bridge runs the old helper until stopped; the next `bca computer` starts the new one.
         run(Command::new(cli).args(["computer", "stop"]))?;
         let backups = computer_home.join("backups");
         std::fs::create_dir_all(&backups).map_err(|e| e.to_string())?;
@@ -312,7 +312,7 @@ fn sync_helper(bundled: &Path, installed: &Path, computer_home: &Path, cli: &str
     result.map(|backup| Some(Replaced { backup, new_signature }))
 }
 
-/// The one change of signature that is allowed: the installed helper is the old Shifu Release Signing build and the
+/// The one change of signature that is allowed: the installed helper is the old BC Agents Release Signing build and the
 /// bundled one is signed with Apple's Developer ID by `team`, the team this app was built for. Both are checked by
 /// codesign against pinned requirements, not taken from what the helpers say about themselves.
 fn moves_to_developer_id(bundled: &Path, installed: &Path, team: Option<&str>) -> bool {
@@ -351,7 +351,7 @@ fn run(command: &mut Command) -> Result<(), String> {
 
 /// Same executable, Info.plist and signature seal: the same build.
 fn same_helper(a: &Path, b: &Path) -> bool {
-    ["Contents/MacOS/shifu-computer-use-macos", "Contents/Info.plist", "Contents/_CodeSignature/CodeResources"].iter().all(|rel| {
+    ["Contents/MacOS/bca-computer-use-macos", "Contents/Info.plist", "Contents/_CodeSignature/CodeResources"].iter().all(|rel| {
         matches!((std::fs::read(a.join(rel)), std::fs::read(b.join(rel))), (Ok(x), Ok(y)) if x == y)
     })
 }
@@ -383,11 +383,11 @@ mod tests {
 
     #[test]
     fn only_a_packaged_app_updates_itself() {
-        let exe = Path::new("/Users/a/Applications/Shifu.app/Contents/MacOS/shifu-app");
-        assert_eq!(bundle_of(exe), Some(PathBuf::from("/Users/a/Applications/Shifu.app")));
+        let exe = Path::new("/Users/a/Applications/BC Agents.app/Contents/MacOS/bca-app");
+        assert_eq!(bundle_of(exe), Some(PathBuf::from("/Users/a/Applications/BC Agents.app")));
         assert!(unsupported(exe).is_none());
-        assert!(unsupported(Path::new("/repo/target/release/shifu-app")).is_some());
-        assert!(unsupported(Path::new("/private/var/folders/x/AppTranslocation/ABC/d/Shifu.app/Contents/MacOS/shifu-app")).is_some());
+        assert!(unsupported(Path::new("/repo/target/release/bca-app")).is_some());
+        assert!(unsupported(Path::new("/private/var/folders/x/AppTranslocation/ABC/d/BC Agents.app/Contents/MacOS/bca-app")).is_some());
     }
 
     #[test]
@@ -397,7 +397,7 @@ mod tests {
         assert!(!background_due(Some(now - 3600), now));
         assert!(background_due(Some(now - 25 * 3600), now));
         assert!(background_due(Some(now + 3600), now), "a clock set back does not stop checks");
-        let home = std::env::temp_dir().join(format!("shifu-update-test-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("bca-update-test-{}", std::process::id()));
         std::fs::create_dir_all(&home).unwrap();
         assert!(background_enabled(&home));
         std::fs::write(home.join("settings.json"), r#"{"permissions":"own","update_check":false}"#).unwrap();
@@ -409,8 +409,8 @@ mod tests {
 
     #[test]
     fn ad_hoc_helpers_never_match() {
-        let signed = "Executable=/x\ndesignated => identifier \"dev.longado.shifu.computer-use\" and certificate leaf = H\"ab\"\n";
-        assert_eq!(parse_designated(signed).as_deref(), Some("identifier \"dev.longado.shifu.computer-use\" and certificate leaf = H\"ab\""));
+        let signed = "Executable=/x\ndesignated => identifier \"eu.bmlabs.bcagents.computer-use\" and certificate leaf = H\"ab\"\n";
+        assert_eq!(parse_designated(signed).as_deref(), Some("identifier \"eu.bmlabs.bcagents.computer-use\" and certificate leaf = H\"ab\""));
         assert_eq!(parse_designated("designated => cdhash H\"0123\""), None);
         assert_eq!(parse_designated("nothing"), None);
     }
@@ -419,20 +419,20 @@ mod tests {
     fn only_a_developer_id_team_may_take_over_the_old_certificate() {
         assert_eq!(
             developer_id_requirement("AB12CD34EF").as_deref(),
-            Some("identifier \"dev.longado.shifu.computer-use\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"AB12CD34EF\"")
+            Some("identifier \"eu.bmlabs.bcagents.computer-use\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"AB12CD34EF\"")
         );
         for bad in ["", "ab12cd34ef", "AB12CD34E", "AB12CD34EF1", "AB12\" or 1"] {
             assert_eq!(developer_id_requirement(bad), None, "{bad}");
         }
         assert!(old_release_requirement().ends_with("certificate leaf = H\"656f84a16146cebd29c641a87c361defa0c45e53\""));
-        let dir = std::env::temp_dir().join(format!("shifu-helper-move-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-helper-move-test-{}", std::process::id()));
         assert!(!moves_to_developer_id(&dir.join("a.app"), &dir.join("b.app"), None), "no team built in: never");
         assert!(!moves_to_developer_id(&dir.join("a.app"), &dir.join("b.app"), Some("AB12CD34EF")), "unsigned: never");
     }
 
     #[test]
     fn nothing_happens_without_an_installed_or_bundled_helper() {
-        let dir = std::env::temp_dir().join(format!("shifu-helper-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-helper-test-{}", std::process::id()));
         let r = sync_helper(&dir.join("bundled.app"), &dir.join("installed.app"), &dir, "/bin/false");
         assert_eq!(r, Ok(None));
     }

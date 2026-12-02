@@ -15,12 +15,12 @@ const MAX_RESPONSE: u64 = 64 * 1024 * 1024;
 const MAX_REQUEST: u64 = 6 * 1024 * 1024 + 64 * 1024;
 
 pub(super) fn home() -> Result<PathBuf, String> {
-    if let Some(path) = std::env::var_os("SHIFU_COMPUTER_HOME") { return Ok(path.into()); }
+    if let Some(path) = std::env::var_os("BCA_COMPUTER_HOME") { return Ok(path.into()); }
     let user = std::env::var_os("HOME").ok_or(crate::lang::tr("找不到用户目录", "Cannot find the home folder"))?;
-    Ok(PathBuf::from(user).join(".shifu/computer"))
+    Ok(PathBuf::from(user).join(".bca/computer"))
 }
 
-/// The helper, installed on first need from the copy Shifu ships (`install`).
+/// The helper, installed on first need from the copy BC Agents ships (`install`).
 fn helper() -> Result<PathBuf, String> {
     let path = helper_path();
     if !path.is_file() {
@@ -29,42 +29,42 @@ fn helper() -> Result<PathBuf, String> {
         }
         let installed = install()?;
         let helper = installed["result"]["helper"].as_str().unwrap_or_default();
-        eprintln!("{}", crate::trf!("已安装 Shifu Computer Use：{helper}；首次使用还需本人授权：shifu computer permissions", "Installed Shifu Computer Use: {helper}; on first use the person still needs to grant access: shifu computer permissions"));
+        eprintln!("{}", crate::trf!("已安装 BC Agents Computer Use：{helper}；首次使用还需本人授权：bca computer permissions", "Installed BC Agents Computer Use: {helper}; on first use the person still needs to grant access: bca computer permissions"));
     }
     Ok(path)
 }
 
-const HELPER_APP: &str = "Shifu Computer Use.app";
-const MISSING: &str = "还没安装 Shifu Computer Use 辅助程序，这份 Shifu 也没带它；从下载包的 helpers/ 拖到 ~/Applications，或在 Shifu 仓库运行 bash scripts/install-computer.sh";
-const MISSING_EN: &str = "The Shifu Computer Use helper is not installed, and this copy of Shifu does not include it; drag it from helpers/ in the download into ~/Applications, or run bash scripts/install-computer.sh in the Shifu repository";
+const HELPER_APP: &str = "BC Agents Computer Use.app";
+const MISSING: &str = "还没安装 BC Agents Computer Use 辅助程序，这份 BC Agents 也没带它；从下载包的 helpers/ 拖到 ~/Applications，或在 BC Agents 仓库运行 bash scripts/install-computer.sh";
+const MISSING_EN: &str = "The BC Agents Computer Use helper is not installed, and this copy of BC Agents does not include it; drag it from helpers/ in the download into ~/Applications, or run bash scripts/install-computer.sh in the BC Agents repository";
 
 fn missing() -> &'static str { crate::lang::tr(MISSING, MISSING_EN) }
 
-/// The helper Shifu ships: `Shifu.app/Contents/Resources/helpers` beside the bundled CLI (or the app itself), the
-/// download package's `helpers/` beside its `bin/shifu`, else an installed Shifu.app's.
+/// The helper BC Agents ships: `BC Agents.app/Contents/Resources/helpers` beside the bundled CLI (or the app itself), the
+/// download package's `helpers/` beside its `bin/bca`, else an installed BC Agents.app's.
 fn bundled_helper() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok().and_then(|e| e.canonical().ok());
     let dir = exe.as_deref().and_then(Path::parent);
     let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
     let mut candidates: Vec<PathBuf> = dir.map(|d| vec![d.join("../helpers"), d.join("../Resources/helpers")]).unwrap_or_default();
-    candidates.push(PathBuf::from("/Applications/Shifu.app/Contents/Resources/helpers"));
-    candidates.push(home.join("Applications/Shifu.app/Contents/Resources/helpers"));
-    candidates.into_iter().map(|d| d.join(HELPER_APP)).find(|app| app.join("Contents/MacOS/shifu-computer-use-macos").is_file())
+    candidates.push(PathBuf::from("/Applications/BC Agents.app/Contents/Resources/helpers"));
+    candidates.push(home.join("Applications/BC Agents.app/Contents/Resources/helpers"));
+    candidates.into_iter().map(|d| d.join(HELPER_APP)).find(|app| app.join("Contents/MacOS/bca-computer-use-macos").is_file())
 }
 
-/// Copies the shipped helper to where `shifu computer` looks for it (`~/Applications`, or `SHIFU_COMPUTER_HELPER`'s
+/// Copies the shipped helper to where `bca computer` looks for it (`~/Applications`, or `BCA_COMPUTER_HELPER`'s
 /// app), checking its signature first. Does nothing when one is installed already: an in-app update keeps that one
 /// in step. Permissions are the person's to grant afterwards (`permissions`).
 pub fn install() -> Result<Value, String> {
     let path = helper_path();
     let app = path.parent().and_then(Path::parent).and_then(Path::parent).ok_or(crate::lang::tr("辅助程序路径不在 .app 中", "The helper path is not inside an .app"))?.to_path_buf();
     if path.is_file() {
-        return Ok(json!({"ok":true,"result":{"helper":path,"application":app,"installed":"already","nextStep":"shifu computer doctor"}}));
+        return Ok(json!({"ok":true,"result":{"helper":path,"application":app,"installed":"already","nextStep":"bca computer doctor"}}));
     }
     let source = bundled_helper().ok_or(missing())?;
     let parent = app.parent().ok_or(crate::lang::tr("没有安装目录", "No install folder"))?;
     fs::create_dir_all(parent).map_err(|e| crate::trf!("创建 {} 失败：{e}", "Could not create {}: {e}", parent.display()))?;
-    let stage = parent.join(format!(".shifu-computer-install.{}", std::process::id()));
+    let stage = parent.join(format!(".bca-computer-install.{}", std::process::id()));
     let _ = fs::remove_dir_all(&stage);
     fs::create_dir_all(&stage).map_err(|e| e.to_string())?;
     let staged = stage.join(HELPER_APP);
@@ -79,13 +79,13 @@ pub fn install() -> Result<Value, String> {
     let _ = fs::remove_dir_all(&stage);
     result?;
     Ok(json!({"ok":true,"result":{"helper":path,"application":app,"installed":"now","source":source,
-        "nextStep":crate::lang::tr("运行 shifu computer permissions，由本人在系统设置里授权", "Run shifu computer permissions, and the person grants access in System Settings")}}))
+        "nextStep":crate::lang::tr("运行 bca computer permissions，由本人在系统设置里授权", "Run bca computer permissions, and the person grants access in System Settings")}}))
 }
 
 fn helper_path() -> PathBuf {
-    std::env::var_os("SHIFU_COMPUTER_HELPER").map(PathBuf::from).unwrap_or_else(|| {
+    std::env::var_os("BCA_COMPUTER_HELPER").map(PathBuf::from).unwrap_or_else(|| {
         PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
-            .join("Applications/Shifu Computer Use.app/Contents/MacOS/shifu-computer-use-macos")
+            .join("Applications/BC Agents Computer Use.app/Contents/MacOS/bca-computer-use-macos")
     })
 }
 
@@ -94,9 +94,9 @@ pub fn doctor() -> Result<Value, String> {
     let path = helper_path();
     if !path.is_file() {
         let next = if bundled_helper().is_some() {
-            crate::lang::tr("运行 shifu computer install（任何 shifu computer 操作也会自动安装）；之后运行 shifu computer permissions，由本人授权", "Run shifu computer install (any shifu computer action also installs it); then run shifu computer permissions, and the person grants access")
+            crate::lang::tr("运行 bca computer install（任何 bca computer 操作也会自动安装）；之后运行 bca computer permissions，由本人授权", "Run bca computer install (any bca computer action also installs it); then run bca computer permissions, and the person grants access")
         } else {
-            crate::lang::tr("在 Shifu 仓库运行 bash scripts/install-computer.sh；之后运行 shifu computer permissions，由本人授权", "Run bash scripts/install-computer.sh in the Shifu repository; then run shifu computer permissions, and the person grants access")
+            crate::lang::tr("在 BC Agents 仓库运行 bash scripts/install-computer.sh；之后运行 bca computer permissions，由本人授权", "Run bash scripts/install-computer.sh in the BC Agents repository; then run bca computer permissions, and the person grants access")
         };
         return Ok(json!({"ok":false,"result":{"installed":false,"helper":path,"nextStep":next}}));
     }
@@ -109,11 +109,11 @@ pub fn doctor() -> Result<Value, String> {
     let permissions = permission_status(app)?;
     let ready = permissions["accessibility"] == "granted" && permissions["screenshots"] == "granted";
     Ok(json!({"ok":ready,"result":{"installed":true,"signatureValid":true,"helper":path,"application":app,"permissions":permissions,
-        "nextStep":if ready { crate::lang::tr("已就绪；先列应用和窗口，再选择目标", "Ready; list apps and windows first, then choose a target") } else { crate::lang::tr("运行 shifu computer permissions；在系统设置中亲自授权 application 指定的 Shifu Computer Use.app，而非 Shifu 主程序或旧副本。若已勾选仍未就绪，可用＋重新添加该路径并启用", "Run shifu computer permissions; in System Settings the person grants access to the Shifu Computer Use.app named by application, not the main Shifu app or an old copy. If it is already checked but still not ready, add that path again with + and turn it on") }}}))
+        "nextStep":if ready { crate::lang::tr("已就绪；先列应用和窗口，再选择目标", "Ready; list apps and windows first, then choose a target") } else { crate::lang::tr("运行 bca computer permissions；在系统设置中亲自授权 application 指定的 BC Agents Computer Use.app，而非 BC Agents 主程序或旧副本。若已勾选仍未就绪，可用＋重新添加该路径并启用", "Run bca computer permissions; in System Settings the person grants access to the BC Agents Computer Use.app named by application, not the main BC Agents app or an old copy. If it is already checked but still not ready, add that path again with + and turn it on") }}}))
 }
 
 /// macOS attributes a child process's Accessibility and Screen Recording to whoever launched it:
-/// spawned from a terminal, that is the terminal (Shifu.app), not Shifu Computer Use. Launching
+/// spawned from a terminal, that is the terminal (BC Agents.app), not BC Agents Computer Use. Launching
 /// through LaunchServices makes the helper its own responsible app, so the switch the user turns on
 /// in System Settings is the one that is checked.
 fn open_helper(app: &Path, args: &[&std::ffi::OsStr]) -> Command {
@@ -149,8 +149,8 @@ pub fn permissions() -> Result<(), String> {
     let app = binary.parent().and_then(Path::parent).and_then(Path::parent).ok_or(crate::lang::tr("辅助程序不在 .app 中", "The helper is not inside an .app"))?;
     let status = Command::new("/usr/bin/open").arg("-n").arg(app).args(["--args", "--permissions"])
         .status().map_err(|e| e.to_string())?;
-    if !status.success() { return Err(crate::lang::tr("打不开 Shifu Computer Use 权限窗口", "Cannot open the Shifu Computer Use permissions window").into()); }
-    println!("{}", crate::lang::tr("已打开 Shifu Computer Use 权限窗口；请在系统设置中亲自授权辅助功能和屏幕录制。", "Opened the Shifu Computer Use permissions window; the person grants Accessibility and Screen Recording in System Settings."));
+    if !status.success() { return Err(crate::lang::tr("打不开 BC Agents Computer Use 权限窗口", "Cannot open the BC Agents Computer Use permissions window").into()); }
+    println!("{}", crate::lang::tr("已打开 BC Agents Computer Use 权限窗口；请在系统设置中亲自授权辅助功能和屏幕录制。", "Opened the BC Agents Computer Use permissions window; the person grants Accessibility and Screen Recording in System Settings."));
     Ok(())
 }
 
@@ -426,7 +426,7 @@ mod tests {
     use serde_json::json;
 
     fn screenshot_home(name: &str) -> PathBuf {
-        let home = std::env::temp_dir().join(format!("shifu-shots-{}-{name}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("bca-shots-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&home);
         home
     }

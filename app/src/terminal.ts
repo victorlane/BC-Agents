@@ -11,7 +11,7 @@ import { catchDroppedInput } from "./imeinput";
 import { saveDroppedFiles } from "./drops";
 import { mouseReport } from "./mousereport";
 import { pageNotches, ScrollStrip, wheelNotches, wheelReport } from "./scrollstrip";
-import { type Cell, CodexFileLinkLabelCache, fileUris, glueRows, linkColumns, linkChoices, needsCodexFileLinkLabels, opensOutsideShifu, parseLinkTarget, pathCandidates, shellEscape, underlinedFileLinks } from "./links";
+import { type Cell, CodexFileLinkLabelCache, fileUris, glueRows, linkColumns, linkChoices, needsCodexFileLinkLabels, opensOutsideBca, parseLinkTarget, pathCandidates, shellEscape, underlinedFileLinks } from "./links";
 import { type MenuItem, showMenu } from "./menu";
 import { wordFormat } from "./filekind";
 import { openFile } from "./preview";
@@ -28,7 +28,7 @@ const APP_KEYS = new Set(["t", "w", "j"]);
 function terminalAppearance(theme: Theme) {
   return {
     theme: terminalTheme(theme),
-    // A TUI can keep its own dark cells after Shifu switches to a light foreground.
+    // A TUI can keep its own dark cells after BC Agents switches to a light foreground.
     // xterm uses half this target for dim text, including the composer placeholder.
     minimumContrastRatio: isDark(theme.bg) ? 1 : 6,
   };
@@ -165,11 +165,11 @@ export class TerminalPanel implements IContentRenderer {
       this.typed = catchDroppedInput(this.host, this.term.textarea, (data) => this.key(data));
       // xterm.js marks its textarea aria-multiline="false", which Chromium reports as a text field; WebKit still
       // reports a text area unless the role is set too. Doubao's voice input (hold fn) only opens on a text field
-      // (11-09: it opened in Orca, never in Shifu).
+      // (11-09: it opened in Orca, never in BC Agents).
       this.term.textarea.setAttribute("role", "textbox");
     }
     this.term.onData((data) => this.key(data));
-    // The right button opens Shifu's menu. Caught before xterm.js sees it, so it is not reported to tmux, which has
+    // The right button opens BC Agents' menu. Caught before xterm.js sees it, so it is not reported to tmux, which has
     // `mouse on` and would draw its own menu, and a selection survives the click.
     for (const type of ["mousedown", "mouseup", "pointerdown", "pointerup"])
       this.host.addEventListener(type, (e) => {
@@ -324,8 +324,8 @@ export class TerminalPanel implements IContentRenderer {
     this.term.focus();
   }
 
-  /** Session id: what `claude --resume` / `codex resume` take. Terminal id: the agent's name, as in SHIFU_ID and
-   *  the `shifu` command line. */
+  /** Session id: what `claude --resume` / `codex resume` take. Terminal id: the agent's name, as in BCA_ID and
+   *  the `bca` command line. */
   private contextMenu(e: MouseEvent): void {
     const copy = (text: string) => clipboardWrite(text).catch(reportError);
     const items: MenuItem[] = [];
@@ -344,7 +344,7 @@ export class TerminalPanel implements IContentRenderer {
     showMenu(e.clientX, e.clientY, items);
   }
 
-  /** One title naming several files: list them by name; a pick opens it in a Shifu tab where Shifu can show it. */
+  /** One title naming several files: list them by name; a pick opens it in a BC Agents tab where BC Agents can show it. */
   private async filesMenu(e: MouseEvent, files: readonly string[][], cwd: string): Promise<void> {
     const resolved = await pathsResolve(files.flat(), cwd);
     let at = 0;
@@ -354,11 +354,11 @@ export class TerminalPanel implements IContentRenderer {
       return hit ? [hit] : [];
     });
     showMenu(e.clientX, e.clientY, found.map(({ path }) => {
-      const inShifu = !opensOutsideShifu(path) || wordFormat(path) !== null;
+      const inBca = !opensOutsideBca(path) || wordFormat(path) !== null;
       return {
         label: path.split("/").pop() ?? path,
-        hint: inShifu ? tr("在 Shifu 里打开", "Open in Shifu") : tr("用默认程序打开", "Open with Default App"),
-        run: () => inShifu ? openFile(path, undefined, this.group) : pathOpen(path).catch(reportError),
+        hint: inBca ? tr("在 BC Agents 里打开", "Open in BC Agents") : tr("用默认程序打开", "Open with Default App"),
+        run: () => inBca ? openFile(path, undefined, this.group) : pathOpen(path).catch(reportError),
       };
     }));
   }
@@ -366,9 +366,9 @@ export class TerminalPanel implements IContentRenderer {
   private pathMenu(e: MouseEvent, path: string, isDir: boolean, line?: number): void {
     const view = () => openFile(path, line, this.group);
     showMenu(e.clientX, e.clientY, [
-      ...(isDir || opensOutsideShifu(path) ? [] : [{ label: tr("在 Shifu 里查看", "View in Shifu"), run: view }]),
+      ...(isDir || opensOutsideBca(path) ? [] : [{ label: tr("在 BC Agents 里查看", "View in BC Agents"), run: view }]),
       { label: isDir ? tr("在 Finder 中打开", "Open in Finder") : tr("用默认程序打开", "Open with Default App"), run: () => pathOpen(path).catch(reportError) },
-      ...(!isDir && wordFormat(path) !== null ? [{ label: tr("在 Shifu 中预览", "Preview in Shifu"), run: view }] : []),
+      ...(!isDir && wordFormat(path) !== null ? [{ label: tr("在 BC Agents 中预览", "Preview in BC Agents"), run: view }] : []),
       { label: tr("在 Finder 中显示", "Show in Finder"), run: () => pathReveal(path).catch(reportError) },
     ]);
   }

@@ -11,25 +11,25 @@ const CLI: &str = "node_modules/@playwright/cli/playwright-cli.js";
 const MAX_OUTPUT: usize = 16 * 1024 * 1024;
 
 fn home() -> Result<PathBuf, String> {
-    let path = if let Some(path) = std::env::var_os("SHIFU_BROWSER_HOME") {
+    let path = if let Some(path) = std::env::var_os("BCA_BROWSER_HOME") {
         PathBuf::from(path)
     } else {
-        PathBuf::from(std::env::var_os("HOME").ok_or(crate::lang::tr("找不到用户目录", "Cannot find the home folder"))?).join(".shifu/browser")
+        PathBuf::from(std::env::var_os("HOME").ok_or(crate::lang::tr("找不到用户目录", "Cannot find the home folder"))?).join(".bca/browser")
     };
     if !path.is_absolute() {
-        return Err(crate::lang::tr("SHIFU_BROWSER_HOME 必须是绝对路径", "SHIFU_BROWSER_HOME must be an absolute path").into());
+        return Err(crate::lang::tr("BCA_BROWSER_HOME 必须是绝对路径", "BCA_BROWSER_HOME must be an absolute path").into());
     }
     Ok(path)
 }
 
 fn runtime(home: &Path) -> PathBuf {
-    std::env::var_os("SHIFU_BROWSER_RUNTIME")
+    std::env::var_os("BCA_BROWSER_RUNTIME")
         .map(PathBuf::from)
         .unwrap_or_else(|| home.join("runtime"))
 }
 
 fn node(runtime: &Path) -> PathBuf {
-    std::env::var_os("SHIFU_BROWSER_NODE")
+    std::env::var_os("BCA_BROWSER_NODE")
         .map(PathBuf::from)
         .unwrap_or_else(|| runtime.join("bin/node"))
 }
@@ -43,12 +43,12 @@ fn private_dir(path: &Path) -> Result<(), String> {
     fs::set_permissions(path, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())
 }
 
-/// The pinned runtime, carried inside the CLI so that `shifu browser install` works without the Shifu repo.
+/// The pinned runtime, carried inside the CLI so that `bca browser install` works without the BC Agents repo.
 const PACKAGE_JSON: &str = include_str!("../../browser/package.json");
 const PACKAGE_LOCK: &str = include_str!("../../browser/package-lock.json");
-const INSTALL: &str = "shifu browser install";
-const NEEDS_NODE: &str = "浏览器功能需要 Node.js 20+：运行 shifu node install 让 Shifu 下载一份（或从 https://nodejs.org 安装），再运行 shifu browser install";
-const NEEDS_NODE_EN: &str = "The browser needs Node.js 20+: run shifu node install to have Shifu download one (or install it from https://nodejs.org), then run shifu browser install";
+const INSTALL: &str = "bca browser install";
+const NEEDS_NODE: &str = "浏览器功能需要 Node.js 20+：运行 bca node install 让 BC Agents 下载一份（或从 https://nodejs.org 安装），再运行 bca browser install";
+const NEEDS_NODE_EN: &str = "The browser needs Node.js 20+: run bca node install to have BC Agents download one (or install it from https://nodejs.org), then run bca browser install";
 
 fn needs_node() -> &'static str { crate::lang::tr(NEEDS_NODE, NEEDS_NODE_EN) }
 
@@ -70,7 +70,7 @@ fn node_license(bin: &Path) -> Option<PathBuf> {
     [up(2), up(3)].into_iter().flatten().find(|p| p.is_file())
 }
 
-/// Sets up the runtime under `<SHIFU_BROWSER_HOME>/runtime`, as scripts/install-browser.sh does: the pinned
+/// Sets up the runtime under `<BCA_BROWSER_HOME>/runtime`, as scripts/install-browser.sh does: the pinned
 /// Playwright CLI (`npm ci` of the lock file carried in this binary), a copy of the Node it was installed with and
 /// Node's LICENSE. An existing runtime is kept in `backups/` until the new one is in place. npm's output goes to
 /// stderr, so stdout stays one JSON answer.
@@ -122,7 +122,7 @@ fn install_locked() -> Result<Value, String> {
             .status()
             .map_err(|e| crate::trf!("无法运行 npm：{e}", "Cannot run npm: {e}"))?;
         if !status.success() {
-            return Err(crate::lang::tr("npm ci 没有完成（见上方输出）；联网后再运行 shifu browser install", "npm ci did not finish (see the output above); run shifu browser install again once online").into());
+            return Err(crate::lang::tr("npm ci 没有完成（见上方输出）；联网后再运行 bca browser install", "npm ci did not finish (see the output above); run bca browser install again once online").into());
         }
         fs::copy(&node_src, stage.join("bin/node")).map_err(|e| crate::trf!("复制 node 失败：{e}", "Copying node failed: {e}"))?;
         // Homebrew's node keeps its code in ../lib/libnode.*.dylib (found through @loader_path/../lib).
@@ -169,7 +169,7 @@ fn install_locked() -> Result<Value, String> {
         return Err(crate::trf!("放置浏览器运行时失败：{e}", "Putting the browser runtime in place failed: {e}"));
     }
     Ok(json!({"ok":true,"result":{"runtime":target,"node":target.join("bin/node"),"previous":backup,
-        "nextStep":"shifu browser doctor；shifu browser open https://example.com"}}))
+        "nextStep":"bca browser doctor；bca browser open https://example.com"}}))
 }
 
 pub(super) fn doctor() -> Result<Value, String> {
@@ -215,8 +215,8 @@ pub(super) fn call(request: &Request) -> Result<Value, String> {
     let cli = runtime.join(CLI);
     // First use: set the runtime up now when Node is there (the runtime keeps its own copy of Node afterwards).
     if !node.is_file() || !cli.is_file() {
-        if std::env::var_os("SHIFU_BROWSER_RUNTIME").is_some() || std::env::var_os("SHIFU_BROWSER_NODE").is_some() {
-            return Ok(json!({"ok":false,"error":{"code":"runtime_missing","message":crate::lang::tr("SHIFU_BROWSER_RUNTIME / SHIFU_BROWSER_NODE 指向的运行时不存在", "The runtime SHIFU_BROWSER_RUNTIME / SHIFU_BROWSER_NODE points to does not exist")}}));
+        if std::env::var_os("BCA_BROWSER_RUNTIME").is_some() || std::env::var_os("BCA_BROWSER_NODE").is_some() {
+            return Ok(json!({"ok":false,"error":{"code":"runtime_missing","message":crate::lang::tr("BCA_BROWSER_RUNTIME / BCA_BROWSER_NODE 指向的运行时不存在", "The runtime BCA_BROWSER_RUNTIME / BCA_BROWSER_NODE points to does not exist")}}));
         }
         // Several first commands at once (parallel agents): one installs, the others wait for it and use its runtime.
         let installed = install_once(&home, || node.is_file() && cli.is_file(), install_locked)?;
@@ -531,7 +531,7 @@ mod tests {
 
     #[test]
     fn a_screenshot_is_reported_only_inside_the_workspace_or_where_it_was_asked_for() {
-        let dir = std::env::temp_dir().join(format!("shifu-browser-shot-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bca-browser-shot-{}", std::process::id()));
         let base = dir.join("session");
         fs::create_dir_all(base.join(".playwright-cli")).unwrap();
         fs::write(base.join(".playwright-cli/page.png"), b"png").unwrap();
@@ -558,7 +558,7 @@ mod tests {
     #[test]
     fn concurrent_first_uses_install_the_runtime_once() {
         use std::sync::atomic::{AtomicUsize, Ordering};
-        let home = std::env::temp_dir().join(format!("shifu-browser-install-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("bca-browser-install-{}", std::process::id()));
         let installed = AtomicUsize::new(0);
         std::thread::scope(|scope| {
             for _ in 0..8 {

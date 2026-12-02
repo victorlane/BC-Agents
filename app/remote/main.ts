@@ -106,7 +106,7 @@ async function refreshAgents(): Promise<void> {
     }
     authenticated = true; loginView.hidden = true; workspace.hidden = false; listError.hidden = true;
     rows.replaceChildren();
-    if (!agents.length) {const p = document.createElement("p"); p.textContent = "电脑上还没有 Shifu 对话"; p.className = "task-heading"; rows.append(p);}
+    if (!agents.length) {const p = document.createElement("p"); p.textContent = "电脑上还没有 BC Agents 对话"; p.className = "task-heading"; rows.append(p);}
     const groups = new Map<string, { title: string; project: string; cwd: string; agents: Agent[] }>();
     for (const agent of agents) {
       const project = agent.cwd.split("/").filter(Boolean).at(-1) || "其他对话";
@@ -185,7 +185,7 @@ if (cloudHost) {
   el("network-button").hidden = true;
   document.querySelector('label[for="access-code"]')!.textContent = "配对地址";
   loginForm.querySelector("button")!.textContent = "申请配对";
-  document.querySelector(".login-help")!.textContent = "在远端 Mac 的 Shifu 远程连接页生成二维码或配对地址。";
+  document.querySelector(".login-help")!.textContent = "在远端 Mac 的 BC Agents 远程连接页生成二维码或配对地址。";
   el("logout").textContent = "忘记此设备";
   cloudStatus((text, reset) => {if (reset) {loginScreen(); selected = null; workspace.classList.remove("has-terminal"); pane.hidden = true;} loginError.textContent = text; loginError.hidden = !text;});
   startCloud();

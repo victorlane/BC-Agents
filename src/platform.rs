@@ -39,7 +39,7 @@ pub fn home_dir() -> PathBuf {
 }
 
 /// Windows: sets `HOME` to `USERPROFILE` when it is missing (a program started from Explorer has none), so every
-/// `HOME` lookup in Shifu finds the profile. Call first thing in `main`, before any thread starts.
+/// `HOME` lookup in BC Agents finds the profile. Call first thing in `main`, before any thread starts.
 pub fn ensure_home() {
     #[cfg(windows)]
     if std::env::var_os("HOME").is_none_or(|h| h.is_empty()) {
@@ -259,7 +259,7 @@ pub fn dir_writable(dir: &Path) -> bool {
     #[cfg(windows)]
     {
         // ACLs decide on Windows; trying is the only reliable check.
-        let probe = existing.join(format!(".shifu-write-probe-{}", std::process::id()));
+        let probe = existing.join(format!(".bca-write-probe-{}", std::process::id()));
         let ok = std::fs::File::create(&probe).is_ok();
         let _ = std::fs::remove_file(&probe);
         ok

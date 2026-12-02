@@ -607,7 +607,7 @@ mod tests {
     }
     #[test]
     fn verified_element_does_not_hide_a_failed_file_condition() {
-        let missing = std::env::temp_dir().join(format!("shifu-not-created-{}", std::process::id()));
+        let missing = std::env::temp_dir().join(format!("bca-not-created-{}", std::process::id()));
         let r = execute(request("setValue", json!({"expectPath":missing,"timeoutMs":0})), |_| {
             let mut s = snapshot("0 text field new.txt");
             s["result"]["action"] = json!({"verification":{"state":"verified"}}); Ok(s)
@@ -754,8 +754,9 @@ mod tests {
         }
     }
     #[test]
+    #[cfg_attr(windows, ignore = "macOS path errors (ENOTDIR)")]
     fn path_check_failure_preserves_action() {
-        let parent = std::env::temp_dir().join(format!("shifu-observation-file-{}", std::process::id()));
+        let parent = std::env::temp_dir().join(format!("bca-observation-file-{}", std::process::id()));
         std::fs::write(&parent, "fixture").unwrap();
         let path = parent.join("child");
         assert_eq!(std::fs::symlink_metadata(&path).unwrap_err().kind(), std::io::ErrorKind::NotADirectory);
@@ -795,7 +796,7 @@ mod tests {
     }
     #[test]
     fn window_change_preserves_file_conditions_and_app_scoped_text_wait() {
-        let missing = std::env::temp_dir().join(format!("shifu-not-created-window-condition-{}", std::process::id()));
+        let missing = std::env::temp_dir().join(format!("bca-not-created-window-condition-{}", std::process::id()));
         for options in [json!({"windowId":23,"expectMissingPath":missing,"timeoutMs":0}), json!({"waitFor":"Ready","timeoutMs":0})] {
             let r = execute(request("click", options), |_| {
                 let mut s = snapshot("0 window\n8 text Ready");

@@ -1966,7 +1966,7 @@ body.fullscreen.side-hidden .under-lights .dv-tabs-and-actions-container {
 }
 
 /* Codex caches its startup palette and draws the composer in truecolor. These are its
-   composer fills for Shifu's presets and pure white (Codex style.rs: user_message_bg_rgb).
+   composer fills for BC Agents' presets and pure white (Codex style.rs: user_message_bg_rgb).
    xterm writes hex, but the browser serializes it as rgb() when xterm also applies letter spacing. */
 [data-theme-tone="light"] .codex-terminal .xterm-rows span:is(
   [style*="background-color:#393947;"],

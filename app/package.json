@@ -1,5 +1,5 @@
 {
-  "name": "shifu-app",
+  "name": "bca-app",
   "private": true,
   "version": "0.4.15",
   "type": "module",
@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "build:desktop": "APPLE_SIGNING_IDENTITY=\"${APPLE_SIGNING_IDENTITY:-$(bash ../scripts/local-signing.sh name)}\" python3 ../scripts/build-cache.py run --kind desktop -- tauri build",
+    "build:windows": "tauri build",
     "build:remote": "bash ../scripts/build-remote-crypto.sh && tsc --noEmit --project remote/tsconfig.json && vite build --config vite.remote.config.ts",
     "tauri": "tauri",
     "test": "vitest run"

@@ -7,7 +7,7 @@ const GB = 1024 ** 3;
 const mem = (name: string, bytes: number) => ({ name, bytes, processes: 2, cpu: 0 });
 const res = (over: Partial<Resources> = {}): Resources => ({
   agents: [],
-  shifu: { app: 1, web: 1, tmux: 1, cpu: 0 },
+  bca: { app: 1, web: 1, tmux: 1, cpu: 0 },
   strays: [],
   host_total: 24 * GB,
   host_used_percent: 70,
@@ -32,7 +32,7 @@ describe("memory line", () => {
   it("counts the open agents and adds up their memory", () => {
     const r = {
       agents: [mem("a", 1024 ** 3), mem("b", 1024 ** 3 / 2)],
-      shifu: { app: 1, web: 1, tmux: 1, cpu: 0 },
+      bca: { app: 1, web: 1, tmux: 1, cpu: 0 },
       strays: [],
       host_total: 1,
       host_used_percent: 25,
