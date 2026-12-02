@@ -1,6 +1,6 @@
 @import "@xterm/xterm/css/xterm.css";
 
-:root { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; color: #252b2a; background: #f4f4f1; font-size: 15px; --accent: #285d54; }
+:root { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; color: #17160f; background: #faf9f5; font-size: 15px; --accent: #006838; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; }

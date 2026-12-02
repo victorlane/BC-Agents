@@ -9,6 +9,10 @@ export interface Theme {
 }
 
 const INK: Theme = { bg: "#0a0b0c", text: "#eeeeef", accent: "#5b9cf5" };
+/** BC Agents: the bmlabs / Brinkhorst Consulting green. Dark is a green-black with the bmlabs accent green; light is
+ *  the bmlabs paper (canvas #faf9f5) and ink (#17160f) with its primary green (#006838). */
+export const BCA: Theme = { bg: "#0e1511", text: "#e9efe9", accent: "#00a651" };
+export const BCA_LIGHT: Theme = { bg: "#faf9f5", text: "#17160f", accent: "#006838" };
 const MOCHA: Theme = { bg: "#1e1e2e", text: "#cdd6f4", accent: "#89b4fa" };
 
 /** `name` is read when shown, so it follows the system language set after this module loads. */
@@ -18,10 +22,12 @@ const preset = (zh: string, en: string, theme: Theme): { readonly name: string; 
 });
 
 export const PRESETS: { readonly name: string; theme: Theme }[] = [
+  // The default: BC Agents green on a green-black ground.
+  { name: "BC Agents", theme: BCA },
+  { name: "BC Agents Light", theme: BCA_LIGHT },
   preset("夜灰", "Night Gray", { bg: "#1e1f24", text: "#dcdee3", accent: "#5b9cf5" }),
   preset("纯黑", "Pure Black", { bg: "#0f0f10", text: "#e4e4e6", accent: "#43a5a5" }),
-  // The default: near-black with the blue accent the interface has always used. A blacker
-  // background also raises contrast against the same light text.
+  // Upstream's default: near-black with a blue accent.
   preset("墨黑", "Ink Black", INK),
   preset("暖棕", "Warm Brown", { bg: "#24201c", text: "#e3dcd2", accent: "#c9785d" }),
   preset("浅色", "Light", { bg: "#f6f5f2", text: "#26272b", accent: "#2f6fd6" }),
@@ -29,7 +35,7 @@ export const PRESETS: { readonly name: string; theme: Theme }[] = [
   { name: "Mocha", theme: MOCHA },
 ];
 
-const DEFAULT = INK;
+const DEFAULT = BCA;
 
 /** Catppuccin Mocha's 16 terminal colors, so Claude's and Codex's colored output looks as it does in Ghostty. */
 const DARK_ANSI: ITheme = {

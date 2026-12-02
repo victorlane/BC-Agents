@@ -1,5 +1,5 @@
 :root {
-  --bg: #1e1f24;
+  --bg: #0e1511;
   --bg-side: #18191d;
   --bg-hover: #23252b;
   --bg-active: #2a2c33;
@@ -10,12 +10,12 @@
   --line-focus: #5a5e68;
   --sash: #4a4d56;
   --shadow: rgba(0, 0, 0, 0.35);
-  --text: #dcdee3;
+  --text: #e9efe9;
   --text-2: #8b8f98;
   --text-3: #5f636c;
   --amber: #e0a84a;
-  --blue: #5b9cf5;
-  --blue-dim: #3f6199;
+  --blue: #00a651;
+  --blue-dim: #075f33;
   --green: #4fb477;
   --gray: #6b6f78;
   --red: #e5645f;

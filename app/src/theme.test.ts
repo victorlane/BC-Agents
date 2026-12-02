@@ -43,16 +43,19 @@ describe("theme", () => {
     expect(cssVars(preset("浅色"))["color-scheme"]).toBe("light");
   });
 
-  it("墨黑 is the landing page's three colors and is the default", () => {
-    const ink = preset("墨黑");
-    expect(ink).toEqual({ bg: "#0a0b0c", text: "#eeeeef", accent: "#5b9cf5" });
-    const vars = cssVars(ink);
-    expect(vars["color-scheme"]).toBe("dark");
-    expect(contrast(vars["--text"], vars["--bg"])).toBeGreaterThanOrEqual(7);
-    expect(contrast(vars["--blue"], vars["--bg"])).toBeGreaterThanOrEqual(4.5);
+  it("BC Agents green is the default, legible in dark and light", () => {
+    const dark = preset("BC Agents");
+    expect(dark).toEqual({ bg: "#0e1511", text: "#e9efe9", accent: "#00a651" });
+    for (const t of [dark, preset("BC Agents Light")]) {
+      const vars = cssVars(t);
+      expect(contrast(vars["--text"], vars["--bg"])).toBeGreaterThanOrEqual(7);
+      expect(contrast(vars["--blue"], vars["--bg"])).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(cssVars(dark)["color-scheme"]).toBe("dark");
+    expect(cssVars(preset("BC Agents Light"))["color-scheme"]).toBe("light");
     // No DOM and no stored theme in this environment, so load() falls back to the default:
     // getTheme() is the default here. resetTheme() cannot run — it paints document.documentElement.
-    expect(getTheme()).toEqual(ink);
+    expect(getTheme()).toEqual(dark);
   });
 
   it("every preset keeps secondary and tertiary text legible on every UI surface, in the right order", () => {
