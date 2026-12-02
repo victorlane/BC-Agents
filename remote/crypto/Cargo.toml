@@ -13,3 +13,6 @@ snow = { version = "0.10", default-features = false, features = ["default-resolv
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"
 getrandom = { version = "0.3", features = ["wasm_js"] }
+
+# Built on its own, outside the root workspace.
+[workspace]

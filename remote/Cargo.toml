@@ -18,3 +18,6 @@ futures-util = "0.3"
 base64 = "0.22"
 vt100 = "0.16"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+
+# Built on its own, outside the root workspace.
+[workspace]

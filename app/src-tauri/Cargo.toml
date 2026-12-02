@@ -36,3 +36,6 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 # The app ships as a debug build; the byte search over transcripts is optimised even there.
 [profile.dev.package.memchr]
 opt-level = 3
+
+# Built on its own, outside the root workspace.
+[workspace]
