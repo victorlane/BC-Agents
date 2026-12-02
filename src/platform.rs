@@ -609,7 +609,7 @@ pub fn own_process_group(cmd: &mut Command) {
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-        cmd.creation_flags(CREATE_NEW_PROCESS_GROUP);
+        cmd.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
     }
 }
 
@@ -635,7 +635,7 @@ pub fn kill_tree(child: &mut Child, group: bool) {
         }
         #[cfg(windows)]
         {
-            let _ = Command::new("taskkill")
+            let _ = command("taskkill")
                 .args(["/T", "/F", "/PID", &child.id().to_string()])
                 .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null())
@@ -813,11 +813,11 @@ pub fn shell_idle_by_children(pid: u32, table: &[ProcInfo]) -> bool {
 /// Windows, where agents and BC Agents' own terminals run PowerShell too.
 pub fn shell(script: &str) -> Command {
     if cfg!(windows) {
-        let mut cmd = Command::new("powershell.exe");
+        let mut cmd = command("powershell.exe");
         cmd.args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script]);
         cmd
     } else {
-        let mut cmd = Command::new("sh");
+        let mut cmd = command("sh");
         cmd.args(["-c", script]);
         cmd
     }
@@ -832,7 +832,7 @@ pub fn kill_pid(pid: u32) -> bool {
     }
     #[cfg(windows)]
     {
-        Command::new("taskkill")
+        command("taskkill")
             .args(["/F", "/PID", &pid.to_string()])
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -850,7 +850,7 @@ pub fn kill_group_pid(pgid: u32) {
     }
     #[cfg(windows)]
     {
-        let _ = Command::new("taskkill")
+        let _ = command("taskkill")
             .args(["/T", "/F", "/PID", &pgid.to_string()])
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
