@@ -14,7 +14,7 @@ use crate::limits::{self, SlowLimits};
 use crate::power::{self, Power};
 use crate::search::{self, SearchCache};
 use crate::tasks::{self, Changed, Pick, TaskFile, Tasks};
-use crate::{clis, daily, files, goals, layout, models, notify, pm, projects, resources, seen, session, stale, taskgoals};
+use crate::{clis, daily, filepreview, files, goals, layout, models, notify, pm, projects, remote, resources, seen, session, stale, taskgoals};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Stdio;
@@ -34,6 +34,7 @@ pub struct AppCore {
     pub slow_limits: SlowLimits,
     pub power: Arc<Power>,
     pub gates: InputGates,
+    pub remote_macs: Arc<remote::RemoteMacs>,
 }
 
 fn pick<'a>(model: Option<&'a str>, effort: Option<&'a str>) -> Pick<'a> {
@@ -93,6 +94,7 @@ impl AppCore {
             slow_limits: SlowLimits::default(),
             power,
             gates: InputGates::default(),
+            remote_macs: Arc::default(),
         }
     }
 
@@ -373,6 +375,70 @@ impl AppCore {
         self.tasks.open_pinned(&self.cfg, &dir, daily::TASK_NAME, kind, pick(model, effort))
     }
 
+    /// The folder's task's first conversation (a pinned role's or a bot's), if one is running there.
+    pub fn agent_in(&self, dir: &str) -> Option<String> {
+        let file = self.tasks_load().ok()?;
+        file.tasks.iter().find(|t| t.project == dir).and_then(|t| t.agents.first().cloned())
+    }
+
+    /// Asks the daily analysis conversation for `date`'s analysis (queued until it is free).
+    pub fn daily_request(&self, date: &str) -> Result<String, String> {
+        let dir = daily::ensure_dir(&self.cfg)?;
+        let name = self.agent_in(&dir).ok_or_else(|| crate::tr("先打开每日分析", "Open Daily Analysis first").to_string())?;
+        let (records, _) = Self::live_records();
+        let agent = records.iter().find(|r| r.name == name).ok_or_else(|| format!("{name} has no record"))?;
+        daily::request(&self.cfg, agent, date)?;
+        Ok(name)
+    }
+
+    // ---- Remote access ------------------------------------------------------------------------------------------
+
+    /// This computer as a remote host. Blocks on the component (run off the UI thread).
+    pub fn remote_status(&self) -> Result<remote::Status, String> {
+        remote::status()
+    }
+
+    pub fn remote_start(&self) -> Result<remote::Status, String> {
+        remote::start()
+    }
+
+    pub fn remote_stop(&self) -> Result<remote::Status, String> {
+        remote::stop()
+    }
+
+    pub fn remote_configure(&self, relay: &str, token: &str) -> Result<(), String> {
+        remote::configure(relay, token)
+    }
+
+    pub fn remote_pair(&self) -> Result<remote::Pair, String> {
+        remote::pair()
+    }
+
+    pub fn remote_approve(&self, id: &str) -> Result<(), String> {
+        remote::approve(id)
+    }
+
+    pub fn remote_revoke(&self, id: &str) -> Result<(), String> {
+        remote::revoke(id)
+    }
+
+    pub fn remote_autostart(&self, enabled: bool) -> Result<remote::Status, String> {
+        remote::autostart(enabled)
+    }
+
+    /// Computers this one has paired with to control.
+    pub fn remote_macs_load(&self) -> Result<Vec<remote::RemoteMac>, String> {
+        self.remote_macs.load(&self.cfg.home)
+    }
+
+    pub fn remote_macs_save(&self, mac: remote::RemoteMac) -> Result<(), String> {
+        self.remote_macs.save(&self.cfg.home, mac)
+    }
+
+    pub fn remote_macs_forget(&self, relay: &str, host: &str) -> Result<(), String> {
+        self.remote_macs.forget(&self.cfg.home, relay, host)
+    }
+
     // ---- Reading: goals, search, resources, models, limits ------------------------------------------------------
 
     /// Progress page (GOALS.md files and where each agent works). Reads transcripts.
@@ -541,6 +607,11 @@ impl AppCore {
 
     pub fn docx_preview(&self, path: &str) -> Result<String, String> {
         files::docx_preview(path)
+    }
+
+    /// What a native file tab shows for `path`.
+    pub fn file_preview(&self, path: &str) -> Result<filepreview::Preview, String> {
+        filepreview::load(path)
     }
 
     pub fn file_save(&self, path: &str, expected: &str, text: &str) -> Result<(), String> {

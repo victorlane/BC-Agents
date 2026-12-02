@@ -18,14 +18,80 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
-actions!(bca, [ToggleSwitcher, NewTask, JumpWaiting]);
+actions!(bca, [ToggleSwitcher, NewTask, JumpWaiting, PreviewFile]);
+
+/// What a tab shows: a conversation's terminal, or one of the app's own pages.
+enum TabView {
+    Terminal(Entity<TerminalView>),
+    Page(gpui::AnyView),
+}
+
+/// The app's own pages, one tab each.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PageKind {
+    Progress,
+    Bots,
+    Remote,
+}
+
+impl PageKind {
+    fn key(self) -> &'static str {
+        match self {
+            PageKind::Progress => "page:progress",
+            PageKind::Bots => "page:bots",
+            PageKind::Remote => "page:remote",
+        }
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            PageKind::Progress => "Progress",
+            PageKind::Bots => "Bots and Roles",
+            PageKind::Remote => "Remote Access",
+        }
+    }
+
+    fn icon(self) -> &'static str {
+        match self {
+            PageKind::Progress => "list-checks",
+            PageKind::Bots => "bot",
+            PageKind::Remote => "monitor-smartphone",
+        }
+    }
+}
+
+const FILE_KEY: &str = "file:";
+
+#[derive(Clone, Copy)]
+enum SwitcherCommand {
+    Page(PageKind),
+    PreviewFile,
+    NewTask,
+}
+
+/// The switcher's Commands group: label, icon, what it does.
+const SWITCHER_COMMANDS: [(&str, &str, SwitcherCommand); 6] = [
+    ("New Task…", "plus", SwitcherCommand::NewTask),
+    ("Preview File…", "file-search", SwitcherCommand::PreviewFile),
+    ("Progress", "list-checks", SwitcherCommand::Page(PageKind::Progress)),
+    ("Project Manager and Bots", "bot", SwitcherCommand::Page(PageKind::Bots)),
+    ("Daily Analysis", "calendar-check", SwitcherCommand::Page(PageKind::Bots)),
+    ("Remote Access", "monitor-smartphone", SwitcherCommand::Page(PageKind::Remote)),
+];
 
 struct OpenTab {
+    /// The conversation's agent name, `page:<name>` or `file:<path>`.
     agent: String,
     title: SharedString,
-    view: Entity<TerminalView>,
+    view: TabView,
     /// The attach client ended (the agent quit or the session went away).
     exited: bool,
+}
+
+impl OpenTab {
+    fn is_page(&self) -> bool {
+        matches!(self.view, TabView::Page(_))
+    }
 }
 
 pub struct Workspace {
@@ -52,12 +118,15 @@ pub struct Workspace {
     new_task: Option<Entity<crate::newtask::NewTaskSheet>>,
     /// The update chip in the status bar (launch check and Settings → Check for Updates…).
     updater: Entity<crate::updater::Updater>,
+    /// Terminals send the files clicked in them here (their handler has no access to the window).
+    file_opens: std::sync::mpsc::Sender<(String, String)>,
     focus: FocusHandle,
 }
 
 impl Workspace {
     pub fn new(core: Arc<AppCore>, events: Receiver<Event>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let sections = model::build(&core);
+        let (file_opens, opened_files) = std::sync::mpsc::channel::<(String, String)>();
         // Changes arrive as events from the core's watchers (agents, limits, keep-awake, notification clicks).
         cx.spawn_in(window, async move |this, cx| {
             loop {
@@ -67,6 +136,17 @@ impl Workspace {
                 let mut limits = None;
                 let mut power = None;
                 let mut update = None;
+                let clicked: Vec<(String, String)> = opened_files.try_iter().collect();
+                if !clicked.is_empty() {
+                    let alive = this.update_in(cx, |ws, window, cx| {
+                        for (target, cwd) in clicked {
+                            ws.open_clicked(&target, &cwd, window, cx);
+                        }
+                    });
+                    if alive.is_err() {
+                        return;
+                    }
+                }
                 loop {
                     match events.try_recv() {
                         Ok(Event::Agents(list)) => agents = Some(list),
@@ -156,6 +236,7 @@ impl Workspace {
             search_hits: Vec::new(),
             clis: Vec::new(),
             new_task: None,
+            file_opens,
             focus: cx.focus_handle(),
         }
     }
@@ -184,9 +265,9 @@ impl Workspace {
             return;
         }
         let tmux = bca::tmux::Tmux::from_env();
-        let target = bca::agent::load(&conv.agent)
-            .ok()
-            .flatten()
+        let record = bca::agent::load(&conv.agent).ok().flatten();
+        let cwd = record.as_ref().map(|r| r.cwd.clone()).unwrap_or_default();
+        let target = record
             .ok_or_else(|| format!("{} has no record", conv.agent))
             .and_then(|rec| bca::app_session::attachment_target(&tmux, &rec).map_err(|e| e.to_string()));
         let (session, _pane) = match target {
@@ -200,13 +281,13 @@ impl Workspace {
         let bin = tmux.bin().to_string_lossy().into_owned();
         match Session::spawn(&bin, &["-L", &tmux.socket, "attach", "-t", &session], GridSize { cols: 120, rows: 34 }) {
             Ok(s) => {
+                let opens = self.file_opens.clone();
                 let view = cx.new(|cx| {
                     let mut view = TerminalView::new(s, window, cx);
-                    // Ctrl/Cmd+click on a link or file path: the default app (browser, editor, Explorer/Finder).
-                    view.set_on_open(|target| {
-                        if let Err(e) = bca::platform::open_target(&target) {
-                            eprintln!("bc-agents: open {target}: {e}");
-                        }
+                    // Ctrl/Cmd+click on a link or file path: files BC Agents can show open in a file tab, the rest in
+                    // their default app (browser, editor, Explorer/Finder). See `open_clicked`.
+                    view.set_on_open(move |target| {
+                        let _ = opens.send((target, cwd.clone()));
                     });
                     view
                 });
@@ -220,7 +301,7 @@ impl Workspace {
                     }
                 })
                 .detach();
-                self.tabs.push(OpenTab { agent: conv.agent.clone(), title: conv.title.clone().into(), view, exited: false });
+                self.tabs.push(OpenTab { agent: conv.agent.clone(), title: conv.title.clone().into(), view: TabView::Terminal(view), exited: false });
                 self.active = Some(self.tabs.len() - 1);
                 self.error = None;
             }
@@ -230,10 +311,166 @@ impl Workspace {
     }
 
     fn open_agent(&mut self, agent: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let conv = self.all_projects().flat_map(|p| p.conversations.iter()).find(|c| c.agent == agent).cloned();
-        if let Some(conv) = conv {
-            self.open(&conv, window, cx);
+        let mut conv = self.all_projects().flat_map(|p| p.conversations.iter()).find(|c| c.agent == agent).cloned();
+        if conv.is_none() {
+            // Just started (a role, a bot): the sidebar may not list it yet.
+            self.sections = model::build(&self.core);
+            conv = self.all_projects().flat_map(|p| p.conversations.iter()).find(|c| c.agent == agent).cloned();
         }
+        let conv = conv.unwrap_or_else(|| Conversation {
+            agent: agent.to_string(),
+            title: agent.to_string(),
+            kind: String::new(),
+            status: Status::Starting,
+        });
+        self.open(&conv, window, cx);
+    }
+
+    // ---- Pages and file tabs -------------------------------------------------------------------------------------
+
+    fn activate_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+        match self.tabs.iter().position(|t| t.agent == key) {
+            Some(i) => {
+                self.active = Some(i);
+                cx.notify();
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn push_page(&mut self, key: String, title: SharedString, view: gpui::AnyView, cx: &mut Context<Self>) {
+        self.tabs.push(OpenTab { agent: key, title, view: TabView::Page(view), exited: false });
+        self.active = Some(self.tabs.len() - 1);
+        self.error = None;
+        cx.notify();
+    }
+
+    /// What every page asks of the workspace.
+    fn on_page_event(&mut self, event: &crate::page::PageEvent, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::page::PageEvent;
+        match event {
+            PageEvent::OpenAgent(agent) => {
+                self.sections = model::build(&self.core);
+                self.open_agent(agent, window, cx);
+            }
+            PageEvent::OpenFile(path) => self.open_file(path, None, window, cx),
+            PageEvent::Refresh => self.refresh(cx),
+            PageEvent::Error(e) => {
+                self.error = Some(e.clone().into());
+                cx.notify();
+            }
+        }
+    }
+
+    pub fn open_page(&mut self, kind: PageKind, window: &mut Window, cx: &mut Context<Self>) {
+        if self.activate_key(kind.key(), cx) {
+            return;
+        }
+        let core = self.core.clone();
+        let agents = crate::page::installed_agents(&self.clis);
+        let view: gpui::AnyView = match kind {
+            PageKind::Progress => {
+                let page = cx.new(|cx| crate::progress::ProgressPage::new(core, window, cx));
+                cx.subscribe_in(&page, window, |ws, _, e, window, cx| ws.on_page_event(e, window, cx)).detach();
+                page.into()
+            }
+            PageKind::Bots => {
+                let page = cx.new(|cx| crate::bots::BotsPage::new(core, agents, window, cx));
+                cx.subscribe_in(&page, window, |ws, _, e, window, cx| ws.on_page_event(e, window, cx)).detach();
+                page.into()
+            }
+            PageKind::Remote => {
+                let page = cx.new(|cx| crate::remote::RemotePage::new(core, window, cx));
+                cx.subscribe_in(&page, window, |ws, _, e, window, cx| ws.on_page_event(e, window, cx)).detach();
+                page.into()
+            }
+        };
+        self.push_page(kind.key().to_string(), kind.title().into(), view, cx);
+    }
+
+    /// A file in a file tab (one tab per file; an open one jumps to `line`).
+    pub fn open_file(&mut self, path: &str, line: Option<u32>, window: &mut Window, cx: &mut Context<Self>) {
+        let key = format!("{FILE_KEY}{path}");
+        if let Some(i) = self.tabs.iter().position(|t| t.agent == key) {
+            self.active = Some(i);
+            if let TabView::Page(view) = &self.tabs[i].view
+                && let Ok(fp) = view.clone().downcast::<crate::preview::FilePreview>()
+            {
+                fp.update(cx, |fp, cx| fp.go_to(line, cx));
+            }
+            cx.notify();
+            return;
+        }
+        let core = self.core.clone();
+        let page = cx.new(|cx| crate::preview::FilePreview::new(core, path.to_string(), line, cx));
+        cx.subscribe_in(&page, window, |ws, _, e, window, cx| ws.on_page_event(e, window, cx)).detach();
+        let name = path.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or(path).to_string();
+        self.push_page(key, name.into(), page.into(), cx);
+    }
+
+    /// A link or path Ctrl/Cmd+clicked in a terminal whose agent works in `cwd`: web links and files BC Agents
+    /// cannot show go to their default app; Markdown, text and images open in a file tab.
+    fn open_clicked(&mut self, target: &str, cwd: &str, window: &mut Window, cx: &mut Context<Self>) {
+        use bca_app_core::filepreview::{Kind, kind_of, split_location};
+        let web = ["https://", "http://", "mailto:", "ftp://", "ssh://", "git://", "vscode://"].iter().any(|s| target.starts_with(s));
+        if web {
+            if let Err(e) = bca::platform::open_target(target) {
+                self.error = Some(format!("Could not open {target}: {e}").into());
+                cx.notify();
+            }
+            return;
+        }
+        let (written, line) = split_location(target);
+        let home = bca::platform::home_dir().to_string_lossy().into_owned();
+        let Some(found) = bca_app_core::files::resolve(&written, cwd, &home) else {
+            self.error = Some(format!("Not found: {written}").into());
+            cx.notify();
+            return;
+        };
+        let shown_here = !found.is_dir
+            && match kind_of(&found.path) {
+                Kind::Markdown | Kind::Text | Kind::Image | Kind::Other => true,
+                Kind::Word => cfg!(target_os = "macos"),
+                _ => false,
+            };
+        if shown_here {
+            self.open_file(&found.path, line, window, cx);
+        } else if let Err(e) = self.core.path_open(&found.path) {
+            self.error = Some(e.into());
+            cx.notify();
+        }
+    }
+
+    fn preview_file(&mut self, _: &PreviewFile, window: &mut Window, cx: &mut Context<Self>) {
+        let _ = window;
+        let picked = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Preview".into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = picked.await else { return };
+            let Some(path) = paths.into_iter().next() else { return };
+            let path = bca::platform::simplify(path).to_string_lossy().into_owned();
+            let _ = this.update_in(cx, |ws, window, cx| ws.open_file(&path, None, window, cx));
+        })
+        .detach();
+    }
+
+    fn close_tab(&mut self, i: usize, cx: &mut Context<Self>) {
+        if i >= self.tabs.len() {
+            return;
+        }
+        self.tabs.remove(i);
+        self.active = match self.active {
+            _ if self.tabs.is_empty() => None,
+            Some(a) if a > i => Some(a - 1),
+            Some(a) if a == i => Some(i.min(self.tabs.len() - 1)),
+            other => other,
+        };
+        cx.notify();
     }
 
     // ---- Projects ------------------------------------------------------------------------------------------------
@@ -386,9 +623,13 @@ impl Workspace {
         let this = cx.entity().downgrade();
         let close = this.clone();
         let searcher = this.clone();
+        let commands = SWITCHER_COMMANDS.iter().map(|(label, icon, _)| {
+            CommandItem::new().label(*label).icon(crate::page::icon(icon))
+        });
         let mut palette = Command::new(state)
             .group(CommandGroup::new().label("Projects").items(project_items))
-            .group(CommandGroup::new().label("Conversations").items(conversation_items));
+            .group(CommandGroup::new().label("Conversations").items(conversation_items))
+            .group(CommandGroup::new().label("Commands").items(commands));
         if !hits.is_empty() {
             palette = palette.group(CommandGroup::new().label("In Messages").items(hit_items));
         }
@@ -418,9 +659,11 @@ impl Workspace {
             .highlight_matches(true)
             .max_h(px(420.))
             .on_confirm(move |path, window, cx| {
+                let command = (path.section == 2).then(|| SWITCHER_COMMANDS.get(path.row).map(|c| c.2)).flatten();
                 let target = match path.section {
                     0 => projects.get(path.row).and_then(|p| p.conversations.first()).map(|c| c.agent.clone()),
                     1 => conversations.get(path.row).map(|(_, c)| c.agent.clone()),
+                    2 => None,
                     _ => hits.get(path.row).map(|h| h.agent.clone()),
                 };
                 let _ = this.update(cx, |ws, cx| {
@@ -428,6 +671,12 @@ impl Workspace {
                     ws.search_hits.clear();
                     if let Some(agent) = target {
                         ws.open_agent(&agent, window, cx);
+                    }
+                    match command {
+                        Some(SwitcherCommand::Page(kind)) => ws.open_page(kind, window, cx),
+                        Some(SwitcherCommand::PreviewFile) => ws.preview_file(&PreviewFile, window, cx),
+                        Some(SwitcherCommand::NewTask) => ws.open_new_task(None, window, cx),
+                        None => {}
                     }
                     cx.notify();
                 });
@@ -593,6 +842,30 @@ impl Workspace {
         col.into_any_element()
     }
 
+    /// The app's own pages, above the projects.
+    fn nav(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let current = self.active.and_then(|a| self.tabs.get(a)).map(|t| t.agent.clone());
+        let mut col = v_flex().px(px(8.)).pb(px(4.)).gap(px(1.));
+        for kind in [PageKind::Progress, PageKind::Bots, PageKind::Remote] {
+            let on = current.as_deref() == Some(kind.key());
+            col = col.child(
+                h_flex()
+                    .id(kind.key())
+                    .h(px(28.))
+                    .px(px(8.))
+                    .gap(px(8.))
+                    .rounded(px(7.))
+                    .when(on, |r| r.bg(theme.primary.opacity(0.12)))
+                    .hover(|s| s.bg(theme.list_hover))
+                    .child(crate::page::icon(kind.icon()).size(px(15.)).text_color(theme.primary))
+                    .child(div().flex_1().truncate().child(kind.title()))
+                    .on_click(cx.listener(move |ws, _, window, cx| ws.open_page(kind, window, cx))),
+            );
+        }
+        col
+    }
+
     fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let mut list = v_flex().id("projects").flex_1().overflow_y_scroll().px(px(8.)).gap(px(1.));
@@ -651,6 +924,7 @@ impl Workspace {
                         .on_click(cx.listener(|ws, _, window, cx| ws.toggle_switcher(&ToggleSwitcher, window, cx))),
                 ),
             )
+            .child(self.nav(cx))
             .child(list)
             .child(
                 h_flex()
@@ -815,16 +1089,36 @@ impl Workspace {
         let mut tabs = h_flex().h(px(40.)).px(px(12.)).gap(px(4.)).border_b_1().border_color(theme.border).bg(theme.tab_bar);
         for (i, t) in self.tabs.iter().enumerate() {
             let active = self.active == Some(i);
+            let page = t.is_page();
             tabs = tabs.child(
                 h_flex()
                     .id(("tab", i))
                     .h(px(28.))
-                    .px(px(12.))
+                    .pl(px(12.))
+                    .pr(px(if page { 6. } else { 12. }))
+                    .gap(px(6.))
                     .rounded(px(7.))
                     .when(active, |s| s.bg(theme.tab_active).shadow_sm())
                     .text_color(if active { theme.tab_active_foreground } else { theme.tab_foreground })
                     .when(t.exited, |s| s.opacity(0.55))
                     .child(t.title.clone())
+                    .when(page, |s| {
+                        s.child(
+                            div()
+                                .id(("close-tab", i))
+                                .size(px(16.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(4.))
+                                .hover(|s| s.bg(theme.list_hover))
+                                .child(crate::page::icon("x").size(px(11.)))
+                                .on_click(cx.listener(move |ws, _, _, cx| {
+                                    cx.stop_propagation();
+                                    ws.close_tab(i, cx);
+                                })),
+                        )
+                    })
                     .on_click(cx.listener(move |ws, _, _, cx| {
                         ws.active = Some(i);
                         cx.notify();
@@ -832,7 +1126,10 @@ impl Workspace {
             );
         }
         let body: AnyElement = match self.active.and_then(|i| self.tabs.get(i)) {
-            Some(t) => div().flex_1().m(px(10.)).rounded(px(10.)).overflow_hidden().child(t.view.clone()).into_any_element(),
+            Some(OpenTab { view: TabView::Terminal(view), .. }) => {
+                div().flex_1().m(px(10.)).rounded(px(10.)).overflow_hidden().child(view.clone()).into_any_element()
+            }
+            Some(OpenTab { view: TabView::Page(view), .. }) => div().flex_1().min_h_0().child(view.clone()).into_any_element(),
             None => self.get_started(cx),
         };
         v_flex()
@@ -930,6 +1227,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::toggle_switcher))
             .on_action(cx.listener(Self::new_task))
             .on_action(cx.listener(Self::jump_waiting))
+            .on_action(cx.listener(Self::preview_file))
             .size_full()
             .font_family(theme.font_family.clone())
             .text_size(px(13.))

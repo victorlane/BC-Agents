@@ -17,13 +17,13 @@ const SKIP: [&str; 4] = ["node_modules", "archive", "target", "dist"];
 /// How much of a transcript's end is searched for file paths.
 const TAIL: u64 = 512 * 1024;
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone, Debug)]
 pub struct GoalFile {
     pub dir: String,
     pub text: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone, Debug, Default)]
 pub struct Goals {
     pub files: Vec<GoalFile>,
     /// Agent name -> the `dir` of the project it is working in.
@@ -36,7 +36,7 @@ pub struct Goals {
     pub todos_error: Option<String>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct TodoRow {
     pub project: String,
     pub title: String,

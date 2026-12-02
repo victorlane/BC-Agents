@@ -22,9 +22,60 @@ pub fn ensure_dir(cfg: &Config) -> Result<String, String> {
     crate::pm::ensure_role_dir(cfg, "daily", BRIEF)
 }
 
+/// Today in local time as `YYYY-MM-DD`.
+pub fn today() -> String {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+    match bca::platform::broken_down(now, true) {
+        Some(tm) => format!("{:04}-{:02}-{:02}", tm.year + 1900, tm.mon + 1, tm.mday),
+        None => String::new(),
+    }
+}
+
+/// What asks for one day's analysis (the phrase its instructions answer to).
+pub fn request_text(date: &str) -> String {
+    format!("开始分析 {}", date.trim())
+}
+
+/// A date the request may name: `YYYY-MM-DD`.
+pub fn valid_date(date: &str) -> bool {
+    let b = date.trim().as_bytes();
+    b.len() == 10 && b.iter().enumerate().all(|(i, c)| if i == 4 || i == 7 { *c == b'-' } else { c.is_ascii_digit() })
+}
+
+/// Only a Claude or Codex conversation that is up takes a queued message.
+pub fn can_take(agent: &bca::agent::Agent) -> bool {
+    use bca::status::Status;
+    matches!(agent.kind, bca::agent::Kind::Codex | bca::agent::Kind::Claude)
+        && matches!(agent.status, Status::Running | Status::Idle | Status::NeedsReply)
+}
+
+/// Queues "开始分析 <date>" to the daily conversation; it is delivered once the conversation is free.
+pub fn request(cfg: &Config, agent: &bca::agent::Agent, date: &str) -> Result<(), String> {
+    if !valid_date(date) {
+        return Err(crate::tr("日期格式应为 YYYY-MM-DD", "Write the date as YYYY-MM-DD").into());
+    }
+    if !can_take(agent) {
+        return Err(crate::tr(
+            "每日分析的对话现在收不到消息，请打开对话直接输入",
+            "The Daily Analysis conversation can't take messages right now; open it and type the request",
+        )
+        .into());
+    }
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
+    bca::inbox::enqueue(&cfg.home, agent, &format!("daily-{stamp}"), &request_text(date), None, None).map(|_| ())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn requests_name_a_real_looking_date() {
+        assert!(valid_date("2026-12-02") && valid_date(" 2026-12-02 "));
+        assert!(!valid_date("2026-1-2") && !valid_date("today") && !valid_date("2026/12/02"));
+        assert_eq!(request_text("2026-12-02"), "开始分析 2026-12-02");
+        assert!(valid_date(&today()));
+    }
 
     #[test]
     fn daily_gets_its_own_folder_with_instructions_next_to_the_project_manager() {

@@ -31,6 +31,11 @@ pub struct NewTaskSheet {
     query: Entity<InputState>,
     choices: Vec<Choice>,
     selected: usize,
+    /// Opening a bot or a pinned role instead of a project.
+    bot_mode: bool,
+    bots: Vec<BotChoice>,
+    bot_selected: usize,
+    busy: bool,
     agents: Vec<(String, String)>,
     agent: usize,
     permissions: Permissions,
@@ -98,7 +103,22 @@ impl NewTaskSheet {
         let agent = agents.iter().position(|(k, _)| *k == last.trim()).unwrap_or(0);
         let selected = preselect.and_then(|p| choices.iter().position(|c| same_path(&c.path, &p))).unwrap_or(0);
         let permissions = core.permissions_get();
-        NewTaskSheet { core, query, choices, selected, agents, agent, permissions, error: None, focus: cx.focus_handle() }
+        let bots = Self::load_bots(&core);
+        NewTaskSheet {
+            core,
+            query,
+            choices,
+            selected,
+            bot_mode: false,
+            bots,
+            bot_selected: 0,
+            busy: false,
+            agents,
+            agent,
+            permissions,
+            error: None,
+            focus: cx.focus_handle(),
+        }
     }
 
     fn visible(&self, cx: &gpui::App) -> Vec<(usize, &Choice)> {
@@ -112,14 +132,21 @@ impl NewTaskSheet {
     }
 
     fn start(&mut self, cx: &mut Context<Self>) {
-        let visible = self.visible(cx);
-        let Some((_, choice)) = visible.get(self.selected.min(visible.len().saturating_sub(1))) else {
-            self.error = Some("Pick a project first.".into());
+        let Some((kind, _)) = self.agents.get(self.agent).cloned() else {
+            self.error = Some("No agent CLI is installed.".into());
             cx.notify();
             return;
         };
-        let Some((kind, _)) = self.agents.get(self.agent).cloned() else {
-            self.error = Some("No agent CLI is installed.".into());
+        if self.bot_mode {
+            if self.core.permissions_get() != self.permissions || !self.core.permissions_chosen() {
+                let _ = self.core.permissions_set(self.permissions);
+            }
+            self.start_bot(kind, cx);
+            return;
+        }
+        let visible = self.visible(cx);
+        let Some((_, choice)) = visible.get(self.selected.min(visible.len().saturating_sub(1))) else {
+            self.error = Some("Pick a project first.".into());
             cx.notify();
             return;
         };
@@ -202,6 +229,166 @@ fn same_path(a: &str, b: &str) -> bool {
     norm(a) == norm(b)
 }
 
+/// A resident conversation the sheet can open instead of a project (the web app's bot picker).
+#[derive(Clone)]
+struct BotChoice {
+    /// `pm`, `daily` or `bot:<id>`: also the key of its remembered agent kind.
+    key: String,
+    name: String,
+    purpose: String,
+    portrait: Option<SharedString>,
+    icon: &'static str,
+}
+
+impl NewTaskSheet {
+    fn load_bots(core: &AppCore) -> Vec<BotChoice> {
+        let mut out = vec![
+            BotChoice {
+                key: "pm".into(),
+                name: "Project Manager".into(),
+                purpose: "Watches every conversation and passes messages on.".into(),
+                portrait: None,
+                icon: "briefcase",
+            },
+            BotChoice {
+                key: "daily".into(),
+                name: "Daily Analysis".into(),
+                purpose: "Sums up each project's progress and blockers for a day.".into(),
+                portrait: None,
+                icon: "calendar-check",
+            },
+        ];
+        for bot in core.bot_list().unwrap_or_default().into_iter().filter(|b| b.joined) {
+            out.push(BotChoice {
+                key: format!("bot:{}", bot.id),
+                portrait: Some(crate::assets::portrait(&bot)),
+                name: bot.name,
+                purpose: bot.purpose,
+                icon: "bot",
+            });
+        }
+        out
+    }
+
+    fn mode_switch(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let seg = |id: &'static str, label: &'static str, on: bool| {
+            div()
+                .id(id)
+                .flex_1()
+                .h(px(24.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(6.))
+                .text_size(px(12.))
+                .when(on, |s| s.bg(theme.background).shadow_sm().font_weight(gpui::FontWeight::MEDIUM))
+                .child(label)
+        };
+        h_flex()
+            .p(px(2.))
+            .rounded(px(8.))
+            .bg(theme.muted)
+            .child(seg("mode-project", "Project", !self.bot_mode).on_click(cx.listener(|s, _, _, cx| {
+                s.bot_mode = false;
+                cx.notify();
+            })))
+            .child(seg("mode-bot", "Bot or Role", self.bot_mode).on_click(cx.listener(|s, _, _, cx| {
+                s.bot_mode = true;
+                cx.notify();
+            })))
+            .into_any_element()
+    }
+
+    fn bot_list(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let mut list = v_flex().id("bots").max_h(px(300.)).overflow_y_scroll().p(px(6.)).gap(px(1.)).rounded(px(9.)).bg(theme.muted);
+        for (i, b) in self.bots.iter().enumerate() {
+            let on = i == self.bot_selected;
+            let (fg, sub) = if on { (theme.primary_foreground, theme.primary_foreground.opacity(0.85)) } else { (theme.foreground, theme.muted_foreground) };
+            let avatar: AnyElement = match &b.portrait {
+                Some(p) => gpui::img(p.clone()).size(px(26.)).rounded(px(13.)).into_any_element(),
+                None => crate::page::icon(b.icon).size(px(18.)).text_color(if on { fg } else { theme.primary }).into_any_element(),
+            };
+            list = list.child(
+                h_flex()
+                    .id(("bot", i))
+                    .h(px(42.))
+                    .px(px(8.))
+                    .gap(px(10.))
+                    .rounded(px(6.))
+                    .when(on, |r| r.bg(theme.primary))
+                    .when(!on, |r| r.hover(|s| s.bg(theme.list_hover)))
+                    .text_color(fg)
+                    .child(div().w(px(26.)).flex().justify_center().child(avatar))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(div().truncate().font_weight(gpui::FontWeight::MEDIUM).child(b.name.clone()))
+                            .child(div().truncate().text_size(px(11.)).text_color(sub).child(b.purpose.clone())),
+                    )
+                    .on_click(cx.listener(move |s, _, _, cx| {
+                        s.bot_selected = i;
+                        // The agent it ran last time, if still installed.
+                        if let Some(key) = s.bots.get(i).map(|b| b.key.clone())
+                            && let Some(kind) = crate::settings::load(&s.core.cfg.home).kinds.get(&key).cloned()
+                            && let Some(pos) = s.agents.iter().position(|(k, _)| *k == kind)
+                        {
+                            s.agent = pos;
+                        }
+                        cx.notify();
+                    })),
+            );
+        }
+        list.into_any_element()
+    }
+
+    /// Opens the chosen role's or bot's conversation (started with the chosen agent if it is not running).
+    fn start_bot(&mut self, kind: String, cx: &mut Context<Self>) {
+        let Some(choice) = self.bots.get(self.bot_selected).cloned() else { return };
+        if self.busy {
+            return;
+        }
+        self.busy = true;
+        let _ = crate::settings::set_kind(&self.core.cfg.home, &choice.key, &kind);
+        let core = self.core.clone();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let (changed, dir) = match choice.key.as_str() {
+                        "pm" => (core.pm_open(&kind, None, None)?, core.pm_dir()?),
+                        "daily" => (core.daily_open(&kind, None, None)?, core.daily_dir()?),
+                        key => {
+                            let id = key.trim_start_matches("bot:");
+                            let dir = core.bot_list()?.into_iter().find(|b| b.id == id).map(|b| b.dir).unwrap_or_default();
+                            (core.bot_open(id, &kind, None, None)?, dir)
+                        }
+                    };
+                    Ok::<_, String>(changed.agent.or_else(|| core.agent_in(&dir)))
+                })
+                .await;
+            let Some(this) = this.upgrade() else { return };
+            this.update(cx, |sheet, cx| {
+                sheet.busy = false;
+                match result {
+                    Ok(Some(agent)) => cx.emit(NewTaskEvent::Started(agent)),
+                    Ok(None) => {
+                        sheet.error = Some("The conversation did not start.".into());
+                        cx.notify();
+                    }
+                    Err(e) => {
+                        sheet.error = Some(e.into());
+                        cx.notify();
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+}
+
 fn parent_of(path: &str) -> String {
     let home = bca::platform::home_dir().to_string_lossy().into_owned();
     crate::model::project_parent(path, &home)
@@ -227,6 +414,8 @@ impl Render for NewTaskSheet {
         if visible.is_empty() {
             list = list.child(div().p(px(10.)).text_color(theme.muted_foreground).child("No matching project."));
         }
+        let mode_switch = self.mode_switch(cx);
+        let bot_list = self.bot_mode.then(|| self.bot_list(cx));
         let mut agents = h_flex().gap(px(6.)).flex_wrap();
         for (i, (_, name)) in self.agents.iter().enumerate() {
             let on = i == self.agent;
@@ -280,9 +469,10 @@ impl Render for NewTaskSheet {
                             .px(px(20.))
                             .py(px(10.))
                             .gap(px(8.))
-                            .child(div().text_size(px(12.)).font_weight(gpui::FontWeight::MEDIUM).child("Project"))
-                            .child(Input::new(&self.query))
-                            .child(
+                            .child(mode_switch)
+                            .when_some(bot_list, |c, l| c.child(l))
+                            .when(!self.bot_mode, |c| c.child(Input::new(&self.query)))
+                            .when(!self.bot_mode, |c| c.child(
                                 v_flex()
                                     .rounded(px(9.))
                                     .bg(theme.muted)
@@ -300,7 +490,7 @@ impl Render for NewTaskSheet {
                                             .child("Choose Another Folder…")
                                             .on_click(cx.listener(|sheet, _, _, cx| sheet.choose_folder(cx))),
                                     ),
-                            )
+                            ))
                             .child(div().pt(px(6.)).text_size(px(12.)).font_weight(gpui::FontWeight::MEDIUM).child("Agent"))
                             .child(agents)
                             .child(

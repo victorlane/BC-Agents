@@ -15,6 +15,15 @@ pub enum Appearance {
 #[serde(default)]
 pub struct UiSettings {
     pub appearance: Appearance,
+    /// Which agent each pinned role (`pm`, `daily`) and bot (`bot:<id>`) runs; asked the first time.
+    pub kinds: std::collections::BTreeMap<String, String>,
+}
+
+/// Remembers the agent a role or bot runs.
+pub fn set_kind(home: &Path, role: &str, kind: &str) -> Result<(), String> {
+    let mut settings = load(home);
+    settings.kinds.insert(role.to_string(), kind.to_string());
+    save(home, &settings)
 }
 
 const FILE: &str = "ui.json";
@@ -37,8 +46,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("bca-ui-settings-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         assert_eq!(load(&dir).appearance, Appearance::Light);
-        save(&dir, &UiSettings { appearance: Appearance::Dark }).unwrap();
+        save(&dir, &UiSettings { appearance: Appearance::Dark, ..Default::default() }).unwrap();
         assert_eq!(load(&dir).appearance, Appearance::Dark);
+        set_kind(&dir, "pm", "codex").unwrap();
+        let back = load(&dir);
+        assert_eq!((back.appearance, back.kinds.get("pm").map(String::as_str)), (Appearance::Dark, Some("codex")));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

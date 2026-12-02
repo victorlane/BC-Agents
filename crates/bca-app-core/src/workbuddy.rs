@@ -15,7 +15,7 @@ pub struct WbTask {
     pub status: String,
 }
 
-#[derive(Serialize, Debug, PartialEq)]
+#[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct WbSession {
     pub id: String,
     pub title: String,
