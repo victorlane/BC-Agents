@@ -9,3 +9,20 @@ description = "BC Agents app logic without a UI: tasks, layouts, projects, limit
 bca = { path = "../.." }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Searching 100 MB transcripts for message lines (search.rs).
+memchr = "2"
+# Per-process memory footprint and sysctl for the memory line; keep-awake on Unix.
+libc = "0.2"
+toml = "1.2"
+# Checks the Kimi base URL (limits.rs).
+url = "2"
+
+[target.'cfg(windows)'.dependencies]
+# Toasts with a click callback.
+tauri-winrt-notification = "0.7"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+mac-notification-sys = "0.6"
+# NSProcessInfo supplies the thermal safety levels; NSLocale the system language.
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSProcessInfo", "NSBundle", "NSString", "NSUserNotification", "NSArray", "NSEnumerator", "NSLocale"] }
+objc2 = "0.6"
