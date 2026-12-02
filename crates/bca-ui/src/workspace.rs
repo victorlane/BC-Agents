@@ -8,7 +8,11 @@ use gpui::{
     AnyElement, App, Context, Entity, Hsla, IntoElement, ParentElement, Render, SharedString, Styled, Window, div,
     prelude::*, px, rgb,
 };
+use gpui::{FocusHandle, actions};
+use gpui_component::command::{Command, CommandGroup, CommandItem, CommandState};
 use gpui_component::{ActiveTheme, Icon, IconName, h_flex, v_flex};
+
+actions!(bca, [ToggleSwitcher]);
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -24,6 +28,9 @@ pub struct Workspace {
     tabs: Vec<OpenTab>,
     active: Option<usize>,
     error: Option<SharedString>,
+    /// The quick switcher (Ctrl+Shift+P / ⌘P) while it is open.
+    switcher: Option<Entity<CommandState>>,
+    focus: FocusHandle,
 }
 
 impl Workspace {
@@ -41,7 +48,84 @@ impl Workspace {
             }
         })
         .detach();
-        Workspace { home, projects, tabs: Vec::new(), active: None, error: None }
+        Workspace { home, projects, tabs: Vec::new(), active: None, error: None, switcher: None, focus: cx.focus_handle() }
+    }
+
+    pub fn focus_handle(&self) -> FocusHandle {
+        self.focus.clone()
+    }
+
+    fn toggle_switcher(&mut self, _: &ToggleSwitcher, window: &mut Window, cx: &mut Context<Self>) {
+        if self.switcher.take().is_none() {
+            let state = cx.new(|cx| CommandState::new(window, cx));
+            state.update(cx, |st, cx| st.focus(window, cx));
+            self.switcher = Some(state);
+        }
+        cx.notify();
+    }
+
+    /// Projects first, then their conversations; picking a project opens its first conversation.
+    fn switcher_overlay(&self, state: &Entity<CommandState>, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let projects: Vec<Project> = self.projects.clone();
+        let conversations: Vec<(String, Conversation)> =
+            projects.iter().flat_map(|p| p.conversations.iter().map(move |c| (p.name.clone(), c.clone()))).collect();
+        let project_items = projects.iter().map(|p| {
+            let count = p.conversations.len();
+            CommandItem::new()
+                .label(p.name.clone())
+                .icon(IconName::Folder)
+                .keywords([p.parent.clone(), format!("{count} conversations")])
+        });
+        let conversation_items = conversations
+            .iter()
+            .map(|(project, c)| CommandItem::new().label(format!("{} — {project}", c.title)).keywords([c.kind.clone()]));
+        let this = cx.entity().downgrade();
+        let close = this.clone();
+        let palette = Command::new(state)
+            .group(CommandGroup::new().label("Projects").items(project_items))
+            .group(CommandGroup::new().label("Conversations").items(conversation_items))
+            .placeholder("Go to a project or conversation")
+            .highlight_matches(true)
+            .max_h(px(420.))
+            .on_confirm(move |path, window, cx| {
+                let target = match path.section {
+                    0 => projects.get(path.row).and_then(|p| p.conversations.first().cloned()),
+                    _ => conversations.get(path.row).map(|(_, c)| c.clone()),
+                };
+                let _ = this.update(cx, |ws, cx| {
+                    ws.switcher = None;
+                    if let Some(conv) = target {
+                        ws.open(&conv, window, cx);
+                    }
+                    cx.notify();
+                });
+            })
+            .on_cancel(move |_, cx| {
+                let _ = close.update(cx, |ws, cx| {
+                    ws.switcher = None;
+                    cx.notify();
+                });
+            });
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .justify_center()
+            .pt(px(96.))
+            .bg(gpui::black().opacity(0.12))
+            .child(
+                div()
+                    .w(px(620.))
+                    .rounded(px(14.))
+                    .bg(theme.popover)
+                    .border_1()
+                    .border_color(theme.border)
+                    .shadow_lg()
+                    .overflow_hidden()
+                    .child(palette),
+            )
+            .into_any_element()
     }
 
     fn open(&mut self, conv: &Conversation, window: &mut Window, cx: &mut Context<Self>) {
@@ -243,12 +327,17 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
+        let overlay = self.switcher.clone().map(|state| self.switcher_overlay(&state, cx));
         h_flex()
+            .relative()
+            .track_focus(&self.focus)
+            .on_action(cx.listener(Self::toggle_switcher))
             .size_full()
             .font_family(theme.font_family.clone())
             .text_size(px(13.))
             .text_color(theme.foreground)
             .child(self.sidebar(cx))
             .child(self.main_area(cx))
+            .children(overlay)
     }
 }

@@ -24,6 +24,8 @@ fn main() {
     gpui_platform::application().with_assets(assets::Assets).run(move |cx: &mut App| {
         gpui_component::init(cx);
         theme::install(ThemeMode::Light, cx);
+        let switcher = if cfg!(target_os = "macos") { "cmd-p" } else { "ctrl-shift-p" };
+        cx.bind_keys([gpui::KeyBinding::new(switcher, workspace::ToggleSwitcher, None)]);
         let bounds = Bounds::centered(None, size(px(1280.), px(820.)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -33,6 +35,8 @@ fn main() {
         let home = home.clone();
         cx.open_window(options, move |window, cx| {
             let ws = cx.new(|cx| workspace::Workspace::new(home, cx));
+            let focus = ws.read(cx).focus_handle();
+            window.focus(&focus, cx);
             cx.new(|cx| Root::new(ws, window, cx))
         })
         .unwrap();
