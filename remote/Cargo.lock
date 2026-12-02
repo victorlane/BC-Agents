@@ -140,6 +140,46 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
 
 [[package]]
+name = "bca"
+version = "0.4.15"
+dependencies = [
+ "libc",
+ "ratatui",
+ "serde",
+ "serde_json",
+ "sha2",
+ "toml",
+]
+
+[[package]]
+name = "bca-channel"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "snow",
+ "wasm-bindgen",
+]
+
+[[package]]
+name = "bca-remote"
+version = "0.4.15"
+dependencies = [
+ "axum",
+ "base64",
+ "bca",
+ "bca-channel",
+ "futures-util",
+ "portable-pty",
+ "qrcode",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite",
+ "vt100",
+]
+
+[[package]]
 name = "bit-set"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1766,46 +1806,6 @@ name = "shell-words"
 version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dc6fe69c597f9c37bfeeeeeb33da3530379845f10be461a66d16d03eca2ded77"
-
-[[package]]
-name = "bca"
-version = "0.4.15"
-dependencies = [
- "libc",
- "ratatui",
- "serde",
- "serde_json",
- "sha2",
- "toml",
-]
-
-[[package]]
-name = "bca-channel"
-version = "0.1.0"
-dependencies = [
- "getrandom 0.3.4",
- "snow",
- "wasm-bindgen",
-]
-
-[[package]]
-name = "bca-remote"
-version = "0.4.15"
-dependencies = [
- "axum",
- "base64",
- "futures-util",
- "portable-pty",
- "qrcode",
- "rustls",
- "serde",
- "serde_json",
- "bca",
- "bca-channel",
- "tokio",
- "tokio-tungstenite",
- "vt100",
-]
 
 [[package]]
 name = "shlex"
