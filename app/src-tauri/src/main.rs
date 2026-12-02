@@ -836,6 +836,13 @@ fn main() {
     // a fresh one is marked so the window asks before its first agent (`bca::launch::settle_permissions_in`).
     bca::launch::settle_permissions();
     std::fs::create_dir_all(&cfg.home).unwrap_or_else(|e| panic!("cannot create {}: {e}", cfg.home.display()));
+    // Windows: conversations started before pane ids were session-qualified open again (`qualify_legacy_ids`).
+    if cfg!(windows) {
+        let fixed = bca::app_session::qualify_legacy_ids(&bca::tmux::Tmux::from_env());
+        if fixed > 0 {
+            eprintln!("bca-app: qualified the psmux ids of {fixed} conversation(s)");
+        }
+    }
     // Recorded for the CLI and the agents' hooks, which follow the Mac when no language is chosen (`bca::lang`).
     if let Some(tag) = preferred_language()
         && let Err(e) = bca::lang::save_system_language(&cfg.home, &tag)

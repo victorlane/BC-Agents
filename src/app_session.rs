@@ -200,6 +200,31 @@ pub fn exact_target(agent_name: &str) -> String {
     format!("={}", session_name(agent_name))
 }
 
+/// Windows: records written before ids were session-qualified (`tmux::ids`) keep psmux's bare `%1` / `@1`, which
+/// every session shares. Each such record whose session is still there gets its ids qualified through that session,
+/// so its conversation opens again. Returns how many were updated. Elsewhere it does nothing.
+pub fn qualify_legacy_ids(tmux: &Tmux) -> usize {
+    if !cfg!(windows) {
+        return 0;
+    }
+    let Ok(_lock) = agent::lock() else { return 0 };
+    let mut updated = 0;
+    for record in agent::list().0 {
+        let Some(pane) = record.pane_id.clone().filter(|p| p.starts_with('%')) else { continue };
+        let session = exact_target(&record.name);
+        let Ok(found) = tmux.run(["display-message", "-p", "-t", &format!("{session}:.{pane}"), "#{pane_id} #{window_id}"]) else {
+            continue;
+        };
+        if let Some((pane_id, window_id)) = found.trim().split_once(' ')
+            && pane_id.starts_with('=')
+            && agent::save(&Agent { pane_id: Some(pane_id.to_string()), window_id: Some(window_id.to_string()), ..record }).is_ok()
+        {
+            updated += 1;
+        }
+    }
+    updated
+}
+
 /// Resolve the named conversation and its active pane together. For a missing target,
 /// tmux display-message can succeed with empty output; attaching to "" picks another session.
 pub fn attachment_target(tmux: &Tmux, agent: &Agent) -> Res<(String, String)> {
