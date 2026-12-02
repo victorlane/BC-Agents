@@ -4,7 +4,8 @@ use std::process::ExitCode;
 const USAGE: &str = "bca — 多 agent 终端工作台
 
 用法:
-  bca                        打开工作台（没有会话就建一个）
+  bca                        打开桌面版（没有就打开终端工作台）
+  bca workbench              打开终端工作台（没有会话就建一个）
   bca new <agent> [目录] [-- 额外参数...]
                                开一个 agent：claude、codex 或任意命令名
                                --focus 建好后切到它
@@ -40,7 +41,8 @@ const USAGE: &str = "bca — 多 agent 终端工作台
 const USAGE_EN: &str = "bca — a terminal workbench for many agents
 
 usage:
-  bca                        open the workbench (creates a session if there is none)
+  bca                        open the desktop app (the terminal workbench if none is installed)
+  bca workbench              open the terminal workbench (creates a session if there is none)
   bca new <agent> [dir] [-- extra args...]
                                start an agent: claude, codex or any command name
                                --focus switch to it once it is up
@@ -133,7 +135,8 @@ fn dispatch(args: &[String]) -> Result<(), String> {
         return Ok(());
     }
     match args.first().map(String::as_str) {
-        None => commands::cmd_open(),
+        None => commands::cmd_app(),
+        Some("workbench") => commands::cmd_open(),
         Some("new") => commands::cmd_new(&args[1..]),
         Some("ls") => commands::cmd_ls(),
         Some("agents") => {

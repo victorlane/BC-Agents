@@ -511,6 +511,49 @@ pub fn cmd_act(args: &[String]) -> Res<()> {
     actions::run(&tmux, &bca, action, name, &page)
 }
 
+/// The desktop app to start for a bare `bca`: `BCA_APP_EXE` when set, else the installed app (Windows:
+/// `%LOCALAPPDATA%\BC Agents\bc-agents.exe` (native) or `bca-app.exe`; macOS: `BC Agents.app` in ~/Applications or
+/// /Applications). `None` when there is none.
+pub fn desktop_app() -> Option<std::path::PathBuf> {
+    if let Some(p) = std::env::var_os("BCA_APP_EXE").filter(|p| !p.is_empty()) {
+        return Some(p.into());
+    }
+    let home = crate::platform::home_dir();
+    let candidates: Vec<std::path::PathBuf> = if cfg!(windows) {
+        let local = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from).unwrap_or_else(|| home.join("AppData").join("Local"));
+        vec![local.join("BC Agents").join("bc-agents.exe"), local.join("BC Agents").join("bca-app.exe")]
+    } else {
+        vec![home.join("Applications/BC Agents.app"), std::path::PathBuf::from("/Applications/BC Agents.app")]
+    };
+    candidates.into_iter().find(|p| p.exists())
+}
+
+/// `bca` with no arguments: the desktop app, started detached so closing the terminal does not close it. Without an
+/// installed app, the terminal workbench (`bca workbench`).
+pub fn cmd_app() -> Res<()> {
+    let Some(app) = desktop_app() else {
+        eprintln!("{}", crate::lang::tr("没有找到桌面版，打开终端工作台。", "No desktop app found; opening the terminal workbench."));
+        return cmd_open();
+    };
+    let mut cmd = if cfg!(target_os = "macos") && app.extension().is_some_and(|e| e == "app") {
+        let mut c = std::process::Command::new("open");
+        c.arg(&app);
+        c
+    } else {
+        std::process::Command::new(&app)
+    };
+    cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+    }
+    cmd.spawn().map_err(|e| crate::trf!("无法打开 {}: {e}", "Could not open {}: {e}", app.display()))?;
+    Ok(())
+}
+
 pub fn cmd_open() -> Res<()> {
     let tmux = Tmux::from_env();
     let cwd = std::env::current_dir().map_err(|e| crate::trf!("取不到当前目录: {e}", "Cannot get the current directory: {e}"))?;

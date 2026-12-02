@@ -207,7 +207,7 @@ mod tests {
         for screen in ["zsh:1: command not found: claude", "sh: claude: command not found", "bash: claude: command not found"] {
             let f = classify(&agent(Kind::Claude, "claude", Status::Starting), Some(127), screen);
             assert_eq!(f.reason, Reason::NotFound, "{screen}");
-            assert_eq!(f.command.as_deref(), Some("curl -fsSL https://claude.ai/install.sh | bash"));
+            assert_eq!(f.command.as_deref(), Some(if cfg!(windows) { "irm https://claude.ai/install.ps1 | iex" } else { "curl -fsSL https://claude.ai/install.sh | bash" }));
             assert!(f.message.contains("没找到 claude 命令"), "{}", f.message);
             assert_eq!(f.output, [screen]);
         }
