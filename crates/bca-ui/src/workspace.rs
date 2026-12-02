@@ -39,6 +39,9 @@ pub struct Workspace {
     /// The latest agent list from the core (status, what each waits for).
     agents: Vec<bca_app_core::agents::AgentView>,
     notifier: crate::attention::Notifier,
+    limits: bca_app_core::limits::Limits,
+    resources: Option<bca_app_core::resources::Resources>,
+    power: Option<bca_app_core::power::Status>,
     /// The New Task sheet while it is open.
     new_task: Option<Entity<crate::newtask::NewTaskSheet>>,
     focus: FocusHandle,
@@ -53,16 +56,20 @@ impl Workspace {
                 cx.background_executor().timer(Duration::from_millis(120)).await;
                 let mut agents = None;
                 let mut jump = None;
+                let mut limits = None;
+                let mut power = None;
                 loop {
                     match events.try_recv() {
                         Ok(Event::Agents(list)) => agents = Some(list),
                         Ok(Event::NotifyJump { agent }) => jump = Some(agent),
+                        Ok(Event::Limits(l)) => limits = Some(l),
+                        Ok(Event::PowerChanged(p)) => power = Some(p),
                         Ok(_) => {}
                         Err(TryRecvError::Empty) => break,
                         Err(TryRecvError::Disconnected) => return,
                     }
                 }
-                if agents.is_none() && jump.is_none() {
+                if agents.is_none() && jump.is_none() && limits.is_none() && power.is_none() {
                     continue;
                 }
                 let alive = this.update_in(cx, |ws, window, cx| {
@@ -72,6 +79,12 @@ impl Workspace {
                         }
                         ws.agents = list;
                         ws.sections = model::build(&ws.core);
+                    }
+                    if let Some(l) = limits {
+                        ws.limits = l;
+                    }
+                    if let Some(p) = power {
+                        ws.power = Some(p);
                     }
                     if let Some(agent) = jump {
                         window.activate_window();
@@ -85,7 +98,23 @@ impl Workspace {
             }
         })
         .detach();
+        // Memory: read every five seconds off the UI thread (a process walk).
+        let mem_core = core.clone();
+        cx.spawn(async move |this, cx| {
+            loop {
+                let core = mem_core.clone();
+                let r = cx.background_executor().spawn(async move { core.resources_get() }).await;
+                let Some(this) = this.upgrade() else { return };
+                this.update(cx, |ws, cx| {
+                    ws.resources = Some(r);
+                    cx.notify();
+                });
+                cx.background_executor().timer(Duration::from_secs(5)).await;
+            }
+        })
+        .detach();
         let agents = core.agents_list();
+        let (limits, power) = (core.limits_get(), core.power_get().ok());
         Workspace {
             core,
             sections,
@@ -96,6 +125,9 @@ impl Workspace {
             pending_jump: None,
             agents,
             notifier: crate::attention::Notifier::default(),
+            limits,
+            resources: None,
+            power,
             new_task: None,
             focus: cx.focus_handle(),
         }
@@ -590,6 +622,76 @@ impl Workspace {
             .child(tabs)
             .when_some(self.error.clone(), |c, e| c.child(div().px(px(16.)).py(px(8.)).text_color(rgb(0xc2410c)).child(e)))
             .child(body)
+            .child(self.status_bar(cx))
+    }
+
+    fn set_power(&mut self, mode: bca_app_core::power::Mode, cx: &mut Context<Self>) {
+        match self.core.power_set(mode) {
+            Ok(status) => self.power = Some(status),
+            Err(e) => self.error = Some(e.into()),
+        }
+        cx.notify();
+    }
+
+    fn set_power_timer(&mut self, minutes: Option<u32>, cx: &mut Context<Self>) {
+        match self.core.power_timer(minutes) {
+            Ok(status) => self.power = Some(status),
+            Err(e) => self.error = Some(e.into()),
+        }
+        cx.notify();
+    }
+
+    fn status_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        use bca_app_core::power::Mode;
+        use gpui_component::Sizable;
+        use gpui_component::button::ButtonVariants;
+        use gpui_component::menu::DropdownMenu;
+        let theme = cx.theme().clone();
+        let now = bca::agent::now_secs();
+        let (left, middle) = crate::statusbar::parts(&self.limits, self.resources.as_ref(), now, cx);
+        let awake = self.power.as_ref().is_some_and(|p| p.mode != Mode::Off);
+        let label = self.power.as_ref().map(crate::statusbar::power_label).unwrap_or_else(|| "Sleep normally".into());
+        let this = cx.entity().downgrade();
+        let cup = gpui_component::button::Button::new("keep-awake")
+            .ghost()
+            .xsmall()
+            .icon(Icon::empty().path(if awake { "icons/coffee.svg" } else { "icons/moon.svg" }))
+            .tooltip(label)
+            .dropdown_menu_with_anchor(gpui::Anchor::BottomRight, move |menu, _, _| {
+                let item = |label: &str, mode: Mode| {
+                    let this = this.clone();
+                    PopupMenuItem::new(label.to_string()).on_click(move |_, _, cx| {
+                        let _ = this.update(cx, |ws, cx| ws.set_power(mode, cx));
+                    })
+                };
+                let timer = |label: &str, minutes: Option<u32>| {
+                    let this = this.clone();
+                    PopupMenuItem::new(label.to_string()).on_click(move |_, _, cx| {
+                        let _ = this.update(cx, |ws, cx| ws.set_power_timer(minutes, cx));
+                    })
+                };
+                menu.item(item("Sleep Normally", Mode::Off))
+                    .item(item("Keep Computer Awake", Mode::System))
+                    .item(item("Keep Display On", Mode::Display))
+                    .item(PopupMenuItem::separator())
+                    .item(timer("For 30 Minutes", Some(30)))
+                    .item(timer("For 1 Hour", Some(60)))
+                    .item(timer("For 2 Hours", Some(120)))
+                    .item(timer("For 4 Hours", Some(240)))
+                    .item(timer("Indefinitely", None))
+            });
+        h_flex()
+            .h(px(28.))
+            .px(px(14.))
+            .gap(px(16.))
+            .flex_none()
+            .border_t_1()
+            .border_color(theme.border)
+            .text_size(px(11.))
+            .child(left)
+            .child(div().flex_1())
+            .child(middle)
+            .child(cup)
     }
 }
 

@@ -4,6 +4,7 @@ mod assets;
 mod attention;
 mod model;
 mod newtask;
+mod statusbar;
 mod theme;
 mod workspace;
 
