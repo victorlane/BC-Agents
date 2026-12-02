@@ -431,6 +431,17 @@ impl AppCore {
         self.power.set_lid(enabled)
     }
 
+    /// Agent CLIs found on the sessions' PATH, with their install and sign-in commands.
+    pub fn clis_report(&self) -> clis::Report {
+        clis::report()
+    }
+
+    /// A setup checklist action (`install`, `login`, `browser`, `node`…) for agent `kind`, run visibly in a terminal
+    /// tab; returns the task file and the tab's conversation to open.
+    pub fn setup_run(&self, kind: &str, action: &str, task: Option<String>, label: &str) -> Result<Changed, String> {
+        crate::setup::setup_run(&self.cfg, &self.tasks, kind, action, task, label)
+    }
+
     pub fn power_lid_setup(&self) -> Result<power::Status, String> {
         self.power.authorize_lid()
     }

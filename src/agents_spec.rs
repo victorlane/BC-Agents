@@ -83,7 +83,8 @@ pub const AGENTS: &[AgentSpec] = &[
         detect: &["claude"],
         label: "Claude",
         install_url: "https://code.claude.com/docs",
-        install_command: Some("curl -fsSL https://claude.ai/install.sh | bash"),
+        // Windows terminals run PowerShell: Anthropic's PowerShell installer there.
+        install_command: Some(if cfg!(windows) { "irm https://claude.ai/install.ps1 | iex" } else { "curl -fsSL https://claude.ai/install.sh | bash" }),
         login_command: Some("claude auth login"),
         bypass_args: &["--dangerously-skip-permissions"],
         own_args: NONE,

@@ -44,6 +44,8 @@ pub struct Workspace {
     power: Option<bca_app_core::power::Status>,
     /// Conversations whose messages match the switcher's query (searched in the background).
     search_hits: Vec<bca_app_core::search::Hit>,
+    /// Agent CLIs on this machine, for the Get Started checklist (read at start and after each setup action).
+    clis: Vec<bca::clis::Found>,
     /// The New Task sheet while it is open.
     new_task: Option<Entity<crate::newtask::NewTaskSheet>>,
     focus: FocusHandle,
@@ -100,6 +102,17 @@ impl Workspace {
             }
         })
         .detach();
+        // Installed agent CLIs for the Get Started checklist (a PATH walk and a sign-in check each).
+        let clis_core = core.clone();
+        cx.spawn(async move |this, cx| {
+            let report = cx.background_executor().spawn(async move { clis_core.clis_report() }).await;
+            let Some(this) = this.upgrade() else { return };
+            this.update(cx, |ws, cx| {
+                ws.clis = report.agents;
+                cx.notify();
+            });
+        })
+        .detach();
         // Memory: read every five seconds off the UI thread (a process walk).
         let mem_core = core.clone();
         cx.spawn(async move |this, cx| {
@@ -131,6 +144,7 @@ impl Workspace {
             resources: None,
             power,
             search_hits: Vec::new(),
+            clis: Vec::new(),
             new_task: None,
             focus: cx.focus_handle(),
         }
@@ -684,6 +698,83 @@ impl Workspace {
             })
     }
 
+    /// Runs a checklist action (install / sign in) in a visible terminal tab and opens it.
+    fn run_setup(&mut self, kind: String, action: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        let label = if action == "install" { format!("Install {kind}") } else { format!("Sign in to {kind}") };
+        match self.core.setup_run(&kind, action, None, &label) {
+            Ok(changed) => {
+                self.sections = model::build(&self.core);
+                if let Some(agent) = changed.agent {
+                    self.open_agent(&agent, window, cx);
+                }
+            }
+            Err(e) => self.error = Some(e.into()),
+        }
+        cx.notify();
+    }
+
+    fn get_started(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let mut rows = v_flex().gap(px(2.));
+        let shown: Vec<&bca::clis::Found> = self.clis.iter().filter(|a| !a.extra || a.path.is_some()).collect();
+        for (i, a) in shown.iter().enumerate() {
+            let installed = a.path.is_some();
+            let (state, color) = match (installed, a.signed_in) {
+                (false, _) => ("Not installed", theme.muted_foreground),
+                (true, Some(false)) => ("Installed · not signed in", rgb(0xc93400).into()),
+                (true, _) => ("Ready", theme.primary),
+            };
+            let kind = a.kind.clone();
+            let action: Option<(&'static str, &'static str)> = match (installed, a.signed_in) {
+                (false, _) if a.install_command.is_some() => Some(("Install", "install")),
+                (true, Some(false)) => Some(("Sign In", "login")),
+                _ => None,
+            };
+            rows = rows.child(
+                h_flex()
+                    .h(px(40.))
+                    .px(px(12.))
+                    .gap(px(10.))
+                    .rounded(px(8.))
+                    .when(i % 2 == 0, |r| r.bg(theme.muted))
+                    .child(div().w(px(150.)).font_weight(gpui::FontWeight::MEDIUM).child(a.name.clone()))
+                    .child(div().flex_1().text_color(color).child(state))
+                    .when_some(action, |r, (label, action)| {
+                        r.child(
+                            div()
+                                .id(("setup", i))
+                                .px(px(12.))
+                                .h(px(26.))
+                                .flex()
+                                .items_center()
+                                .rounded(px(6.))
+                                .bg(theme.primary)
+                                .text_color(theme.primary_foreground)
+                                .child(label)
+                                .on_click(cx.listener(move |ws, _, window, cx| ws.run_setup(kind.clone(), action, window, cx))),
+                        )
+                    }),
+            );
+        }
+        v_flex()
+            .flex_1()
+            .items_center()
+            .justify_center()
+            .child(
+                v_flex()
+                    .w(px(520.))
+                    .gap(px(14.))
+                    .child(div().text_size(px(20.)).font_weight(gpui::FontWeight::SEMIBOLD).child("Get Started"))
+                    .child(
+                        div()
+                            .text_color(theme.muted_foreground)
+                            .child("Pick a conversation in the sidebar, or start a task with the + button. Agents found on this computer:"),
+                    )
+                    .child(rows),
+            )
+            .into_any_element()
+    }
+
     fn main_area(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let mut tabs = h_flex().h(px(40.)).px(px(12.)).gap(px(4.)).border_b_1().border_color(theme.border).bg(theme.tab_bar);
@@ -706,15 +797,7 @@ impl Workspace {
         }
         let body: AnyElement = match self.active.and_then(|i| self.tabs.get(i)) {
             Some(t) => div().flex_1().m(px(10.)).rounded(px(10.)).overflow_hidden().child(t.view.clone()).into_any_element(),
-            None => v_flex()
-                .flex_1()
-                .items_center()
-                .justify_center()
-                .gap(px(6.))
-                .text_color(theme.muted_foreground)
-                .child(div().text_size(px(15.)).text_color(theme.foreground).child("No conversation open"))
-                .child("Pick one in the sidebar.")
-                .into_any_element(),
+            None => self.get_started(cx),
         };
         v_flex()
             .flex_1()
