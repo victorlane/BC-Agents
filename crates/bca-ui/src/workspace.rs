@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
-actions!(bca, [ToggleSwitcher, NewTask]);
+actions!(bca, [ToggleSwitcher, NewTask, JumpWaiting]);
 
 struct OpenTab {
     agent: String,
@@ -36,44 +36,56 @@ pub struct Workspace {
     switcher: Option<Entity<CommandState>>,
     /// A notification was clicked: open this conversation on the next render (it needs the window).
     pending_jump: Option<String>,
+    /// The latest agent list from the core (status, what each waits for).
+    agents: Vec<bca_app_core::agents::AgentView>,
+    notifier: crate::attention::Notifier,
     /// The New Task sheet while it is open.
     new_task: Option<Entity<crate::newtask::NewTaskSheet>>,
     focus: FocusHandle,
 }
 
 impl Workspace {
-    pub fn new(core: Arc<AppCore>, events: Receiver<Event>, cx: &mut Context<Self>) -> Self {
+    pub fn new(core: Arc<AppCore>, events: Receiver<Event>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let sections = model::build(&core);
         // Changes arrive as events from the core's watchers (agents, limits, keep-awake, notification clicks).
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_millis(120)).await;
-                let Some(this) = this.upgrade() else { break };
-                let mut rebuild = false;
+                let mut agents = None;
                 let mut jump = None;
                 loop {
                     match events.try_recv() {
-                        Ok(Event::Agents(_)) => rebuild = true,
+                        Ok(Event::Agents(list)) => agents = Some(list),
                         Ok(Event::NotifyJump { agent }) => jump = Some(agent),
                         Ok(_) => {}
                         Err(TryRecvError::Empty) => break,
                         Err(TryRecvError::Disconnected) => return,
                     }
                 }
-                if rebuild || jump.is_some() {
-                    this.update(cx, |ws, cx| {
-                        if rebuild {
-                            ws.sections = model::build(&ws.core);
+                if agents.is_none() && jump.is_none() {
+                    continue;
+                }
+                let alive = this.update_in(cx, |ws, window, cx| {
+                    if let Some(list) = agents {
+                        for a in ws.notifier.changes(&list, window.is_window_active()) {
+                            let _ = ws.core.notify_send(a.name.clone(), crate::attention::title_of(a), crate::attention::body_of(a));
                         }
-                        if let Some(agent) = jump {
-                            ws.pending_jump = Some(agent);
-                        }
-                        cx.notify();
-                    });
+                        ws.agents = list;
+                        ws.sections = model::build(&ws.core);
+                    }
+                    if let Some(agent) = jump {
+                        window.activate_window();
+                        ws.open_agent(&agent, window, cx);
+                    }
+                    cx.notify();
+                });
+                if alive.is_err() {
+                    return;
                 }
             }
         })
         .detach();
+        let agents = core.agents_list();
         Workspace {
             core,
             sections,
@@ -82,6 +94,8 @@ impl Workspace {
             error: None,
             switcher: None,
             pending_jump: None,
+            agents,
+            notifier: crate::attention::Notifier::default(),
             new_task: None,
             focus: cx.focus_handle(),
         }
@@ -104,6 +118,7 @@ impl Workspace {
         if let Some(path) = self.all_projects().find(|p| p.conversations.iter().any(|c| c.agent == conv.agent)).map(|p| p.path.clone()) {
             let _ = self.core.project_opened(&path);
         }
+        self.core.notify_remove(std::slice::from_ref(&conv.agent));
         if let Some(i) = self.tabs.iter().position(|t| t.agent == conv.agent) {
             self.active = Some(i);
             cx.notify();
@@ -191,6 +206,46 @@ impl Workspace {
                     true
                 })
         });
+    }
+
+    fn jump_waiting(&mut self, _: &JumpWaiting, window: &mut Window, cx: &mut Context<Self>) {
+        let first = crate::attention::waiting(&self.agents).first().map(|a| a.name.clone());
+        if let Some(agent) = first {
+            self.open_agent(&agent, window, cx);
+        }
+    }
+
+    fn waiting_section(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let waiting: Vec<bca_app_core::agents::AgentView> =
+            crate::attention::waiting(&self.agents).into_iter().cloned().collect();
+        if waiting.is_empty() {
+            return None;
+        }
+        let theme = cx.theme().clone();
+        let mut col = v_flex().gap(px(2.)).child(Self::section_label("Waiting for You", cx));
+        for (i, a) in waiting.iter().enumerate() {
+            let approval = a.status == Status::NeedsApproval;
+            let name = a.name.clone();
+            col = col.child(
+                v_flex()
+                    .id(("waiting", i))
+                    .px(px(10.))
+                    .py(px(6.))
+                    .rounded(px(7.))
+                    .bg(if approval { rgb(0xff9500).into() } else { theme.primary }.opacity(0.1))
+                    .hover(|s| s.bg(theme.list_hover))
+                    .child(
+                        h_flex()
+                            .gap(px(6.))
+                            .child(div().size(px(7.)).rounded_full().bg(Self::status_color(a.status)))
+                            .child(div().flex_1().truncate().font_weight(gpui::FontWeight::MEDIUM).child(crate::attention::title_of(a)))
+                            .child(div().text_size(px(11.)).text_color(theme.muted_foreground).child(a.dir_name.clone())),
+                    )
+                    .child(div().pl(px(13.)).text_size(px(11.)).truncate().text_color(theme.muted_foreground).child(crate::attention::body_of(a)))
+                    .on_click(cx.listener(move |ws, _, window, cx| ws.open_agent(&name, window, cx))),
+            );
+        }
+        Some(col.into_any_element())
     }
 
     // ---- New task -------------------------------------------------------------------------------------------------
@@ -432,6 +487,9 @@ impl Workspace {
                 div().p(px(12.)).text_color(theme.muted_foreground).child("No projects yet. Start a task to add one."),
             );
         }
+        if let Some(waiting) = self.waiting_section(cx) {
+            list = list.child(waiting);
+        }
         for (si, section) in self.sections.iter().enumerate() {
             list = list.child(Self::section_label(section.label, cx));
             for (pi, p) in section.projects.iter().enumerate() {
@@ -547,6 +605,7 @@ impl Render for Workspace {
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::toggle_switcher))
             .on_action(cx.listener(Self::new_task))
+            .on_action(cx.listener(Self::jump_waiting))
             .size_full()
             .font_family(theme.font_family.clone())
             .text_size(px(13.))

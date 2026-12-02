@@ -1,6 +1,7 @@
 //! BC Agents, native: one gpui UI for Windows and macOS.
 
 mod assets;
+mod attention;
 mod model;
 mod newtask;
 mod theme;
@@ -25,6 +26,7 @@ fn main() {
         cx.bind_keys([
             gpui::KeyBinding::new(switcher, workspace::ToggleSwitcher, None),
             gpui::KeyBinding::new(new_task, workspace::NewTask, None),
+            gpui::KeyBinding::new(if cfg!(target_os = "macos") { "cmd-j" } else { "ctrl-shift-j" }, workspace::JumpWaiting, None),
         ]);
         let bounds = Bounds::centered(None, size(px(1280.), px(820.)), cx);
         let options = WindowOptions {
@@ -35,7 +37,7 @@ fn main() {
         let (core, events) = (core.clone(), std::cell::RefCell::new(Some(events)));
         cx.open_window(options, move |window, cx| {
             let events = events.borrow_mut().take().expect("one window");
-            let ws = cx.new(|cx| workspace::Workspace::new(core.clone(), events, cx));
+            let ws = cx.new(|cx| workspace::Workspace::new(core.clone(), events, window, cx));
             let focus = ws.read(cx).focus_handle();
             window.focus(&focus, cx);
             // Development: open a screen at start for visual checks (`BCA_UI_DEMO=new-task|switcher`).
