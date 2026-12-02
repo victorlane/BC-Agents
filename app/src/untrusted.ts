@@ -13,7 +13,7 @@ export const PAGE_SANDBOX = ["allow-scripts", "allow-forms", "allow-modals"] as 
 const MARKDOWN_IMAGE = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "bmp", "ico"]);
 
 export function markdownImageAllowed(path: string): boolean {
-  const name = path.split("/").pop() ?? "";
+  const name = path.split(/[\\/]/).pop() ?? "";
   const dot = name.lastIndexOf(".");
   return dot > 0 && MARKDOWN_IMAGE.has(name.slice(dot + 1).toLowerCase());
 }

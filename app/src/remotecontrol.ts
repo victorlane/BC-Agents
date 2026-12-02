@@ -232,7 +232,7 @@ class RemoteView {
     if (this.reply.value && !discardDraft && !confirm(tr("切换远端会话会清空未发送的回复，继续吗？", "Switching remote conversations clears your unsent reply. Continue?"))) return;
     clearTimeout(this.reconnectTimer); const previous = this.socket; this.socket = null; previous?.close();
     this.cancelPending(); this.reply.value = ""; this.selected = agent; this.ended = false; this.title.textContent = agent.title; this.noticeText("");
-    this.location.textContent = agent.cwd.split("/").filter(Boolean).at(-1) || agent.cwd; this.location.title = agent.cwd; this.location.hidden = !agent.cwd;
+    this.location.textContent = agent.cwd.split(/[\\/]/).filter(Boolean).at(-1) || agent.cwd; this.location.title = agent.cwd; this.location.hidden = !agent.cwd;
     this.emptyTitle.textContent = tr("正在打开会话", "Opening conversation"); this.emptyText.textContent = agent.title;
     this.empty.hidden = false;
     this.rows.querySelectorAll<HTMLButtonElement>("button[data-name]").forEach(row => row.setAttribute("aria-current", String(row.dataset.name === agent.name)));

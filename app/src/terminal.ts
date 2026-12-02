@@ -373,7 +373,7 @@ export class TerminalPanel implements IContentRenderer {
     showMenu(e.clientX, e.clientY, found.map(({ path }) => {
       const inBca = !opensOutsideBca(path) || wordFormat(path) !== null;
       return {
-        label: path.split("/").pop() ?? path,
+        label: path.split(/[\\/]/).pop() ?? path,
         hint: inBca ? tr("在 BC Agents 里打开", "Open in BC Agents") : tr("用默认程序打开", "Open with Default App"),
         run: () => inBca ? openFile(path, undefined, this.group) : pathOpen(path).catch(reportError),
       };

@@ -36,7 +36,11 @@ export interface Project {
   tasks: Task[];
 }
 
-export const projectName = (path: string): string => path.split("/").filter(Boolean).pop() ?? path;
+/** A project is named after its top-level folder: `SAN` for `/Users/v/Projects/SAN` or `C:\Users\v\Projects\SAN`. */
+export const projectName = (path: string): string => path.split(PATH_SEPARATORS).filter(Boolean).pop() ?? path;
+
+/** Both macOS (`/`) and Windows (`\`) folder separators. */
+export const PATH_SEPARATORS = /[\\/]/;
 
 const newestFirst = (a: Task, b: Task) => b.created_at - a.created_at || b.id.localeCompare(a.id);
 

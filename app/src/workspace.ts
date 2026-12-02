@@ -370,7 +370,7 @@ export class Workspace {
     const group = fromGroup ?? this.api.activeGroup;
     this.api.addPanel({
       id,
-      title: path.split("/").pop() ?? path,
+      title: path.split(/[\\/]/).pop() ?? path,
       component: "file",
       params: { path, line },
       ...(group ? { position: { referenceGroup: group, direction: "within" as const } } : {}),

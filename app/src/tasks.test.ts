@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentView, Mark, Status } from "./format";
-import { inDraggedOrder, pickFolder, projectsOf, type Task, taskLabel, taskNeedsYou, taskStatus, waitingList, waitingPresentation, withPickedFolders } from "./tasks";
+import { inDraggedOrder, pickFolder, projectName, projectsOf, type Task, taskLabel, taskNeedsYou, taskStatus, waitingList, waitingPresentation, withPickedFolders } from "./tasks";
 
 function agent(name: string, status: Status, since = 1, mark?: Mark, title: string | null = null): AgentView {
   return { name, kind: "claude", cwd: "/w", dir_name: "w", branch: null, title, status, status_since: since, last_message: null, exited: status === "exited", mark };
@@ -256,5 +256,13 @@ describe("a folder picked for a new task", () => {
     const projects = projectsOf([task("t1", "/w/a", 10)]);
     expect(withPickedFolders(projects, ["/w/pm"], new Set(["/w/pm", null]))).toEqual(projects);
     expect(withPickedFolders(projects, [])).toEqual(projects);
+  });
+});
+
+describe("projectName", () => {
+  it("is the top-level folder on macOS and Windows", () => {
+    expect(projectName("/Users/v/Projects/SAN")).toBe("SAN");
+    expect(projectName(String.raw`C:\Users\v\Projects\SAN`)).toBe("SAN");
+    expect(projectName(String.raw`C:\Users\v\Projects\sanic-starter\ `.trim())).toBe("sanic-starter");
   });
 });

@@ -221,6 +221,7 @@ export function needsYou(agent: Waits): boolean {
 
 /** The last three folders of a path, for places too narrow for the whole thing. */
 export function shortPath(path: string, keep = 3): string {
-  const parts = path.split("/").filter(Boolean);
-  return parts.length <= keep ? path.replace(/\/$/, "") : `…/${parts.slice(-keep).join("/")}`;
+  const sep = path.includes("\\") && !path.includes("/") ? "\\" : "/";
+  const parts = path.split(/[\\/]/).filter(Boolean);
+  return parts.length <= keep ? path.replace(/[\\/]$/, "") : `…${sep}${parts.slice(-keep).join(sep)}`;
 }
