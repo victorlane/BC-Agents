@@ -9,17 +9,12 @@ use gpui::{App, Bounds, WindowBounds, WindowOptions, prelude::*, px, size};
 use gpui_component::{Root, ThemeMode};
 
 fn main() {
+    // The app core reads the home and socket overrides, exports BCA_HOME / BCA_SOCKET for the shared library, settles
+    // the permission choice and starts its watchers (as the Tauri app's main did).
     bca::platform::ensure_home();
-    // The shared core reads its home and tmux socket from the environment (as the Tauri app's `config::init` set them).
-    let home = std::env::var_os("BCA_APP_HOME")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| bca::platform::home_dir().join(".bca").join("app"));
-    let socket = std::env::var("BCA_APP_SOCKET").unwrap_or_else(|_| "bca-app".into());
-    // SAFETY: first thing in main, before any thread starts.
-    unsafe {
-        std::env::set_var("BCA_HOME", &home);
-        std::env::set_var("BCA_SOCKET", &socket);
-    }
+    let core = std::sync::Arc::new(bca_app_core::AppCore::init());
+    let events = core.subscribe();
+    core.start();
 
     gpui_platform::application().with_assets(assets::Assets).run(move |cx: &mut App| {
         gpui_component::init(cx);
@@ -32,9 +27,10 @@ fn main() {
             titlebar: Some(gpui::TitlebarOptions { title: Some("BC Agents".into()), ..Default::default() }),
             ..Default::default()
         };
-        let home = home.clone();
+        let (core, events) = (core.clone(), std::cell::RefCell::new(Some(events)));
         cx.open_window(options, move |window, cx| {
-            let ws = cx.new(|cx| workspace::Workspace::new(home, cx));
+            let events = events.borrow_mut().take().expect("one window");
+            let ws = cx.new(|cx| workspace::Workspace::new(core.clone(), events, cx));
             let focus = ws.read(cx).focus_handle();
             window.focus(&focus, cx);
             cx.new(|cx| Root::new(ws, window, cx))

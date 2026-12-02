@@ -1,20 +1,24 @@
-//! The main window: an Apple-style sidebar of projects and their conversations, and the open conversations as tabs,
-//! each a native terminal attached to its psmux/tmux session.
+//! The main window: an Apple-style sidebar of projects (Starred / Frequent / Recent / All Projects) and their
+//! conversations, and the open conversations as tabs, each a native terminal attached to its psmux/tmux session.
 
-use crate::model::{self, Conversation, Project};
+use crate::model::{self, Conversation, Project, Section};
 use bca::status::Status;
+use bca_app_core::AppCore;
+use bca_app_core::events::Event;
 use bca_term::{GridSize, Session, TerminalView};
 use gpui::{
-    AnyElement, App, Context, Entity, Hsla, IntoElement, ParentElement, Render, SharedString, Styled, Window, div,
-    prelude::*, px, rgb,
+    AnyElement, App, Context, Entity, FocusHandle, Hsla, IntoElement, ParentElement, Render, SharedString, Styled,
+    Window, actions, div, prelude::*, px, rgb,
 };
-use gpui::{FocusHandle, actions};
 use gpui_component::command::{Command, CommandGroup, CommandItem, CommandState};
-use gpui_component::{ActiveTheme, Icon, IconName, h_flex, v_flex};
+use gpui_component::input::{Input, InputState};
+use gpui_component::menu::{ContextMenuExt, PopupMenuItem};
+use gpui_component::{ActiveTheme, Icon, IconName, WindowExt, h_flex, v_flex};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, TryRecvError};
+use std::time::Duration;
 
 actions!(bca, [ToggleSwitcher]);
-use std::path::PathBuf;
-use std::time::Duration;
 
 struct OpenTab {
     agent: String,
@@ -23,37 +27,170 @@ struct OpenTab {
 }
 
 pub struct Workspace {
-    home: PathBuf,
-    projects: Vec<Project>,
+    core: Arc<AppCore>,
+    sections: Vec<Section>,
     tabs: Vec<OpenTab>,
     active: Option<usize>,
     error: Option<SharedString>,
     /// The quick switcher (Ctrl+Shift+P / ⌘P) while it is open.
     switcher: Option<Entity<CommandState>>,
+    /// A notification was clicked: open this conversation on the next render (it needs the window).
+    pending_jump: Option<String>,
     focus: FocusHandle,
 }
 
 impl Workspace {
-    pub fn new(home: PathBuf, cx: &mut Context<Self>) -> Self {
-        let projects = model::load(&home);
-        // Agent records change through hooks; reload them every second until bca-app-core pushes changes.
+    pub fn new(core: Arc<AppCore>, events: Receiver<Event>, cx: &mut Context<Self>) -> Self {
+        let sections = model::build(&core);
+        // Changes arrive as events from the core's watchers (agents, limits, keep-awake, notification clicks).
         cx.spawn(async move |this, cx| {
             loop {
-                cx.background_executor().timer(Duration::from_millis(1000)).await;
+                cx.background_executor().timer(Duration::from_millis(120)).await;
                 let Some(this) = this.upgrade() else { break };
-                this.update(cx, |ws, cx| {
-                    ws.projects = model::load(&ws.home);
-                    cx.notify();
-                });
+                let mut rebuild = false;
+                let mut jump = None;
+                loop {
+                    match events.try_recv() {
+                        Ok(Event::Agents(_)) => rebuild = true,
+                        Ok(Event::NotifyJump { agent }) => jump = Some(agent),
+                        Ok(_) => {}
+                        Err(TryRecvError::Empty) => break,
+                        Err(TryRecvError::Disconnected) => return,
+                    }
+                }
+                if rebuild || jump.is_some() {
+                    this.update(cx, |ws, cx| {
+                        if rebuild {
+                            ws.sections = model::build(&ws.core);
+                        }
+                        if let Some(agent) = jump {
+                            ws.pending_jump = Some(agent);
+                        }
+                        cx.notify();
+                    });
+                }
             }
         })
         .detach();
-        Workspace { home, projects, tabs: Vec::new(), active: None, error: None, switcher: None, focus: cx.focus_handle() }
+        Workspace {
+            core,
+            sections,
+            tabs: Vec::new(),
+            active: None,
+            error: None,
+            switcher: None,
+            pending_jump: None,
+            focus: cx.focus_handle(),
+        }
     }
 
     pub fn focus_handle(&self) -> FocusHandle {
         self.focus.clone()
     }
+
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.sections = model::build(&self.core);
+        cx.notify();
+    }
+
+    fn all_projects(&self) -> impl Iterator<Item = &Project> {
+        self.sections.iter().flat_map(|s| s.projects.iter())
+    }
+
+    fn open(&mut self, conv: &Conversation, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(path) = self.all_projects().find(|p| p.conversations.iter().any(|c| c.agent == conv.agent)).map(|p| p.path.clone()) {
+            let _ = self.core.project_opened(&path);
+        }
+        if let Some(i) = self.tabs.iter().position(|t| t.agent == conv.agent) {
+            self.active = Some(i);
+            cx.notify();
+            return;
+        }
+        let tmux = bca::tmux::Tmux::from_env();
+        let target = bca::agent::load(&conv.agent)
+            .ok()
+            .flatten()
+            .ok_or_else(|| format!("{} has no record", conv.agent))
+            .and_then(|rec| bca::app_session::attachment_target(&tmux, &rec).map_err(|e| e.to_string()));
+        let (session, _pane) = match target {
+            Ok(t) => t,
+            Err(e) => {
+                self.error = Some(format!("Could not open {}: {e}", conv.title).into());
+                cx.notify();
+                return;
+            }
+        };
+        let bin = tmux.bin().to_string_lossy().into_owned();
+        match Session::spawn(&bin, &["-L", &tmux.socket, "attach", "-t", &session], GridSize { cols: 120, rows: 34 }) {
+            Ok(s) => {
+                let view = cx.new(|cx| TerminalView::new(s, window, cx));
+                self.tabs.push(OpenTab { agent: conv.agent.clone(), title: conv.title.clone().into(), view });
+                self.active = Some(self.tabs.len() - 1);
+                self.error = None;
+            }
+            Err(e) => self.error = Some(format!("Could not start the terminal: {e}").into()),
+        }
+        cx.notify();
+    }
+
+    fn open_agent(&mut self, agent: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let conv = self.all_projects().flat_map(|p| p.conversations.iter()).find(|c| c.agent == agent).cloned();
+        if let Some(conv) = conv {
+            self.open(&conv, window, cx);
+        }
+    }
+
+    // ---- Projects ------------------------------------------------------------------------------------------------
+
+    fn set_starred(&mut self, path: &str, on: bool, cx: &mut Context<Self>) {
+        let path = path.to_string();
+        if let Err(e) = self.core.projects_update(|p| p.star(&path, on)) {
+            self.error = Some(e.into());
+        }
+        self.refresh(cx);
+    }
+
+    fn hide_project(&mut self, path: &str, cx: &mut Context<Self>) {
+        let path = path.to_string();
+        if let Err(e) = self.core.projects_update(|p| p.hide(&path, true)) {
+            self.error = Some(e.into());
+        }
+        self.refresh(cx);
+    }
+
+    fn rename_project(&mut self, project: &Project, window: &mut Window, cx: &mut Context<Self>) {
+        let input = cx.new(|cx| InputState::new(window, cx).default_value(project.name.clone()));
+        input.update(cx, |state, cx| state.focus(window, cx));
+        let this = cx.entity().downgrade();
+        let path = project.path.clone();
+        let folder = path.clone();
+        window.open_dialog(cx, move |dialog, _, _| {
+            let input = input.clone();
+            let (this, path) = (this.clone(), path.clone());
+            dialog
+                .title("Rename Project")
+                .child(
+                    v_flex()
+                        .gap(px(10.))
+                        .child(div().text_size(px(12.)).child(format!("Only the name in BC Agents changes. The folder stays {folder}.")))
+                        .child(Input::new(&input)),
+                )
+                .on_ok(move |_, _, cx| {
+                    let name = input.read(cx).value().to_string();
+                    let _ = this.update(cx, |ws, cx| {
+                        let alias = Some(name.trim()).filter(|n| !n.is_empty());
+                        let path = path.clone();
+                        if let Err(e) = ws.core.projects_update(|p| p.rename(&path, alias)) {
+                            ws.error = Some(e.into());
+                        }
+                        ws.refresh(cx);
+                    });
+                    true
+                })
+        });
+    }
+
+    // ---- Quick switcher ------------------------------------------------------------------------------------------
 
     fn toggle_switcher(&mut self, _: &ToggleSwitcher, window: &mut Window, cx: &mut Context<Self>) {
         if self.switcher.take().is_none() {
@@ -67,14 +204,14 @@ impl Workspace {
     /// Projects first, then their conversations; picking a project opens its first conversation.
     fn switcher_overlay(&self, state: &Entity<CommandState>, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
-        let projects: Vec<Project> = self.projects.clone();
+        let projects: Vec<Project> = self.all_projects().cloned().collect();
         let conversations: Vec<(String, Conversation)> =
             projects.iter().flat_map(|p| p.conversations.iter().map(move |c| (p.name.clone(), c.clone()))).collect();
         let project_items = projects.iter().map(|p| {
             let count = p.conversations.len();
             CommandItem::new()
                 .label(p.name.clone())
-                .icon(IconName::Folder)
+                .icon(if p.starred { IconName::Star } else { IconName::Folder })
                 .keywords([p.parent.clone(), format!("{count} conversations")])
         });
         let conversation_items = conversations
@@ -117,6 +254,7 @@ impl Workspace {
             .child(
                 div()
                     .w(px(620.))
+                    .h_auto()
                     .rounded(px(14.))
                     .bg(theme.popover)
                     .border_1()
@@ -128,39 +266,7 @@ impl Workspace {
             .into_any_element()
     }
 
-    fn open(&mut self, conv: &Conversation, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(i) = self.tabs.iter().position(|t| t.agent == conv.agent) {
-            self.active = Some(i);
-            cx.notify();
-            return;
-        }
-        let tmux = bca::tmux::Tmux::from_env();
-        let target = bca::agent::load(&conv.agent)
-            .ok()
-            .flatten()
-            .ok_or_else(|| format!("{} has no record", conv.agent))
-            .and_then(|rec| bca::app_session::attachment_target(&tmux, &rec).map_err(|e| e.to_string()));
-        let (session, _pane) = match target {
-            Ok(t) => t,
-            Err(e) => {
-                self.error = Some(format!("Could not open {}: {e}", conv.title).into());
-                cx.notify();
-                return;
-            }
-        };
-        let bin = tmux.bin().to_string_lossy().into_owned();
-        let spawned = Session::spawn(&bin, &["-L", &tmux.socket, "attach", "-t", &session], GridSize { cols: 120, rows: 34 });
-        match spawned {
-            Ok(s) => {
-                let view = cx.new(|cx| TerminalView::new(s, window, cx));
-                self.tabs.push(OpenTab { agent: conv.agent.clone(), title: conv.title.clone().into(), view });
-                self.active = Some(self.tabs.len() - 1);
-                self.error = None;
-            }
-            Err(e) => self.error = Some(format!("Could not start the terminal: {e}").into()),
-        }
-        cx.notify();
-    }
+    // ---- Rendering -----------------------------------------------------------------------------------------------
 
     fn status_color(status: Status) -> Hsla {
         match status {
@@ -171,49 +277,105 @@ impl Workspace {
         }
     }
 
-    fn section(label: &str, cx: &App) -> AnyElement {
-        div().px(px(10.)).pt(px(14.)).pb(px(4.)).text_size(px(11.)).font_weight(gpui::FontWeight::SEMIBOLD)
-            .text_color(cx.theme().muted_foreground).child(label.to_string()).into_any_element()
+    fn section_label(label: &str, cx: &App) -> AnyElement {
+        div()
+            .px(px(10.))
+            .pt(px(14.))
+            .pb(px(4.))
+            .text_size(px(11.))
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .text_color(cx.theme().muted_foreground)
+            .child(label.to_string())
+            .into_any_element()
     }
 
-    fn project_row(&self, p: &Project, ix: usize, cx: &mut Context<Self>) -> AnyElement {
-        let selected = self
-            .active
-            .and_then(|a| self.tabs.get(a))
-            .is_some_and(|t| p.conversations.iter().any(|c| c.agent == t.agent));
-        let theme = cx.theme();
+    fn project_row(&self, p: &Project, key: &str, cx: &mut Context<Self>) -> AnyElement {
+        let open_agent = self.active.and_then(|a| self.tabs.get(a)).map(|t| t.agent.clone());
+        let selected = open_agent.as_ref().is_some_and(|a| p.conversations.iter().any(|c| &c.agent == a));
+        let theme = cx.theme().clone();
         let (bg, fg, icon_color) = if selected {
             (theme.sidebar_primary, theme.sidebar_primary_foreground, theme.sidebar_primary_foreground)
         } else {
             (gpui::transparent_black(), theme.sidebar_foreground, theme.primary)
         };
         let waiting = p.waiting();
-        let mut col = v_flex().gap(px(1.));
-        col = col.child(
-            h_flex()
-                .id(("project", ix))
-                .h(px(30.))
-                .px(px(8.))
-                .gap(px(8.))
-                .rounded(px(7.))
-                .bg(bg)
-                .text_color(fg)
-                .child(Icon::new(IconName::Folder).size(px(15.)).text_color(icon_color))
-                .child(div().flex_1().truncate().font_weight(if selected { gpui::FontWeight::SEMIBOLD } else { gpui::FontWeight::NORMAL }).child(p.name.clone()))
-                .when(waiting > 0, |row| {
-                    row.child(
-                        div().px(px(6.)).h(px(18.)).rounded(px(9.)).bg(rgb(0xff9500)).text_color(rgb(0xffffff)).text_size(px(11.))
-                            .flex().items_center().child(waiting.to_string()),
-                    )
-                }),
-        );
+        let this = cx.entity().downgrade();
+        let project = p.clone();
+        let header = h_flex()
+            .id(SharedString::from(format!("project-{key}")))
+            .h(px(30.))
+            .px(px(8.))
+            .gap(px(8.))
+            .rounded(px(7.))
+            .bg(bg)
+            .text_color(fg)
+            .hover(|s| if selected { s } else { s.bg(theme.list_hover) })
+            .child(Icon::new(IconName::Folder).size(px(15.)).text_color(icon_color))
+            .child(
+                div()
+                    .flex_1()
+                    .truncate()
+                    .font_weight(if selected { gpui::FontWeight::SEMIBOLD } else { gpui::FontWeight::NORMAL })
+                    .child(p.name.clone()),
+            )
+            .when(p.starred, |row| row.child(Icon::new(IconName::Star).size(px(12.)).text_color(rgb(0xe3b341))))
+            .when(waiting > 0, |row| {
+                row.child(
+                    div()
+                        .px(px(6.))
+                        .h(px(18.))
+                        .rounded(px(9.))
+                        .bg(rgb(0xff9500))
+                        .text_color(rgb(0xffffff))
+                        .text_size(px(11.))
+                        .flex()
+                        .items_center()
+                        .child(waiting.to_string()),
+                )
+            })
+            .context_menu(move |menu, _window, _cx| {
+                let (this, project) = (this.clone(), project.clone());
+                let star = {
+                    let (this, path, starred) = (this.clone(), project.path.clone(), project.starred);
+                    PopupMenuItem::new(if starred { "Unstar" } else { "Star" }).on_click(move |_, _, cx| {
+                        let _ = this.update(cx, |ws, cx| ws.set_starred(&path, !starred, cx));
+                    })
+                };
+                let rename = {
+                    let (this, project) = (this.clone(), project.clone());
+                    PopupMenuItem::new("Rename…").on_click(move |_, window, cx| {
+                        let _ = this.update(cx, |ws, cx| ws.rename_project(&project, window, cx));
+                    })
+                };
+                let reveal = {
+                    let path = project.path.clone();
+                    PopupMenuItem::new(if cfg!(windows) { "Show in Explorer" } else { "Show in Finder" })
+                        .on_click(move |_, _, _| {
+                            let _ = bca::platform::reveal(&path);
+                        })
+                };
+                let copy = {
+                    let path = project.path.clone();
+                    PopupMenuItem::new("Copy Path").on_click(move |_, _, cx| {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(path.clone()));
+                    })
+                };
+                let hide = {
+                    let (this, path) = (this.clone(), project.path.clone());
+                    PopupMenuItem::new("Hide From Sidebar").on_click(move |_, _, cx| {
+                        let _ = this.update(cx, |ws, cx| ws.hide_project(&path, cx));
+                    })
+                };
+                menu.item(star).item(rename).item(PopupMenuItem::separator()).item(reveal).item(copy).item(PopupMenuItem::separator()).item(hide)
+            });
+
+        let mut col = v_flex().gap(px(1.)).child(header);
         for (ci, conv) in p.conversations.iter().enumerate() {
             let conv = conv.clone();
-            let active = self.active.and_then(|a| self.tabs.get(a)).is_some_and(|t| t.agent == conv.agent);
-            let theme = cx.theme();
+            let active = open_agent.as_deref() == Some(conv.agent.as_str());
             col = col.child(
                 h_flex()
-                    .id(SharedString::from(format!("conv-{ix}-{ci}")))
+                    .id(SharedString::from(format!("conv-{key}-{ci}")))
                     .ml(px(24.))
                     .h(px(28.))
                     .px(px(8.))
@@ -232,17 +394,19 @@ impl Workspace {
 
     fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let starred: Vec<&Project> = Vec::new();
-        let mut recent: Vec<&Project> = self.projects.iter().collect();
-        recent.sort_by(|a, b| b.last_used.cmp(&a.last_used));
         let mut list = v_flex().id("projects").flex_1().overflow_y_scroll().px(px(8.)).gap(px(1.));
-        if !starred.is_empty() {
-            list = list.child(Self::section("Starred", cx));
+        if self.sections.is_empty() {
+            list = list.child(
+                div().p(px(12.)).text_color(theme.muted_foreground).child("No projects yet. Start a task to add one."),
+            );
         }
-        list = list.child(Self::section("Projects", cx));
-        for (ix, p) in self.projects.iter().enumerate() {
-            list = list.child(self.project_row(p, ix, cx));
+        for (si, section) in self.sections.iter().enumerate() {
+            list = list.child(Self::section_label(section.label, cx));
+            for (pi, p) in section.projects.iter().enumerate() {
+                list = list.child(self.project_row(p, &format!("{si}-{pi}"), cx));
+            }
         }
+        let search_hint = if cfg!(target_os = "macos") { "Search  ⌘P" } else { "Search  Ctrl+Shift+P" };
         v_flex()
             .w(px(272.))
             .h_full()
@@ -250,14 +414,11 @@ impl Workspace {
             .bg(theme.sidebar)
             .border_r_1()
             .border_color(theme.sidebar_border)
-            .child(
-                h_flex().h(px(44.)).px(px(16.)).gap(px(8.)).child(
-                    div().flex_1().text_size(px(13.)).font_weight(gpui::FontWeight::SEMIBOLD).child("BC Agents"),
-                ),
-            )
+            .child(h_flex().h(px(44.)).px(px(16.)).child(div().flex_1().font_weight(gpui::FontWeight::SEMIBOLD).child("BC Agents")))
             .child(
                 div().px(px(12.)).pb(px(8.)).child(
                     h_flex()
+                        .id("search")
                         .h(px(28.))
                         .px(px(8.))
                         .gap(px(6.))
@@ -265,7 +426,8 @@ impl Workspace {
                         .bg(theme.foreground.opacity(0.055))
                         .text_color(theme.muted_foreground)
                         .child(Icon::new(IconName::Search).size(px(13.)))
-                        .child(if cfg!(windows) { "Search  Ctrl+Shift+P" } else { "Search  ⌘P" }),
+                        .child(search_hint)
+                        .on_click(cx.listener(|ws, _, window, cx| ws.toggle_switcher(&ToggleSwitcher, window, cx))),
                 ),
             )
             .child(list)
@@ -325,7 +487,10 @@ impl Workspace {
 }
 
 impl Render for Workspace {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(agent) = self.pending_jump.take() {
+            self.open_agent(&agent, window, cx);
+        }
         let theme = cx.theme().clone();
         let overlay = self.switcher.clone().map(|state| self.switcher_overlay(&state, cx));
         h_flex()

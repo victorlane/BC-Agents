@@ -1,32 +1,10 @@
-//! What the sidebar shows, built from the app's records: projects (folders with tasks) and their conversations.
-//! Temporary adapter: reads `tasks.json` and the agent records itself until `bca-app-core` provides the project
-//! model (starred, frequent, recent).
+//! What the sidebar shows, built from `bca-app-core`: projects in Starred / Frequent / Recent / All Projects, each with
+//! its conversations and their live status.
 
-use bca::agent::{self, Agent};
 use bca::status::Status;
-use serde::Deserialize;
-use std::collections::BTreeMap;
-use std::path::Path;
-
-#[derive(Deserialize, Default)]
-struct TaskFile {
-    #[serde(default)]
-    tasks: Vec<Task>,
-    #[serde(default)]
-    project_order: Vec<String>,
-}
-
-#[derive(Deserialize, Clone)]
-struct Task {
-    #[allow(dead_code)]
-    id: String,
-    project: String,
-    name: String,
-    #[serde(default)]
-    created_at: u64,
-    #[serde(default)]
-    agents: Vec<String>,
-}
+use bca_app_core::AppCore;
+use bca_app_core::agents::AgentView;
+use std::collections::HashMap;
 
 /// One conversation row.
 #[derive(Clone, Debug)]
@@ -37,14 +15,14 @@ pub struct Conversation {
     pub status: Status,
 }
 
-/// One project in the sidebar.
+/// One project row.
 #[derive(Clone, Debug)]
 pub struct Project {
     pub path: String,
     pub name: String,
     pub parent: String,
+    pub starred: bool,
     pub conversations: Vec<Conversation>,
-    pub last_used: u64,
 }
 
 impl Project {
@@ -53,9 +31,10 @@ impl Project {
     }
 }
 
-/// The top-level folder: `SAN` for `C:\Users\v\Projects\SAN` or `/Users/v/Projects/SAN`.
-pub fn project_name(path: &str) -> String {
-    path.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or(path).to_string()
+#[derive(Clone, Debug)]
+pub struct Section {
+    pub label: &'static str,
+    pub projects: Vec<Project>,
 }
 
 /// The folder holding the project, with the home folder shortened to `~`.
@@ -68,46 +47,50 @@ pub fn project_parent(path: &str, home: &str) -> String {
     }
 }
 
-/// Projects in the dragged order, then most recently used first.
-pub fn load(app_home: &Path) -> Vec<Project> {
-    let file: TaskFile = std::fs::read_to_string(app_home.join("tasks.json"))
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default();
-    let agents: BTreeMap<String, Agent> = agent::list().0.into_iter().map(|a| (a.name.clone(), a)).collect();
-    let home = bca::platform::home_dir().to_string_lossy().into_owned();
-    let mut by_path: BTreeMap<String, Vec<Task>> = BTreeMap::new();
-    for t in file.tasks {
-        by_path.entry(t.project.clone()).or_default().push(t);
-    }
-    let mut projects: Vec<Project> = by_path
-        .into_iter()
-        .map(|(path, tasks)| {
-            let last_used = tasks.iter().map(|t| t.created_at).max().unwrap_or(0);
-            let conversations = tasks
-                .iter()
-                .flat_map(|t| t.agents.iter().map(move |a| (t, a)))
-                .filter_map(|(t, a)| {
-                    let rec = agents.get(a)?;
-                    let title = rec.label.clone().unwrap_or_else(|| if t.name.is_empty() { a.clone() } else { t.name.clone() });
-                    Some(Conversation { agent: a.clone(), title, kind: kind_label(rec), status: rec.status })
-                })
-                .collect();
-            Project { name: project_name(&path), parent: project_parent(&path, &home), path, conversations, last_used }
-        })
-        .collect();
-    let rank = |p: &Project| file.project_order.iter().position(|o| o == &p.path).unwrap_or(usize::MAX);
-    projects.sort_by(|a, b| rank(a).cmp(&rank(b)).then(b.last_used.cmp(&a.last_used)));
-    projects
-}
-
-fn kind_label(a: &Agent) -> String {
-    let k = format!("{:?}", a.kind);
-    match k.as_str() {
-        "Claude" => "Claude".into(),
-        "Codex" => "Codex".into(),
+fn kind_label(kind: &str) -> String {
+    match kind {
+        "claude" => "Claude".into(),
+        "codex" => "Codex".into(),
+        "codebuddy" => "CodeBuddy".into(),
+        "kimi" => "Kimi".into(),
+        "antigravity" => "Antigravity".into(),
+        "opencode" => "opencode".into(),
+        "pi" => "Pi".into(),
+        "qwen" => "Qwen".into(),
+        "terminal" => "Terminal".into(),
         other => other.to_string(),
     }
+}
+
+/// The sidebar's sections, empty ones left out.
+pub fn build(core: &AppCore) -> Vec<Section> {
+    let Ok(file) = core.tasks_load() else { return Vec::new() };
+    let agents: HashMap<String, AgentView> = core.agents_list().into_iter().map(|a| (a.name.clone(), a)).collect();
+    let Ok(sections) = core.project_sections(&[]) else { return Vec::new() };
+    let home = bca::platform::home_dir().to_string_lossy().into_owned();
+    let project = |row: bca_app_core::projects::ProjectRow| {
+        let conversations = file
+            .tasks
+            .iter()
+            .filter(|t| t.project == row.path)
+            .flat_map(|t| t.agents.iter().map(move |a| (t, a)))
+            .filter_map(|(t, a)| {
+                let view = agents.get(a)?;
+                let title = view
+                    .label
+                    .clone()
+                    .or_else(|| view.title.clone())
+                    .unwrap_or_else(|| if t.name.is_empty() { a.clone() } else { t.name.clone() });
+                Some(Conversation { agent: a.clone(), title, kind: kind_label(&view.kind), status: view.status })
+            })
+            .collect();
+        Project { parent: project_parent(&row.path, &home), name: row.name, path: row.path, starred: row.starred, conversations }
+    };
+    [("Starred", sections.starred), ("Frequent", sections.frequent), ("Recent", sections.recent), ("All Projects", sections.all)]
+        .into_iter()
+        .filter(|(_, rows)| !rows.is_empty())
+        .map(|(label, rows)| Section { label, projects: rows.into_iter().map(&project).collect() })
+        .collect()
 }
 
 #[cfg(test)]
@@ -115,9 +98,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn names_and_parents_on_both_platforms() {
-        assert_eq!(project_name(r"C:\Users\v\Projects\SAN"), "SAN");
-        assert_eq!(project_name("/Users/v/Projects/SAN/"), "SAN");
+    fn parents_on_both_platforms() {
         assert_eq!(project_parent(r"C:\Users\v\Projects\SAN", r"C:\Users\v"), r"~\Projects");
         assert_eq!(project_parent("/Users/v/Projects/SAN", "/Users/v"), "~/Projects");
     }
