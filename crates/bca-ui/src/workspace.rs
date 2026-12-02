@@ -50,6 +50,8 @@ pub struct Workspace {
     clis: Vec<bca::clis::Found>,
     /// The New Task sheet while it is open.
     new_task: Option<Entity<crate::newtask::NewTaskSheet>>,
+    /// The update chip in the status bar (launch check and Settings → Check for Updates…).
+    updater: Entity<crate::updater::Updater>,
     focus: FocusHandle,
 }
 
@@ -64,18 +66,20 @@ impl Workspace {
                 let mut jump = None;
                 let mut limits = None;
                 let mut power = None;
+                let mut update = None;
                 loop {
                     match events.try_recv() {
                         Ok(Event::Agents(list)) => agents = Some(list),
                         Ok(Event::NotifyJump { agent }) => jump = Some(agent),
                         Ok(Event::Limits(l)) => limits = Some(l),
                         Ok(Event::PowerChanged(p)) => power = Some(p),
+                        Ok(Event::UpdateAvailable(a)) => update = Some(a),
                         Ok(_) => {}
                         Err(TryRecvError::Empty) => break,
                         Err(TryRecvError::Disconnected) => return,
                     }
                 }
-                if agents.is_none() && jump.is_none() && limits.is_none() && power.is_none() {
+                if agents.is_none() && jump.is_none() && limits.is_none() && power.is_none() && update.is_none() {
                     continue;
                 }
                 let alive = this.update_in(cx, |ws, window, cx| {
@@ -91,6 +95,9 @@ impl Workspace {
                     }
                     if let Some(p) = power {
                         ws.power = Some(p);
+                    }
+                    if let Some(a) = update {
+                        ws.updater.update(cx, |u, cx| u.offer(a, cx));
                     }
                     if let Some(agent) = jump {
                         window.activate_window();
@@ -133,6 +140,7 @@ impl Workspace {
         let agents = core.agents_list();
         let (limits, power) = (core.limits_get(), core.power_get().ok());
         Workspace {
+            updater: cx.new(|_| crate::updater::Updater::new()),
             core,
             sections,
             tabs: Vec::new(),
@@ -716,6 +724,12 @@ impl Workspace {
                     .item(perm("Act without confirmation", Permissions::Bypass, bypass))
                     .item(PopupMenuItem::separator())
                     .item(PopupMenuItem::label(format!("BC Agents {}", env!("CARGO_PKG_VERSION"))))
+                    .item({
+                        let this = this.clone();
+                        PopupMenuItem::new("Check for Updates…").on_click(move |_, _, cx| {
+                            let _ = this.update(cx, |ws, cx| ws.updater.update(cx, |u, cx| u.check_now(cx)));
+                        })
+                    })
             })
     }
 
@@ -897,6 +911,7 @@ impl Workspace {
             .text_size(px(11.))
             .child(left)
             .child(div().flex_1())
+            .child(self.updater.clone())
             .child(middle)
             .child(cup)
     }

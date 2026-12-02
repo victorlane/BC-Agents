@@ -30,6 +30,7 @@ jobs:
       - run: python3 scripts/release/test_update_manifest.py
       # Package links: relink-docs.py (run by package.sh and package-remote-mac.sh).
       - run: python3 scripts/release/test_relink_docs.py
+      - run: python3 scripts/release/test_native_manifest.py
 
   # Pull requests test the CLI on Linux: GitHub's macOS runners are often unavailable for 15 minutes and the run is
   # cancelled before a step runs. The few tests that need macOS say why they are ignored elsewhere (`ignore = "..."`).
@@ -76,6 +77,21 @@ jobs:
       - run: cargo check --locked --all-targets
       - run: cargo check --locked
         working-directory: app/src-tauri
+
+  # The native app (crates/bca-ui, gpui): its logic crate's tests and a full build on both desktop systems.
+  native:
+    name: Native app on ${{ matrix.os }}
+    if: github.event_name != 'schedule'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo test --locked -p bca-app-core -p bca-term
+      - run: cargo build --locked -p bca-ui
 
   app:
     name: Desktop frontend (test + build)

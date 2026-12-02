@@ -20,6 +20,8 @@ pub enum Event {
     NotifyJump { agent: String },
     /// A notification could not be shown (was `notify-error`).
     NotifyError(String),
+    /// A newer release is on the update feed (`update::check`, at most once a day at launch).
+    UpdateAvailable(crate::update::Available),
 }
 
 /// Fan-out of [`Event`]s to every live subscriber. A subscriber whose receiver is gone is dropped on the next emit.

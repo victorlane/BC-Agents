@@ -1,0 +1,96 @@
+name: release-native
+
+# Pushing a tag like native-v0.4.16 builds the native app (crates/bca-ui) for Windows and Apple Silicon and attaches
+# the installers, the in-app update packages and latest-native.json to a DRAFT release. Publishing the draft puts
+# the update on the feed (update-feed.yml). The version in the tag must match crates/bca-ui/Cargo.toml.
+on:
+  push:
+    tags: ['native-v*']
+
+permissions: {}
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Version matches the tag
+        shell: bash
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/bca-ui/Cargo.toml | head -1)
+          [ "native-v$v" = "$GITHUB_REF_NAME" ] || { echo "::error::crates/bca-ui is $v, tag is $GITHUB_REF_NAME"; exit 1; }
+      - run: choco install nsis -y --no-progress
+      - name: Build the installer
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          MAKENSIS: C:/Program Files (x86)/NSIS/makensis.exe
+        run: bash scripts/release/package-native-windows.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: dist/BC-Agents_*
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build the app
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          # The signer comes from npx here (no app/node_modules on this runner).
+          bash scripts/release/package-native-mac.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos
+          path: dist/BC-Agents_*
+          if-no-files-found: error
+
+  draft:
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # creates the draft release
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create draft release
+        run: |
+          v=${GITHUB_REF_NAME#native-v}
+          cd dist
+          packages=()
+          [ -f "BC-Agents_${v}_x64-setup.exe.sig" ] && packages+=(--package "windows-x86_64=BC-Agents_${v}_x64-setup.exe")
+          [ -f "BC-Agents_${v}_aarch64.app.tar.gz.sig" ] && packages+=(--package "darwin-aarch64=BC-Agents_${v}_aarch64.app.tar.gz")
+          extra=()
+          if [ ${#packages[@]} -gt 0 ]; then
+            python3 ../scripts/release/native-manifest.py make --tag "$GITHUB_REF_NAME" "${packages[@]}" --out latest-native.json
+            extra=(latest-native.json)
+          else
+            echo '::warning::No updater key: this release has no in-app update packages.'
+          fi
+          sha256sum BC-Agents_* > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --draft --prerelease \
+            --title "BC Agents $v (native)" \
+            --notes "Native app built in GitHub Actions from $GITHUB_SHA (run $GITHUB_RUN_ID). Edit these notes, then publish to offer the update in the app." \
+            BC-Agents_* SHA256SUMS "${extra[@]}"

@@ -9,6 +9,7 @@ mod newtask;
 mod settings;
 mod statusbar;
 mod theme;
+mod updater;
 mod workspace;
 
 use gpui::{App, Bounds, WindowBounds, WindowOptions, prelude::*, px, size};

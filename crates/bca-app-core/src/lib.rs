@@ -38,6 +38,7 @@ pub mod stale;
 pub mod statusline;
 pub mod taskgoals;
 pub mod tasks;
+pub mod update;
 pub mod workbuddy;
 
 pub use app::AppCore;

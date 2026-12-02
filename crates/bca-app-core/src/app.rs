@@ -107,6 +107,14 @@ impl AppCore {
         power::spawn_watcher(self.power.clone(), self.bus.clone());
         agents::spawn_watcher(self.cfg.clone(), self.branches.clone(), self.pending.clone(), self.gates.clone(), self.bus.clone());
         limits::spawn_watcher(self.cfg.clone(), self.slow_limits.clone(), self.bus.clone());
+        if crate::update::background_due(&self.cfg.home) {
+            let bus = self.bus.clone();
+            std::thread::spawn(move || {
+                if let Ok(Some(available)) = crate::update::check() {
+                    bus.emit(Event::UpdateAvailable(available));
+                }
+            });
+        }
         // After a restart nothing is reopened here: a conversation comes back when it is opened.
         let (cache, pending) = (self.search.clone(), self.pending.clone());
         std::thread::spawn(move || {

@@ -1,6 +1,6 @@
 [package]
 name = "bca-app-core"
-version = "0.1.0"
+version = "0.4.15"
 edition = "2024"
 license = "MIT"
 description = "BC Agents app logic without a UI: tasks, layouts, projects, limits, notifications, power, search, setup."
@@ -16,6 +16,10 @@ libc = "0.2"
 toml = "1.2"
 # Checks the Kimi base URL (limits.rs).
 url = "2"
+# Self-update (update.rs): the feed and package download, and the minisign check against the release key.
+ureq = { version = "3", features = ["json"] }
+minisign-verify = "0.2"
+base64 = "0.22"
 
 [target.'cfg(windows)'.dependencies]
 # Toasts with a click callback.

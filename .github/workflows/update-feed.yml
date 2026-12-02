@@ -43,7 +43,37 @@ jobs:
           persist-credentials: false
       - name: Put the release's update on the feed
         run: |
-          case "$TAG" in remote-v*) ;; *) echo "$TAG is not a BC Agents release; feed unchanged."; exit 0;; esac
+          case "$TAG" in
+            remote-v*) ;;
+            native-v*)
+              # The native app's manifest (release-native.yml, scripts/release/native-manifest.py).
+              work=$(mktemp -d)
+              gh release view "$TAG" --json body,publishedAt,assets,isDraft > "$work/release.json"
+              if ! python3 -c 'import json,sys; sys.exit(not any(a["name"] == "latest-native.json" for a in json.load(open(sys.argv[1]))["assets"]))' "$work/release.json"; then
+                echo "$TAG has no latest-native.json (built without the updater key); feed unchanged."
+                exit 0
+              fi
+              gh release download "$TAG" -p latest-native.json -D "$work/release"
+              if ! gh release view "$FEED" >/dev/null 2>&1; then
+                gh release create "$FEED" --prerelease --target "$GITHUB_SHA" --title "Update feed (preview channel)"                   --notes "Not a download. BC Agents' in-app updaters read latest.json and latest-native.json here. Maintained by .github/workflows/update-feed.yml."
+              fi
+              current=()
+              if gh release view "$FEED" --json assets --jq '.assets[].name' | grep -qx latest-native.json; then
+                gh release download "$FEED" -p latest-native.json -D "$work/feed"
+                current=(--current "$work/feed/latest-native.json")
+              fi
+              force=()
+              if [ "$FORCE" = true ]; then force=(--force); fi
+              status=0
+              python3 scripts/release/native-manifest.py feed --manifest "$work/release/latest-native.json"                 --release "$work/release.json" "${current[@]}" "${force[@]}" --out "$work/latest-native.json" || status=$?
+              if [ "$status" = 3 ]; then
+                echo "::error::Feed unchanged: it offers a newer native release than $TAG. Run this workflow by hand with force to replace it."
+                exit 1
+              fi
+              [ "$status" = 0 ] || exit "$status"
+              gh release upload "$FEED" "$work/latest-native.json" --clobber
+              exit 0 ;;
+            *) echo "$TAG is not a BC Agents release; feed unchanged."; exit 0;; esac
           work=$(mktemp -d)
           gh release view "$TAG" --json body,publishedAt,assets,isDraft > "$work/release.json"
           if ! python3 -c 'import json,sys; sys.exit(not any(a["name"] == "latest.json" for a in json.load(open(sys.argv[1]))["assets"]))' "$work/release.json"; then

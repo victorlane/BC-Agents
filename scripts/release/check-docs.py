@@ -58,13 +58,16 @@ def check_versions(version):
         "Cargo.toml": toml_version("Cargo.toml"),
         "app/src-tauri/Cargo.toml": toml_version("app/src-tauri/Cargo.toml"),
         "remote/Cargo.toml": toml_version("remote/Cargo.toml"),
+        "crates/bca-ui/Cargo.toml": toml_version("crates/bca-ui/Cargo.toml"),
+        "crates/bca-app-core/Cargo.toml": toml_version("crates/bca-app-core/Cargo.toml"),
+        "crates/bca-term/Cargo.toml": toml_version("crates/bca-term/Cargo.toml"),
         "app/package.json": json.loads(read("app/package.json"))["version"],
         "app/src-tauri/tauri.conf.json": json.loads(read("app/src-tauri/tauri.conf.json"))["version"],
     }
     lock = json.loads(read("app/package-lock.json"))
     found["app/package-lock.json"] = lock.get("version")
     found['app/package-lock.json packages[""]'] = lock.get("packages", {}).get("", {}).get("version")
-    for rel, names in [("Cargo.lock", ["bca"]), ("app/src-tauri/Cargo.lock", ["bca", "bca-app"]),
+    for rel, names in [("Cargo.lock", ["bca", "bca-ui", "bca-app-core", "bca-term"]), ("app/src-tauri/Cargo.lock", ["bca", "bca-app"]),
                        ("remote/Cargo.lock", ["bca", "bca-remote"])]:
         for name, v in lock_versions(rel, names).items():
             found[f"{rel} ({name})"] = v
