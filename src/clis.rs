@@ -109,9 +109,17 @@ pub fn parse_shell_output(out: &str) -> Option<String> {
 /// fails, prints no PATH, or takes longer than `timeout` (it is killed). Runs rc files, so call it off the UI thread.
 pub fn login_shell_path(shell: &str, timeout: Duration) -> Option<String> {
     if cfg!(windows) {
-        // No login shell holds the PATH on Windows: the environment (from the registry) already does.
-        let _ = (shell, timeout);
-        return None;
+        // Windows keeps the PATH in the registry, not a login shell: read the machine's and the user's as they are
+        // now, so an agent installed after the app started (npm, winget) is found without a restart.
+        let _ = shell;
+        let script = "[Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')";
+        let mut command = crate::platform::shell(script);
+        command.stdin(Stdio::null());
+        let limits = crate::subprocess::Limits { timeout, max_bytes: SHELL_OUTPUT_LIMIT, own_group: true };
+        let out = crate::subprocess::run(&mut command, &limits).ok()?;
+        out.status.filter(|s| s.success())?;
+        let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        return (!path.is_empty()).then_some(path);
     }
     let script = format!("printf '%s%s%s' '{START}' \"$PATH\" '{END}'");
     let mut command = Command::new(shell);

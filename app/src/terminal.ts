@@ -43,7 +43,7 @@ export class TerminalPanel implements IContentRenderer {
   private readonly host = document.createElement("div");
   private readonly term = new Terminal({
     // Maple Mono NF CN draws CJK at exactly two cells ; Menlo leaves gaps between 汉字.
-    fontFamily: '"Maple Mono NF CN", Menlo, monospace',
+    fontFamily: '"Maple Mono NF CN", Menlo, "Cascadia Mono", "Cascadia Code", Consolas, monospace',
     fontSize: getFontSizes().terminal,
     lineHeight: 1.1,
     cursorBlink: true,

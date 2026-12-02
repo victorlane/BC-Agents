@@ -32,7 +32,7 @@ class RemoteView {
   private reply = document.createElement("textarea");
   private send = button(tr("发送", "Send"));
   private keys: HTMLButtonElement[] = [];
-  private term = new Terminal({cols: 100, rows: 24, fontFamily: '"Maple Mono NF CN", Menlo, monospace', fontSize: 14, lineHeight: 1.1, screenReaderMode: true, scrollback: 5000, theme: {background: "#171d20", foreground: "#e5e8e5"}});
+  private term = new Terminal({cols: 100, rows: 24, fontFamily: '"Maple Mono NF CN", Menlo, "Cascadia Mono", "Cascadia Code", Consolas, monospace', fontSize: 14, lineHeight: 1.1, screenReaderMode: true, scrollback: 5000, theme: {background: "#171d20", foreground: "#e5e8e5"}});
   private fit = new FitAddon();
   private channel: RemoteChannel;
   private socket: TerminalSocket | null = null;

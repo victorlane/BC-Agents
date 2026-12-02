@@ -89,7 +89,8 @@ pub fn spawn_shell_read(app: AppHandle, home: PathBuf) {
     std::thread::spawn(move || {
         let shell = std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/zsh".into());
         let Some(fresh) = clis::login_shell_path(&shell, SHELL_TIMEOUT) else {
-            eprintln!("bca-app: {shell} did not tell its PATH; using the usual install folders");
+            let source = if cfg!(windows) { "the registry".to_string() } else { shell };
+            eprintln!("bca-app: {source} did not tell its PATH; using the usual install folders");
             return;
         };
         if let Err(e) = crate::config::write_atomic(&home.join(CACHE), &fresh) {
