@@ -86,7 +86,7 @@ pub fn setup_tab_idle(agent: &str) -> Option<bool> {
         return Some(bca::platform::shell_idle_by_children(pid, &bca::platform::process_table()));
     }
     let limits = bca::subprocess::Limits { timeout: std::time::Duration::from_secs(5), max_bytes: 4096, own_group: true };
-    let out = bca::subprocess::run(Command::new("ps").args(["-o", "tpgid=", "-p", &pid]).stdin(Stdio::null()), &limits).ok()?;
+    let out = bca::subprocess::run(bca::platform::command("ps").args(["-o", "tpgid=", "-p", &pid]).stdin(Stdio::null()), &limits).ok()?;
     shell_idle(&pid, &String::from_utf8_lossy(&out.stdout))
 }
 
@@ -107,7 +107,7 @@ pub struct Extras {
 }
 
 fn cli_json(bin: &str, args: &[&str]) -> Option<serde_json::Value> {
-    let out = Command::new(bin).args(args).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+    let out = bca::platform::command(bin).args(args).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
     serde_json::from_slice(&out.stdout).ok()
 }
 
@@ -140,10 +140,10 @@ pub fn setup_open(cfg: &Config, what: &str) -> Result<(), String> {
             if installed["ok"] != true {
                 return Err(installed["error"]["message"].as_str().unwrap_or("the Computer Use helper could not be installed").to_string());
             }
-            run(Command::new(bin).args(["computer", "permissions"]))
+            run(bca::platform::command(bin).args(["computer", "permissions"]))
         }
         "notifications" if cfg!(windows) => bca::platform::open_target("ms-settings:notifications"),
-        "notifications" => run(Command::new("/usr/bin/open").arg("x-apple.systempreferences:com.apple.Notifications-Settings.extension")),
+        "notifications" => run(bca::platform::command("/usr/bin/open").arg("x-apple.systempreferences:com.apple.Notifications-Settings.extension")),
         _ => Err(format!("unknown setup item {what}")),
     }
 }
@@ -196,14 +196,14 @@ mod tests {
         let tmux = bca::tmux::find_tmux_bin();
         let socket = format!("bca-idle-{}", std::process::id());
         let t = |args: &[&str]| {
-            Command::new(&tmux).arg("-L").arg(&socket).args(args).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            bca::platform::command(&tmux).arg("-L").arg(&socket).args(args).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
         };
         if !t(&["new-session", "-d", "-s", "p", "/bin/sh"]).is_ok_and(|_| t(&["has-session", "-t", "p"]).is_ok()) {
             return; // no tmux here
         }
         let idle = || {
             let pid = t(&["display-message", "-p", "-t", "p", "#{pane_pid}"]).unwrap_or_default();
-            let out = Command::new("ps").args(["-o", "tpgid=", "-p", &pid]).output().unwrap();
+            let out = bca::platform::command("ps").args(["-o", "tpgid=", "-p", &pid]).output().unwrap();
             shell_idle(&pid, &String::from_utf8_lossy(&out.stdout))
         };
         let wait_for = |want: bool| {

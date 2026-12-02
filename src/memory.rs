@@ -12,7 +12,6 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::process::Command;
 
 /// One `ps -axo pid=,ppid=,rss=,pcpu=` listing.
 #[derive(Default, Debug)]
@@ -65,7 +64,7 @@ impl Procs {
             }
             return procs;
         }
-        let out = Command::new("ps").args(["-axo", "pid=,ppid=,rss=,pcpu="]).output();
+        let out = crate::platform::command("ps").args(["-axo", "pid=,ppid=,rss=,pcpu="]).output();
         Procs::parse(&out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default())
     }
 

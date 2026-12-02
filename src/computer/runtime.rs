@@ -69,9 +69,9 @@ pub fn install() -> Result<Value, String> {
     fs::create_dir_all(&stage).map_err(|e| e.to_string())?;
     let staged = stage.join(HELPER_APP);
     let result = (|| -> Result<(), String> {
-        let copied = Command::new("/usr/bin/ditto").arg(&source).arg(&staged).stdin(Stdio::null()).status().map_err(|e| e.to_string())?;
+        let copied = crate::platform::command("/usr/bin/ditto").arg(&source).arg(&staged).stdin(Stdio::null()).status().map_err(|e| e.to_string())?;
         if !copied.success() { return Err(crate::lang::tr("复制辅助程序失败", "Copying the helper failed").into()); }
-        let signed = Command::new("/usr/bin/codesign").args(["--verify", "--deep", "--strict"]).arg(&staged)
+        let signed = crate::platform::command("/usr/bin/codesign").args(["--verify", "--deep", "--strict"]).arg(&staged)
             .stdin(Stdio::null()).stderr(Stdio::null()).status().map_err(|e| e.to_string())?;
         if !signed.success() { return Err(crate::trf!("{} 的签名无效，未安装", "{} has an invalid signature; not installed", source.display())); }
         fs::rename(&staged, &app).map_err(|e| crate::trf!("放到 {} 失败：{e}", "Could not move it to {}: {e}", app.display()))
@@ -101,7 +101,7 @@ pub fn doctor() -> Result<Value, String> {
         return Ok(json!({"ok":false,"result":{"installed":false,"helper":path,"nextStep":next}}));
     }
     let app = path.parent().and_then(Path::parent).and_then(Path::parent).ok_or(crate::lang::tr("辅助程序不在 .app 中", "The helper is not inside an .app"))?;
-    let signature = Command::new("/usr/bin/codesign").args(["--verify", "--deep", "--strict"]).arg(app)
+    let signature = crate::platform::command("/usr/bin/codesign").args(["--verify", "--deep", "--strict"]).arg(app)
         .output().map_err(|e| e.to_string())?;
     if !signature.status.success() {
         return Ok(json!({"ok":false,"result":{"installed":true,"signatureValid":false,"helper":path,"nextStep":crate::lang::tr("重新运行 scripts/install-computer.sh 修复辅助程序签名", "Run scripts/install-computer.sh again to repair the helper's signature")}}));
@@ -117,7 +117,7 @@ pub fn doctor() -> Result<Value, String> {
 /// through LaunchServices makes the helper its own responsible app, so the switch the user turns on
 /// in System Settings is the one that is checked.
 fn open_helper(app: &Path, args: &[&std::ffi::OsStr]) -> Command {
-    let mut command = Command::new("/usr/bin/open");
+    let mut command = crate::platform::command("/usr/bin/open");
     command.args(["-n", "-g", "-W"]).arg(app).arg("--args").args(args);
     command
 }
@@ -147,7 +147,7 @@ fn private_file(path: &Path) -> std::io::Result<File> {
 pub fn permissions() -> Result<(), String> {
     let binary = helper()?;
     let app = binary.parent().and_then(Path::parent).and_then(Path::parent).ok_or(crate::lang::tr("辅助程序不在 .app 中", "The helper is not inside an .app"))?;
-    let status = Command::new("/usr/bin/open").arg("-n").arg(app).args(["--args", "--permissions"])
+    let status = crate::platform::command("/usr/bin/open").arg("-n").arg(app).args(["--args", "--permissions"])
         .status().map_err(|e| e.to_string())?;
     if !status.success() { return Err(crate::lang::tr("打不开 BC Agents Computer Use 权限窗口", "Cannot open the BC Agents Computer Use permissions window").into()); }
     println!("{}", crate::lang::tr("已打开 BC Agents Computer Use 权限窗口；请在系统设置中亲自授权辅助功能和屏幕录制。", "Opened the BC Agents Computer Use permissions window; the person grants Accessibility and Screen Recording in System Settings."));
@@ -167,7 +167,7 @@ pub fn call(request: Value) -> Result<Value, String> {
             if request["method"] == "stop" { return Ok(json!({"ok":true,"result":{"stopped":true}})); }
             helper()?;
             let log = OpenOptions::new().create(true).append(true).mode(0o600).open(home.join("runtime.log")).map_err(|e| e.to_string())?;
-            Command::new(std::env::current_exe().map_err(|e| e.to_string())?)
+            crate::platform::command(std::env::current_exe().map_err(|e| e.to_string())?)
                 .args(["computer", "_serve"]).stdin(Stdio::null())
                 .stdout(log.try_clone().map_err(|e| e.to_string())?).stderr(log)
                 // Agent command runners terminate the completed command's process group.

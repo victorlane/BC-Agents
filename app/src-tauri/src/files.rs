@@ -4,7 +4,7 @@ use bca::platform::Canonical;
 use serde::Serialize;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -113,7 +113,7 @@ pub fn docx_preview(path: &str) -> Result<String, String> {
     if meta.len() > MAX_READ {
         return Err(crate::tr("文件超过 30 MB，请用默认程序打开", "The file is over 30 MB; open it with the default app").into());
     }
-    let mut child = Command::new("/usr/bin/textutil")
+    let mut child = bca::platform::command("/usr/bin/textutil")
         .args(["-format", format, "-convert", "html", "-encoding", "UTF-8", "-strip", "-noload", "-nostore", "-stdout", "--"])
         .arg(written)
         .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null())
@@ -272,7 +272,7 @@ mod tests {
         std::fs::write(package.join("_rels/.rels"), r#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#).unwrap();
         std::fs::write(package.join("word/document.xml"), r#"<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>中文报告</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>客户</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>项目</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:p><w:r><w:t>甲公司</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>验证结果</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:sectPr/></w:body></w:document>"#).unwrap();
         let document = dir.join("中文 报告（预览）.DOCX");
-        let result = Command::new("/usr/bin/zip").args(["-q", "-r"])
+        let result = bca::platform::command("/usr/bin/zip").args(["-q", "-r"])
             .arg(&document).arg(".").current_dir(&package).output().unwrap();
         assert!(result.status.success() && document.is_file());
         let original = std::fs::read(&document).unwrap();
@@ -312,7 +312,7 @@ mod tests {
         std::fs::write(&source, "旧版文档正文\n第二段").unwrap();
         for format in ["rtf", "doc", "odt"] {
             let document = dir.join(format!("旧 版.{}", format.to_uppercase()));
-            let made = Command::new("/usr/bin/textutil").args(["-convert", format, "-output"]).arg(&document).arg(&source).output().unwrap();
+            let made = bca::platform::command("/usr/bin/textutil").args(["-convert", format, "-output"]).arg(&document).arg(&source).output().unwrap();
             assert!(made.status.success() && document.is_file(), "textutil could not make {format}");
             let original = std::fs::read(&document).unwrap();
             let preview = docx_preview(document.to_str().unwrap()).unwrap();

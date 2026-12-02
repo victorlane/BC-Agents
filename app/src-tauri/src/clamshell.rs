@@ -82,7 +82,7 @@ unsafe extern "C" {
 
 #[cfg(target_os = "macos")]
 fn lid_closed() -> Option<bool> {
-    let out = std::process::Command::new("/usr/sbin/ioreg").args(["-r", "-n", "IOPMrootDomain", "-d", "1"]).output().ok()?;
+    let out = bca::platform::command("/usr/sbin/ioreg").args(["-r", "-n", "IOPMrootDomain", "-d", "1"]).output().ok()?;
     let text = String::from_utf8_lossy(&out.stdout);
     Some(text.lines().any(|l| l.trim() == "\"AppleClamshellState\" = Yes"))
 }

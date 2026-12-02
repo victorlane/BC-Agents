@@ -3,7 +3,7 @@ use crate::limits::{VendorLimits, Window, utc_seconds};
 use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[derive(Clone, Copy)]
@@ -39,7 +39,7 @@ fn probe(client: Client, program: &Path, directory: &Path, timeout: Duration) ->
     let name = client.name();
     let failure = || crate::trf!("{name} 查询失败，请在客户端检查登录与网络", "{name} check failed; check sign-in and network in the client");
     std::fs::create_dir_all(directory).map_err(|_| crate::trf!("无法准备 {name} 用量查询", "Could not prepare the {name} usage check"))?;
-    let mut command = Command::new(program);
+    let mut command = bca::platform::command(program);
     match client {
         Client::Codex => { command.args(["app-server", "--stdio"]); }
         Client::Claude => {

@@ -1,11 +1,11 @@
 use serde_json::Value;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use tauri::Manager;
 
 fn run(binary: &Path, web: &Path, action: &Value) -> Result<Value, String> {
-    let mut child = Command::new(binary)
+    let mut child = bca::platform::command(binary)
         .arg("manage")
         .env("BCA_REMOTE_WEB", web)
         .stdin(Stdio::piped())

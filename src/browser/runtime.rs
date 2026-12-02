@@ -58,7 +58,7 @@ fn system_node() -> Option<(PathBuf, PathBuf)> {
     let path = crate::clis::merge_paths(&[&std::env::var("PATH").unwrap_or_default(), &crate::clis::fallback_dirs(&home).join(&crate::platform::PATH_SEP.to_string())]);
     let node = crate::clis::find_program(&path, &["node"])?;
     let npm = crate::clis::find_program(&path, &["npm"])?;
-    let out = Command::new(&node).arg("--version").stdin(Stdio::null()).output().ok()?;
+    let out = crate::platform::command(&node).arg("--version").stdin(Stdio::null()).output().ok()?;
     let major = String::from_utf8_lossy(&out.stdout).trim().trim_start_matches('v').split('.').next()?.parse::<u32>().ok()?;
     (major >= 20).then_some((node, npm))
 }
@@ -112,7 +112,7 @@ fn install_locked() -> Result<Value, String> {
         fs::write(stage.join("package-lock.json"), PACKAGE_LOCK).map_err(|e| e.to_string())?;
         eprintln!("{}", crate::lang::tr("正在安装浏览器运行时（首次使用，约需一分钟）…", "Installing the browser runtime (first use, about a minute)..."));
         let node_dir = node_src.parent().unwrap_or(Path::new("/"));
-        let status = Command::new(&npm)
+        let status = crate::platform::command(&npm)
             .args(["ci", "--ignore-scripts", "--omit=dev", "--no-audit", "--no-fund"])
             .current_dir(&stage)
             .env("PATH", format!("{}:{}", node_dir.display(), std::env::var("PATH").unwrap_or_default()))
@@ -136,7 +136,7 @@ fn install_locked() -> Result<Value, String> {
         }
         fs::set_permissions(stage.join("bin/node"), fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
         fs::copy(&license, stage.join("licenses/Node-LICENSE")).map_err(|e| e.to_string())?;
-        let check = Command::new(stage.join("bin/node"))
+        let check = crate::platform::command(stage.join("bin/node"))
             .arg(stage.join(CLI))
             .args(["--version", "--json"])
             .env("NO_UPDATE_NOTIFIER", "1")
@@ -181,7 +181,7 @@ pub(super) fn doctor() -> Result<Value, String> {
     }
     let cli = runtime.join(CLI);
     let version = if node.is_file() {
-        Command::new(&node)
+        crate::platform::command(&node)
             .arg("--version")
             .output()
             .ok()
@@ -262,7 +262,7 @@ pub(super) fn call(request: &Request) -> Result<Value, String> {
     }
     #[cfg(target_os = "macos")]
     let mut focus_guard = visible_marker.exists().then(super::focus::Guard::start);
-    let mut command = Command::new(&node);
+    let mut command = crate::platform::command(&node);
     command
         .arg(&cli)
         .arg(format!("-s={}", request.session))

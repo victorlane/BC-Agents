@@ -7,7 +7,7 @@ use std::{
     fs,
     io::Read,
     path::{Component, Path, PathBuf},
-    process::{Command, Output, Stdio},
+    process::{Output, Stdio},
     thread,
     time::{Duration, Instant},
 };
@@ -140,7 +140,7 @@ fn relative(raw: &str) -> Res<String> {
 
 // Worktree creation may run checkout filters; a deadline stops this command without replaying a partial add.
 fn git_output(cwd: &Path, args: &[&str]) -> Res<Output> {
-    let mut child = Command::new("git")
+    let mut child = crate::platform::command("git")
         .args(["--no-optional-locks", "-c", "core.hooksPath=/dev/null"])
         .args(args)
         .current_dir(cwd)

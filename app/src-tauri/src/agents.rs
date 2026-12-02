@@ -8,7 +8,6 @@ use bca::status::Status;
 use bca::tmux::Tmux;
 use std::collections::HashMap;
 use std::path::Path;
-use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
@@ -135,7 +134,7 @@ impl PendingQuestions {
 }
 
 fn git_branch(cwd: &str) -> Option<String> {
-    let out = Command::new("git").args(["-C", cwd, "branch", "--show-current"]).output().ok();
+    let out = bca::platform::command("git").args(["-C", cwd, "branch", "--show-current"]).output().ok();
     out.filter(|o| o.status.success())
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
         .filter(|b| !b.is_empty())

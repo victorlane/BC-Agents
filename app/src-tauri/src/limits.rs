@@ -12,7 +12,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager};
@@ -477,7 +476,7 @@ fn ask_kimi(token: &str) -> Result<VendorLimits, String> {
     let (reader, mut writer) = std::io::pipe().map_err(|e| e.to_string())?;
     writer.write_all(config.as_bytes()).map_err(|e| e.to_string())?;
     drop(writer);
-    let mut command = Command::new("curl");
+    let mut command = bca::platform::command("curl");
     command.args(&args).stdin(reader);
     let limits = bca::subprocess::Limits { timeout: Duration::from_secs(25), max_bytes: 1 << 20, own_group: true };
     let out = bca::subprocess::run(&mut command, &limits).map_err(|e| crate::trf!("启动 curl 失败: {e}", "Could not start curl: {e}"))?;

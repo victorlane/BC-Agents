@@ -146,7 +146,7 @@ mod tests {
     use super::*;
 
     fn sh(script: &str) -> Command {
-        let mut cmd = Command::new("/bin/sh");
+        let mut cmd = crate::platform::command("/bin/sh");
         cmd.arg("-c").arg(script).stdin(Stdio::null());
         cmd
     }

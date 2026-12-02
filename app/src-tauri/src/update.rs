@@ -182,7 +182,7 @@ pub async fn update_install(app: AppHandle, pending: State<'_, Pending>) -> Resu
 pub(crate) fn relaunch(app: &AppHandle) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let bundle = bundle_of(&exe).ok_or("not running from BC Agents.app")?;
-    let mut command = Command::new("/bin/sh");
+    let mut command = bca::platform::command("/bin/sh");
     command.args(["-c", RELAUNCH, "sh", &std::process::id().to_string()]);
     for (k, v) in LAUNCH_ENV.get().into_iter().flatten() {
         command.arg("--env").arg(format!("{k}={v}"));
@@ -282,14 +282,14 @@ fn sync_helper(bundled: &Path, installed: &Path, computer_home: &Path, cli: &str
     std::fs::create_dir_all(&stage).map_err(|e| e.to_string())?;
     let result = (|| {
         let staged = stage.join(HELPER);
-        run(Command::new("/usr/bin/ditto").arg(bundled).arg(&staged))?;
-        run(Command::new("/usr/bin/codesign").args(["--verify", "--deep", "--strict"]).arg(&staged))?;
+        run(bca::platform::command("/usr/bin/ditto").arg(bundled).arg(&staged))?;
+        run(bca::platform::command("/usr/bin/codesign").args(["--verify", "--deep", "--strict"]).arg(&staged))?;
         // The copy that is about to be installed, checked again (the bundled one could change in between).
         if new_signature && !APPLE_TEAM.and_then(developer_id_requirement).is_some_and(|r| satisfies(&staged, &r)) {
             return Err("the new helper is not signed by this build's Apple team".into());
         }
         // The bridge runs the old helper until stopped; the next `bca computer` starts the new one.
-        run(Command::new(cli).args(["computer", "stop"]))?;
+        run(bca::platform::command(cli).args(["computer", "stop"]))?;
         let backups = computer_home.join("backups");
         std::fs::create_dir_all(&backups).map_err(|e| e.to_string())?;
         // One previous copy is kept; older ones this app made are removed.
@@ -337,7 +337,7 @@ fn developer_id_requirement(team: &str) -> Option<String> {
 
 /// Whether `app` has a valid signature that meets `requirement`.
 fn satisfies(app: &Path, requirement: &str) -> bool {
-    Command::new("/usr/bin/codesign").args(["--verify", "--strict"]).arg(format!("-R={requirement}")).arg(app)
+    bca::platform::command("/usr/bin/codesign").args(["--verify", "--strict"]).arg(format!("-R={requirement}")).arg(app)
         .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
         .status().is_ok_and(|s| s.success())
 }
@@ -358,7 +358,7 @@ fn same_helper(a: &Path, b: &Path) -> bool {
 
 /// The designated requirement macOS ties the helper's permissions to.
 fn designated(app: &Path) -> Result<String, String> {
-    let out = Command::new("/usr/bin/codesign").args(["-d", "-r-"]).arg(app).output().map_err(|e| e.to_string())?;
+    let out = bca::platform::command("/usr/bin/codesign").args(["-d", "-r-"]).arg(app).output().map_err(|e| e.to_string())?;
     if !out.status.success() { return Err("unsigned".into()); }
     let text = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
     parse_designated(&text).ok_or_else(|| "no designated requirement".into())

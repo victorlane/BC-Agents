@@ -3,7 +3,6 @@
 
 use crate::tmux::Tmux;
 use std::collections::HashMap;
-use std::process::Command;
 
 fn is_status_glyph(c: char) -> bool {
     // Claude puts ✳ ✶ ✻ ✽ (dingbats) or a braille spinner in front of the topic; Codex and others use shapes or dots.
@@ -34,7 +33,7 @@ pub fn pane_titles(tmux: &Tmux) -> HashMap<String, String> {
 pub fn hostname() -> &'static str {
     static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     NAME.get_or_init(|| {
-        let out = Command::new("hostname").output().ok().filter(|o| o.status.success());
+        let out = crate::platform::command("hostname").output().ok().filter(|o| o.status.success());
         out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()
     })
 }

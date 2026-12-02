@@ -7,7 +7,7 @@
 //! nothing is run. Sessions the app starts get the same PATH, so what was found also starts.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::RwLock;
 use std::time::Duration;
 
@@ -122,7 +122,7 @@ pub fn login_shell_path(shell: &str, timeout: Duration) -> Option<String> {
         return (!path.is_empty()).then_some(path);
     }
     let script = format!("printf '%s%s%s' '{START}' \"$PATH\" '{END}'");
-    let mut command = Command::new(shell);
+    let mut command = crate::platform::command(shell);
     command
         .args(["-ilc", &script])
         .stdin(Stdio::null())

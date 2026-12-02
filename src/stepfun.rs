@@ -41,7 +41,7 @@ pub fn run(args: &[String]) -> Res<()> {
     if std::env::var_os("STEP_API_KEY").is_none_or(|key| key.is_empty()) {
         // Re-enter only after the vault has supplied the environment. No credential appears in argv or files.
         let vault = PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/bin/hk");
-        let mut cmd = Command::new(vault);
+        let mut cmd = crate::platform::command(vault);
         cmd.args(["run", "StepFun · BC Agents", "--"]).arg(&executable).arg("stepfun").args(args);
         return execute(cmd);
     }
@@ -52,7 +52,7 @@ pub fn run(args: &[String]) -> Res<()> {
     let extension = home.join("extension.mjs");
     crate::app_session::write_atomic(&home.join("catalog.json"), MODELS)?;
     crate::app_session::write_atomic(&extension, EXTENSION)?;
-    let mut cmd = Command::new("node");
+    let mut cmd = crate::platform::command("node");
     cmd.arg(runtime).args(["--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes"])
         .arg("--extension").arg(extension).args(["--provider", "stepfun", "--model", "step-3.7-flash"])
         .arg("--session-dir").arg(&sessions)

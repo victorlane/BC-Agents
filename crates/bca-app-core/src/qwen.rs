@@ -6,7 +6,7 @@ use crate::limits::{secs, utc_seconds, VendorLimits, Window};
 use serde::Serialize;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, SystemTime};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -223,7 +223,7 @@ const OUTPUT_LIMIT: usize = 1024 * 1024;
 /// Run the report call without letting a stalled client hold the reader thread: both outputs are read to
 /// the end, and on timeout the client's whole process group is killed and reaped.
 fn ask(program: &Path, timeout: Duration) -> Result<std::process::Output, String> {
-    let mut command = Command::new(program);
+    let mut command = bca::platform::command(program);
     command.args(["usage", "token-plan", "--output", "json"]).env_remove("BCA_ID").stdin(Stdio::null());
     let limits = bca::subprocess::Limits { timeout, max_bytes: OUTPUT_LIMIT, own_group: true };
     let out = bca::subprocess::run(&mut command, &limits).map_err(|e| match e.kind() {

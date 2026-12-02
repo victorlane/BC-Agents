@@ -439,7 +439,7 @@ mod tests {
     }
 
     fn assertions() -> String {
-        let out = std::process::Command::new("/usr/bin/pmset").args(["-g", "assertions"]).output().unwrap();
+        let out = bca::platform::command("/usr/bin/pmset").args(["-g", "assertions"]).output().unwrap();
         assert!(out.status.success());
         String::from_utf8(out.stdout).unwrap()
     }

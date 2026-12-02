@@ -144,7 +144,7 @@ pub fn handshake_models(line: &str) -> Option<Result<Vec<Value>, String>> {
 /// Runs `cli` just long enough to answer `initialize`, in an empty folder so no project settings apply.
 fn probe(cli: &str, dir: &Path) -> Result<Vec<Value>, String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("create {} failed: {e}", dir.display()))?;
-    let mut child = Command::new(cli)
+    let mut child = bca::platform::command(cli)
         .args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--setting-sources", "local"])
         .current_dir(dir)
         .stdin(Stdio::piped())
@@ -260,13 +260,13 @@ pub fn collect(scratch: &Path) -> Vec<AgentModels> {
     // An empty OPENCODE_CONFIG_CONTENT keeps opencode from writing a starter ~/.config/opencode/opencode.json.
     let oc_dir = scratch.join("opencode");
     let opencode = std::thread::spawn(move || {
-        let mut c = Command::new("opencode");
+        let mut c = bca::platform::command("opencode");
         c.arg("models").env("OPENCODE_CONFIG_CONTENT", "{}");
         listing(c, &oc_dir).and_then(|t| parse_opencode(&t))
     });
     let pi_dir = scratch.join("pi");
     let pi = std::thread::spawn(move || {
-        let mut c = Command::new("pi");
+        let mut c = bca::platform::command("pi");
         c.args(["--offline", "--list-models"]);
         listing(c, &pi_dir).and_then(|t| parse_pi(&t))
     });
@@ -378,12 +378,12 @@ model = "fast"
     fn a_listing_reads_both_outputs_and_a_stalled_one_takes_its_children_along() {
         let root = std::env::temp_dir().join(format!("bca-models-listing-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        let mut chatty = Command::new("/bin/sh");
+        let mut chatty = bca::platform::command("/bin/sh");
         chatty.arg("-c").arg("head -c 300000 /dev/zero >&2; echo a/b");
         assert_eq!(listing_within(chatty, &root, Duration::from_secs(10)).unwrap(), "a/b\n");
 
         let child = root.join("child");
-        let mut stalled = Command::new("/bin/sh");
+        let mut stalled = bca::platform::command("/bin/sh");
         stalled.arg("-c").arg(format!("sleep 30 & echo $! > '{}'; wait", child.display()));
         let err = listing_within(stalled, &root, Duration::from_millis(500)).unwrap_err();
         assert!(err.contains("/bin/sh"), "{err}");

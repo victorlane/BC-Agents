@@ -707,7 +707,7 @@ elif a[0]=='send-keys':
 "##).unwrap();
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-            let result = std::process::Command::new(std::env::current_exe().unwrap())
+            let result = bca::platform::command(std::env::current_exe().unwrap())
                 .args(["--exact", "taskgoals::tests::welcome_first_prompt_submits_even_when_codex_folds_the_paste", "--nocapture"])
                 .env(CHILD, "1").env("BCA_HOME", &cfg.home).env("BCA_TMUX", &fake)
                 .env("BCA_SOCKET", "goals-fixture").output().unwrap();
@@ -744,7 +744,7 @@ elif a[0]=='send-keys':
         const CHILD: &str = "BCA_GOAL_CONCURRENCY_TEST";
         if std::env::var_os(CHILD).is_none() {
             let (cfg, _) = fixture("concurrency-env");
-            let result = std::process::Command::new(std::env::current_exe().unwrap())
+            let result = bca::platform::command(std::env::current_exe().unwrap())
                 .args(["--exact", "taskgoals::tests::concurrent_goal_changes_keep_rows_and_known_members_without_blocking_input", "--nocapture"])
                 .env(CHILD, "1").env("BCA_HOME", &cfg.home).env("CODEX_HOME", cfg.home.join("codex"))
                 .output().unwrap();

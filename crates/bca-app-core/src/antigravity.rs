@@ -140,7 +140,7 @@ fn passive_command(cli: &Path, directory: &Path) -> Result<Command, String> {
     let mut paths = vec![directory.to_path_buf()];
     paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()));
     let path = std::env::join_paths(paths).map_err(|_| crate::tr("无法设置 Antigravity 读取路径", "Could not set the Antigravity read path"))?;
-    let mut command = Command::new(cli);
+    let mut command = bca::platform::command(cli);
     command.current_dir(directory).env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
         .env("BROWSER", directory.join("open")).env("PATH", path);
     Ok(command)
@@ -219,11 +219,11 @@ mod tests {
 
     #[test]
     fn command_timeout_and_output_limit_are_bounded() {
-        let mut slow = Command::new("/bin/sh"); slow.args(["-c","sleep 5"]);
+        let mut slow = bca::platform::command("/bin/sh"); slow.args(["-c","sleep 5"]);
         let start = Instant::now();
         assert_eq!(run_command(slow,Duration::from_millis(100)).unwrap_err(),"Antigravity 读取超时");
         assert!(start.elapsed() < Duration::from_secs(2));
-        let mut huge = Command::new("/usr/bin/head"); huge.args(["-c","1048577","/dev/zero"]);
+        let mut huge = bca::platform::command("/usr/bin/head"); huge.args(["-c","1048577","/dev/zero"]);
         assert_eq!(run_command(huge,Duration::from_secs(3)).unwrap_err(),"Antigravity 输出过大");
     }
 

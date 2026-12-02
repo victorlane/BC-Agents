@@ -268,8 +268,8 @@ fn xml(s: &str) -> String { s.replace('&', "&amp;").replace('<', "&lt;").replace
 
 fn run(program: &str, args: &[&str], bounded: bool) -> Result<String, String> {
     use std::io::Read;
-    use std::process::{Command, Stdio};
-    let mut command = Command::new(program);
+    use std::process::Stdio;
+    let mut command = bca::platform::command(program);
     command.args(args).env("LANG", "C").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(unix)]
     { use std::os::unix::process::CommandExt; command.process_group(0); }

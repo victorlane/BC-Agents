@@ -114,7 +114,7 @@ fn terminal_part() -> TerminalPart {
         Ok(exe) => exe,
         Err(e) => return failed(e.to_string()),
     };
-    let mut cmd = std::process::Command::new(exe);
+    let mut cmd = crate::platform::command(exe);
     cmd.args(["status", TERMINAL_PART_ARG]).env("BCA_HOME", &home).env("BCA_SOCKET", "bca").stdin(std::process::Stdio::null());
     let limits = crate::subprocess::Limits { timeout: TERMINAL_DEADLINE, max_bytes: 4 * 1024 * 1024, own_group: true };
     let out = match crate::subprocess::run(&mut cmd, &limits) {

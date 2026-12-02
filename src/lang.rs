@@ -153,7 +153,7 @@ fn system_apple_languages() -> Option<String> {
     if !cfg!(target_os = "macos") {
         return None;
     }
-    let out = std::process::Command::new("/usr/bin/defaults").args(["read", "-g", "AppleLanguages"])
+    let out = crate::platform::command("/usr/bin/defaults").args(["read", "-g", "AppleLanguages"])
         .stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }

@@ -17,7 +17,7 @@ use crate::tasks::{self, Changed, Pick, TaskFile, Tasks};
 use crate::{clis, daily, files, goals, layout, models, notify, pm, projects, resources, seen, session, stale, taskgoals};
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
@@ -599,7 +599,7 @@ pub fn cli_notice(bin: &str, reported: std::io::Result<std::process::Output>) ->
 /// `<bin> version`, given at most 10 s: a CLI that hangs reads as one that does not run.
 fn cli_version(bin: &str) -> std::io::Result<std::process::Output> {
     let limits = bca::subprocess::Limits { timeout: Duration::from_secs(10), max_bytes: 4096, own_group: true };
-    let out = bca::subprocess::run(Command::new(bin).arg("version").stdin(Stdio::null()), &limits)?;
+    let out = bca::subprocess::run(bca::platform::command(bin).arg("version").stdin(Stdio::null()), &limits)?;
     let status = out.status.ok_or_else(|| std::io::Error::new(std::io::ErrorKind::TimedOut, "no answer within 10 s"))?;
     Ok(std::process::Output { status, stdout: out.stdout, stderr: out.stderr })
 }
@@ -612,17 +612,17 @@ mod tests {
     #[test]
     #[cfg_attr(windows, ignore = "uses the POSIX echo and false programs")]
     fn only_a_cli_built_from_this_source_passes_without_a_notice() {
-        assert_eq!(cli_notice("bca", Command::new("echo").arg(bca::SOURCE).output()), None);
-        let other = cli_notice("/x/bca", Command::new("echo").arg("0000000000000000").output()).unwrap();
+        assert_eq!(cli_notice("bca", bca::platform::command("echo").arg(bca::SOURCE).output()), None);
+        let other = cli_notice("/x/bca", bca::platform::command("echo").arg("0000000000000000").output()).unwrap();
         assert!(other.contains("/x/bca") && other.contains("不是同一版"));
         // A CLI from before `version` existed rejects the command.
-        assert!(cli_notice("bca", Command::new("false").output()).unwrap().contains("不是同一版"));
-        assert!(cli_notice("/no/such/bca", Command::new("/no/such/bca").output()).unwrap().contains("运行不了"));
+        assert!(cli_notice("bca", bca::platform::command("false").output()).unwrap().contains("不是同一版"));
+        assert!(cli_notice("/no/such/bca", bca::platform::command("/no/such/bca").output()).unwrap().contains("运行不了"));
     }
 
     #[test]
     fn a_cli_that_does_not_run_gets_a_notice() {
-        let missing = Command::new("/no/such/bca-app-core-cli").output();
+        let missing = bca::platform::command("/no/such/bca-app-core-cli").output();
         assert!(cli_notice("/no/such/bca", missing).unwrap().contains("运行不了"));
     }
 }

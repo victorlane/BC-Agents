@@ -5,10 +5,10 @@ use std::process::Command;
 
 /// The frontmost app's pid, read fresh through LaunchServices (`lsappinfo`), not a cached AppKit value.
 pub fn frontmost_pid() -> Option<i32> {
-    let front = Command::new("/usr/bin/lsappinfo").arg("front").output().ok()?;
+    let front = crate::platform::command("/usr/bin/lsappinfo").arg("front").output().ok()?;
     let asn = String::from_utf8_lossy(&front.stdout).trim().to_string();
     if !asn.starts_with("ASN:") { return None; }
-    let info = Command::new("/usr/bin/lsappinfo").args(["info", "-only", "pid", &asn]).output().ok()?;
+    let info = crate::platform::command("/usr/bin/lsappinfo").args(["info", "-only", "pid", &asn]).output().ok()?;
     parse_pid(&String::from_utf8_lossy(&info.stdout))
 }
 
@@ -26,7 +26,7 @@ fn parse_pid(info: &str) -> Option<i32> {
 /// Whether `pid` is a browser that an automation driver started (Playwright passes `--remote-debugging-pipe`),
 /// never the person's own Chrome, which they start without it.
 pub fn is_automation_browser(pid: i32) -> bool {
-    Command::new("/bin/ps").args(["-o", "args=", "-p", &pid.to_string()]).output().ok()
+    crate::platform::command("/bin/ps").args(["-o", "args=", "-p", &pid.to_string()]).output().ok()
         .is_some_and(|out| is_automation_args(&String::from_utf8_lossy(&out.stdout)))
 }
 

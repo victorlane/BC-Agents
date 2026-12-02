@@ -210,7 +210,7 @@ impl App {
         {
             return branch.clone();
         }
-        let out = Command::new("git").args(["-C", cwd, "branch", "--show-current"]).output().ok();
+        let out = crate::platform::command("git").args(["-C", cwd, "branch", "--show-current"]).output().ok();
         let branch = out
             .filter(|o| o.status.success())
             .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
@@ -424,6 +424,12 @@ pub fn run() -> Res<()> {
     ratatui::restore();
     match result? {
         LoopEnd::Quit => Ok(()),
+        // Windows has no exec: a restarted sidebar would run as a child of this one, in the same pane, and a file that
+        // keeps changing (an install in progress) could stack them. Ask for a restart instead.
+        LoopEnd::Upgraded if cfg!(windows) => {
+            println!("{}", crate::lang::tr("BC Agents 已更新，请重新打开工作台（bca workbench）。", "BC Agents was updated: reopen the workbench (bca workbench)."));
+            Ok(())
+        }
         LoopEnd::Upgraded => {
             let err = crate::platform::exec(Command::new(&bca).arg("sidebar"));
             Err(crate::trf!("换新版侧栏失败: {err}", "Could not restart the sidebar on the new version: {err}"))

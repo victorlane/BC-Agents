@@ -7,7 +7,7 @@ use crate::tmux::{find_tmux_bin, run_command};
 use serde_json::Value;
 use std::fs::OpenOptions;
 use std::io::{Read, Write};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 const LAST_MESSAGE_CHARS: usize = 300;
 const WAITING_FOR_CHARS: usize = 200;
@@ -465,7 +465,7 @@ fn announce_status(status: Status) -> Res<()> {
         pane = qualified;
     }
     let socket = tmux_var.split(',').next().unwrap_or_default();
-    let mut cmd = Command::new(find_tmux_bin());
+    let mut cmd = crate::platform::command(find_tmux_bin());
     // psmux (Windows) cannot be reached by socket path; its `TMUX` path ends in the server's `-L` name.
     let (flag, socket) = if cfg!(windows) { ("-L", socket.rsplit(['/', '\\']).next().unwrap_or(socket)) } else { ("-S", socket) };
     cmd.args([flag, socket, "set-option", crate::tmux::USER_PANE_SCOPE, "-t", &pane, "@bca_status", status.name()]).stdin(Stdio::null());

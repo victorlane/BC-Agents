@@ -120,7 +120,7 @@ pub fn running_bundle_id() -> Option<String> {
     if !plist.is_file() {
         return None;
     }
-    let out = std::process::Command::new("/usr/bin/plutil")
+    let out = bca::platform::command("/usr/bin/plutil")
         .args(["-extract", "CFBundleIdentifier", "raw", "-o", "-"])
         .arg(&plist)
         .output()

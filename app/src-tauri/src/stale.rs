@@ -10,7 +10,6 @@
 //! install only produce the notice.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{Duration, SystemTime};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -92,7 +91,7 @@ pub fn plan(procs: &[Proc], changed: Option<bool>, installed_at: SystemTime, ter
 
 /// The leaf signing authority (`Developer ID Application: …`, `Apple Development: …`) or `adhoc`.
 fn signer(bundle: &Path) -> Option<String> {
-    let out = Command::new("/usr/bin/codesign").arg("-dvv").arg(bundle).output().ok()?;
+    let out = bca::platform::command("/usr/bin/codesign").arg("-dvv").arg(bundle).output().ok()?;
     let text = String::from_utf8_lossy(&out.stderr);
     if let Some(a) = text.lines().find_map(|l| l.strip_prefix("Authority=")) {
         return Some(a.trim().to_string());
@@ -114,14 +113,14 @@ fn bundle_of(exe: &Path) -> Option<PathBuf> {
 }
 
 fn processes() -> Vec<Proc> {
-    let Ok(out) = Command::new("/bin/ps").args(["-xo", "pid=,ppid=,etime=,command="]).output() else { return vec![] };
+    let Ok(out) = bca::platform::command("/bin/ps").args(["-xo", "pid=,ppid=,etime=,command="]).output() else { return vec![] };
     let now = SystemTime::now();
     String::from_utf8_lossy(&out.stdout).lines().filter_map(|l| parse_ps_line(l, now)).collect()
 }
 
 fn terminal_server_pid(socket: &str) -> Option<i32> {
     let tmux = bca::tmux::tmux_bin_for(socket);
-    let out = Command::new(tmux).args(["-L", socket, "display-message", "-p", "#{pid}"]).output().ok()?;
+    let out = bca::platform::command(tmux).args(["-L", socket, "display-message", "-p", "#{pid}"]).output().ok()?;
     if !out.status.success() {
         return None;
     }
@@ -142,7 +141,7 @@ fn record_file(home: &Path) -> PathBuf {
 
 fn terminal_chats(socket: &str) -> usize {
     let tmux = bca::tmux::tmux_bin_for(socket);
-    Command::new(tmux).args(["-L", socket, "list-sessions", "-F", "x"]).output()
+    bca::platform::command(tmux).args(["-L", socket, "list-sessions", "-F", "x"]).output()
         .map(|o| String::from_utf8_lossy(&o.stdout).lines().count()).unwrap_or(0)
 }
 
@@ -156,7 +155,7 @@ fn act(p: &Plan) {
     if p.restart_remote {
         let uid = bca::platform::user_id();
         let target = format!("gui/{uid}/eu.bmlabs.bcagents.remote");
-        let _ = Command::new("/bin/launchctl").args(["kickstart", "-k", &target]).output();
+        let _ = bca::platform::command("/bin/launchctl").args(["kickstart", "-k", &target]).output();
     }
 }
 
@@ -203,7 +202,7 @@ pub fn restart_terminal_server(home: &Path, socket: &str) -> Result<(), String> 
     }
     let tmux = bca::tmux::tmux_bin_for(socket);
     if terminal_server_pid(socket).is_some() {
-        let out = Command::new(tmux).args(["-L", socket, "kill-server"]).output().map_err(|e| e.to_string())?;
+        let out = bca::platform::command(tmux).args(["-L", socket, "kill-server"]).output().map_err(|e| e.to_string())?;
         if !out.status.success() {
             return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
         }

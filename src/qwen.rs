@@ -67,7 +67,7 @@ pub fn program() -> std::ffi::OsString {
 pub fn run(args: &[String]) -> Res<()> {
     let program = program();
     if args.len() == 1 && matches!(args[0].as_str(), "--help" | "-h" | "--version" | "-v") {
-        let mut cmd = Command::new(program);
+        let mut cmd = crate::platform::command(program);
         cmd.args(args);
         return execute(cmd);
     }
@@ -84,7 +84,7 @@ pub fn run(args: &[String]) -> Res<()> {
     let file_key = if env_key_missing { key_from_env_file() } else { None };
     if env_key_missing && file_key.is_none() {
         let vault = PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/bin/hk");
-        let mut cmd = Command::new(vault);
+        let mut cmd = crate::platform::command(vault);
         cmd.args(["run", "Qwen · BC Agents", "--"]).arg(executable).arg("qwen").args(args);
         return execute(cmd);
     }
@@ -92,7 +92,7 @@ pub fn run(args: &[String]) -> Res<()> {
     std::fs::create_dir_all(&home).map_err(|e| e.to_string())?;
     let config = home.join("bca-settings.json");
     write_settings(&config, &serde_json::to_string_pretty(&settings(&executable.to_string_lossy())).map_err(|e| e.to_string())?)?;
-    let mut cmd = Command::new(program);
+    let mut cmd = crate::platform::command(program);
     if let Some(key) = &file_key {
         cmd.env("DASHSCOPE_API_KEY", key);
     }

@@ -11,7 +11,7 @@ use std::{
     fs,
     io::Read,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Stdio,
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -275,7 +275,7 @@ fn spotlight_query(q: &Query) -> String {
 
 fn spotlight(roots: &Roots, q: &Query, out: &mut Vec<Found>) -> Option<String> {
     if q.words.is_empty() { return None; }
-    let mut child = Command::new("/usr/bin/mdfind")
+    let mut child = crate::platform::command("/usr/bin/mdfind")
         .args(["-onlyin", &roots.home.to_string_lossy(), &spotlight_query(q)])
         .stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let mut stdout = child.stdout.take()?;

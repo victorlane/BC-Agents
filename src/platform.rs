@@ -547,6 +547,30 @@ mod win {
 // ---------------------------------------------------------------------------------------------------------------
 // Processes.
 
+/// Windows: `CREATE_NO_WINDOW`. A console program started by a process without a console (the desktop apps, psmux's
+/// server) otherwise gets a visible console window of its own, one per call: a stream of empty windows while the
+/// app polls tmux and the CLI.
+#[cfg(windows)]
+pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// A `Command` for a background helper (tmux, git, the CLI, probes): on Windows it never opens a console window.
+/// Interactive programs that need the caller's console (`tmux attach` in a terminal) use `Command::new` instead.
+pub fn command<S: AsRef<std::ffi::OsStr>>(program: S) -> Command {
+    let mut cmd = Command::new(program);
+    hide_console(&mut cmd);
+    cmd
+}
+
+/// Marks `cmd` as windowless on Windows (see [`command`]); nothing elsewhere.
+pub fn hide_console(cmd: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
 /// Runs `cmd` in place of this process. Unix replaces the process image; Windows has no `exec`, so the child runs
 /// with this process's console and this process exits with its code. Returns only on failure.
 pub fn exec(cmd: &mut Command) -> io::Error {

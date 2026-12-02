@@ -352,7 +352,7 @@ fn io_failure(what: &str, e: std::io::Error) -> Failure {
 }
 
 fn curl() -> Command {
-    Command::new(if Path::new("/usr/bin/curl").is_file() { "/usr/bin/curl" } else { "curl" })
+    crate::platform::command(if Path::new("/usr/bin/curl").is_file() { "/usr/bin/curl" } else { "curl" })
 }
 
 /// curl's exit codes for a network that is not there (no DNS, no connection, a timeout, TLS cut off).
@@ -498,14 +498,14 @@ fn install_version(layout: &Layout, opts: &Options, version: &str) -> Result<(),
             return Err(Failure::Checksum { file, expected, actual });
         }
         let tar = if Path::new("/usr/bin/tar").is_file() { "/usr/bin/tar" } else { "tar" };
-        let listing = Command::new(tar).arg("-tzf").arg(&tarball).stdin(Stdio::null()).output().map_err(|e| Failure::Other(format!("tar: {e}")))?;
+        let listing = crate::platform::command(tar).arg("-tzf").arg(&tarball).stdin(Stdio::null()).output().map_err(|e| Failure::Other(format!("tar: {e}")))?;
         if !listing.status.success() {
             return Err(Failure::Other(format!("tar: {}", String::from_utf8_lossy(&listing.stderr).trim())));
         }
         entries_inside(&String::from_utf8_lossy(&listing.stdout), &stem).map_err(Failure::Other)?;
         let unpacked = scratch.0.join("unpacked");
         fs::create_dir_all(&unpacked).map_err(|e| io_failure("mkdir", e))?;
-        let out = Command::new(tar)
+        let out = crate::platform::command(tar)
             .arg("-xzf")
             .arg(&tarball)
             .arg("-C")
@@ -526,7 +526,7 @@ fn install_version(layout: &Layout, opts: &Options, version: &str) -> Result<(),
                 "{stem}/bin/node in the download is not a regular file inside its folder; it was not run"
             )));
         }
-        let says = Command::new(&node).arg("--version").stdin(Stdio::null()).stderr(Stdio::null()).output().ok();
+        let says = crate::platform::command(&node).arg("--version").stdin(Stdio::null()).stderr(Stdio::null()).output().ok();
         let said = says.filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
         if said.as_deref() != Some(version) {
             return Err(Failure::Other(crate::trf!(
@@ -792,7 +792,7 @@ mod tests {
         fs::write(work.join(&stem).join("LICENSE"), "MIT").unwrap();
         let more = tweak(work, &work.join(&stem));
         let out = work.join("t.tar.gz");
-        assert!(Command::new("tar").arg("-czf").arg(&out).arg("-C").arg(work).arg(&stem).args(&more).status().unwrap().success());
+        assert!(crate::platform::command("tar").arg("-czf").arg(&out).arg("-C").arg(work).arg(&stem).args(&more).status().unwrap().success());
         let bytes = fs::read(&out).unwrap();
         fs::remove_dir_all(work.join(&stem)).unwrap();
         for extra in more {

@@ -9,7 +9,6 @@ use crate::menu::record_recent;
 use crate::status::Status;
 use crate::tmux::{Tmux, run_command};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -373,7 +372,7 @@ fn pane_owner(tmux: &Tmux, pane: &str) -> Option<String> {
         Err(_) if cfg!(windows) => return None,
         // macOS has no /proc: `ps -E` prints the command followed by its environment.
         Err(_) => {
-            let mut ps = Command::new("ps");
+            let mut ps = crate::platform::command("ps");
             ps.args(["-E", "-ww", "-o", "command=", "-p", &pid.to_string()]);
             run_command(ps).ok()?.split_whitespace().map(str::to_string).collect()
         }
@@ -806,7 +805,7 @@ mod tests {
         assert_eq!(read_optional_text(&link).unwrap().as_deref(), Some("1234"));
         assert_eq!(read_bounded_record(&regular, 3, "too large").unwrap_err().to_string(), "too large");
         let pipe = dir.join("pipe");
-        assert!(Command::new("mkfifo").arg(&pipe).status().unwrap().success());
+        assert!(crate::platform::command("mkfifo").arg(&pipe).status().unwrap().success());
         let (done, result) = mpsc::channel();
         let target = pipe.clone();
         std::thread::spawn(move || { let _ = done.send((read_bounded_record(&target, 4, "too large"), read_optional_text(&target))); });

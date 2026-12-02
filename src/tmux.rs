@@ -111,7 +111,7 @@ impl Tmux {
     }
 
     fn command(&self) -> Command {
-        let mut cmd = Command::new(&self.bin);
+        let mut cmd = crate::platform::command(&self.bin);
         cmd.arg("-L").arg(&self.socket).arg("-f").arg(&self.conf);
         cmd
     }
@@ -190,7 +190,10 @@ impl Tmux {
 
     /// 用 attach 替换当前进程；只在失败时返回错误。清掉 `TMUX` 以允许从别的 tmux 里嵌套打开。
     pub fn exec_attach(&self) -> String {
-        let err = crate::platform::exec(self.command().args(["attach", "-t", &format!("={SESSION}")]).env_remove("TMUX"));
+        // Interactive: the attach client takes over this terminal, so no hidden-console flags (`platform::command`).
+        let mut cmd = Command::new(&self.bin);
+        cmd.arg("-L").arg(&self.socket).arg("-f").arg(&self.conf);
+        let err = crate::platform::exec(cmd.args(["attach", "-t", &format!("={SESSION}")]).env_remove("TMUX"));
         crate::trf!("无法 attach tmux: {err}", "Could not attach tmux: {err}")
     }
 

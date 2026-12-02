@@ -56,7 +56,7 @@ pub fn read_todos(root: &Path) -> Result<Vec<TodoRow>, String> {
     if !db.is_file() {
         return Ok(Vec::new());
     }
-    let out = std::process::Command::new(if cfg!(windows) { "sqlite3" } else { "/usr/bin/sqlite3" })
+    let out = bca::platform::command(if cfg!(windows) { "sqlite3" } else { "/usr/bin/sqlite3" })
         .args(["-readonly", "-json"])
         .arg(&db)
         .arg(TODO_SQL)
@@ -183,7 +183,7 @@ mod tests {
     fn todo_fixture(name: &str, sql: &str) -> PathBuf {
         let root = std::env::temp_dir().join(format!("bca-todos-{name}-{}", std::process::id()));
         std::fs::create_dir_all(root.join(".data")).unwrap();
-        let out = std::process::Command::new(if cfg!(windows) { "sqlite3" } else { "/usr/bin/sqlite3" })
+        let out = bca::platform::command(if cfg!(windows) { "sqlite3" } else { "/usr/bin/sqlite3" })
             .arg(root.join(".data/tasks.db"))
             .arg(sql)
             .output()

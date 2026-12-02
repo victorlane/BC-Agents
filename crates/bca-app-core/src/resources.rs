@@ -89,7 +89,7 @@ fn web_helpers(_owner: i32, _procs: &Procs) -> Vec<i32> {
 /// WebKit's helper processes working for `owner`.
 #[cfg(target_os = "macos")]
 fn web_helpers(owner: i32, procs: &Procs) -> Vec<i32> {
-    let ps = Command::new("pgrep").args(["-f", "com.apple.WebKit"]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
+    let ps = bca::platform::command("pgrep").args(["-f", "com.apple.WebKit"]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
     ps.unwrap_or_default()
         .lines()
         .filter_map(|l| l.trim().parse::<i32>().ok())

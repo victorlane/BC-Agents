@@ -97,7 +97,7 @@ mod tests {
     fn run(home: &Path, user: Option<&str>, input: &str) -> (String, i32) {
         let script = home.join("statusline.sh");
         std::fs::write(&script, script_text(home, user)).unwrap();
-        let mut child = Command::new("sh").arg(&script).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let mut child = crate::platform::command("sh").arg(&script).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
         child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
         let out = child.wait_with_output().unwrap();
         (String::from_utf8(out.stdout).unwrap(), out.status.code().unwrap())
