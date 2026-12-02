@@ -192,13 +192,13 @@ pub struct TerminalView {
 impl TerminalView {
     pub fn new(session: Session, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
-        window.focus(&focus);
+        window.focus(&focus, cx);
         // Repaint when output arrives: the reader thread signals, a foreground task drains the signals.
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_millis(8)).await;
                 let Some(alive) = this.upgrade() else { break };
-                let changed = alive.update(cx, |view, cx| {
+                alive.update(cx, |view, cx| {
                     let mut any = false;
                     while view.session.dirty.try_recv().is_ok() {
                         any = true;
@@ -206,11 +206,7 @@ impl TerminalView {
                     if any {
                         cx.notify();
                     }
-                    any
                 });
-                if changed.is_err() {
-                    break;
-                }
             }
         })
         .detach();

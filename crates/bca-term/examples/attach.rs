@@ -3,11 +3,11 @@
 //! `cargo run --example attach -- <socket> <target>`, e.g. `-- bca-app =claude-SAN`. Without arguments it starts a
 //! plain shell instead (PowerShell on Windows, $SHELL elsewhere).
 use bca_term::{GridSize, Session, TerminalView};
-use gpui::{App, Application, Bounds, WindowBounds, WindowOptions, prelude::*, px, size};
+use gpui::{App, Bounds, WindowBounds, WindowOptions, prelude::*, px, size};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    Application::new().run(move |cx: &mut App| {
+    gpui_platform::application().run(move |cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(1100.), px(700.)), cx);
         let options = WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), ..Default::default() };
         let args = args.clone();

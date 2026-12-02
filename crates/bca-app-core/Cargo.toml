@@ -1,0 +1,11 @@
+[package]
+name = "bca-app-core"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "BC Agents app logic without a UI: tasks, layouts, projects, limits, notifications, power, search, setup."
+
+[dependencies]
+bca = { path = "../.." }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

@@ -12,3 +12,9 @@ serde_json = "1.0.154"
 # Already in the tree (through ratatui); checks the SHA-256 of the Node.js BC Agents downloads (node_runtime.rs).
 sha2 = "0.10"
 toml = "1.2"
+
+[workspace]
+members = [".", "crates/bca-term", "crates/bca-app-core", "crates/bca-ui"]
+# Built on their own: the Tauri app (kept until the native UI reaches parity) and the remote gateway.
+exclude = ["app/src-tauri", "remote", "remote/crypto"]
+resolver = "3"
