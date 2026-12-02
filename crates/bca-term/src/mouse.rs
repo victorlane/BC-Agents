@@ -112,16 +112,28 @@ mod tests {
         let m = |shift, alt, ctrl| KeyMods { shift, alt, ctrl };
         assert_eq!(sgr_report(MouseButtonCode::Left, MouseAction::Press, 0, 0, m(true, false, false)), b"\x1b[<4;1;1M");
         assert_eq!(sgr_report(MouseButtonCode::Left, MouseAction::Press, 0, 0, m(false, true, false)), b"\x1b[<8;1;1M");
-        assert_eq!(sgr_report(MouseButtonCode::Left, MouseAction::Press, 0, 0, m(false, false, true)), b"\x1b[<16;1;1M");
-        assert_eq!(sgr_report(MouseButtonCode::WheelUp, MouseAction::Press, 0, 0, m(true, true, true)), b"\x1b[<92;1;1M");
+        assert_eq!(
+            sgr_report(MouseButtonCode::Left, MouseAction::Press, 0, 0, m(false, false, true)),
+            b"\x1b[<16;1;1M"
+        );
+        assert_eq!(
+            sgr_report(MouseButtonCode::WheelUp, MouseAction::Press, 0, 0, m(true, true, true)),
+            b"\x1b[<92;1;1M"
+        );
     }
 
     #[test]
     fn normal_encoding() {
         let none = KeyMods::NONE;
         assert_eq!(normal_report(MouseButtonCode::Left, MouseAction::Press, 0, 0, none, false).unwrap(), b"\x1b[M !!");
-        assert_eq!(normal_report(MouseButtonCode::Left, MouseAction::Release, 0, 0, none, false).unwrap(), b"\x1b[M#!!");
-        assert_eq!(normal_report(MouseButtonCode::Left, MouseAction::Press, 222, 0, none, false).unwrap(), b"\x1b[M \xff!");
+        assert_eq!(
+            normal_report(MouseButtonCode::Left, MouseAction::Release, 0, 0, none, false).unwrap(),
+            b"\x1b[M#!!"
+        );
+        assert_eq!(
+            normal_report(MouseButtonCode::Left, MouseAction::Press, 222, 0, none, false).unwrap(),
+            b"\x1b[M \xff!"
+        );
         assert_eq!(normal_report(MouseButtonCode::Left, MouseAction::Press, 223, 0, none, false), None);
         let utf8 = normal_report(MouseButtonCode::Left, MouseAction::Press, 300, 0, none, true).unwrap();
         assert_eq!(&utf8[..4], b"\x1b[M ");

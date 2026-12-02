@@ -7,10 +7,11 @@ use crate::session::GridSize;
 use crate::view::{CellMetrics, Geometry, TerminalView};
 use alacritty_terminal::vte::ansi::{CursorShape, Rgb};
 use gpui::{
-    App, Bounds, BorderStyle, ContentMask, CursorStyle, DecorationRun, DispatchPhase, Element, LineLayout, ElementId, ElementInputHandler, Entity,
-    Font, FontStyle, FontWeight, GlobalElementId, Hitbox, HitboxBehavior, Hsla, InspectorElementId, LayoutId,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollEvent, ShapedLine, StrikethroughStyle, Style,
-    TextAlign, TextRun, UnderlineStyle, Window, fill, outline, point, px, relative, size,
+    App, BorderStyle, Bounds, ContentMask, CursorStyle, DecorationRun, DispatchPhase, Element, ElementId,
+    ElementInputHandler, Entity, Font, FontStyle, FontWeight, GlobalElementId, Hitbox, HitboxBehavior, Hsla,
+    InspectorElementId, LayoutId, LineLayout, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollEvent,
+    ShapedLine, StrikethroughStyle, Style, TextAlign, TextRun, UnderlineStyle, Window, fill, outline, point, px,
+    relative, size,
 };
 use std::sync::Arc;
 use std::time::Instant;
@@ -74,7 +75,13 @@ impl Element for TerminalElement {
         None
     }
 
-    fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, ()) {
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
         let mut style = Style::default();
         style.size.width = relative(1.).into();
         style.size.height = relative(1.).into();
@@ -141,23 +148,24 @@ impl Element for TerminalElement {
             lines.push(PaintLine { origin: at, layout, decorations: piece.decorations });
         }
 
-        let cursor_text = frame.cursor.as_ref().filter(|c| focused && c.shape == CursorShape::Block && !c.text.is_empty()).map(|c| {
-            let run = TextRun {
-                len: c.text.len(),
-                font: styled_font(&font, c.bold, c.italic),
-                color: hsla(c.text_color),
-                background_color: None,
-                underline: None,
-                strikethrough: None,
-            };
-            let shaped = text_system.shape_line(c.text.clone().into(), font_size, &[run], None);
-            let mut at = geometry.cell_bounds(c.row, c.col, c.cells).origin;
-            let slack = cell.width * c.cells as f32 - shaped.width;
-            if c.cells == 2 && slack > px(0.) {
-                at.x += slack / 2.;
-            }
-            (at, shaped)
-        });
+        let cursor_text =
+            frame.cursor.as_ref().filter(|c| focused && c.shape == CursorShape::Block && !c.text.is_empty()).map(|c| {
+                let run = TextRun {
+                    len: c.text.len(),
+                    font: styled_font(&font, c.bold, c.italic),
+                    color: hsla(c.text_color),
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                };
+                let shaped = text_system.shape_line(c.text.clone().into(), font_size, &[run], None);
+                let mut at = geometry.cell_bounds(c.row, c.col, c.cells).origin;
+                let slack = cell.width * c.cells as f32 - shaped.width;
+                if c.cells == 2 && slack > px(0.) {
+                    at.x += slack / 2.;
+                }
+                (at, shaped)
+            });
 
         let marked = (!marked_text.is_empty()).then(|| {
             let fg = hsla(theme.foreground);
@@ -213,7 +221,10 @@ impl Element for TerminalElement {
         let focus = self.view.read(cx).focus.clone();
         window.handle_input(&focus, ElementInputHandler::new(bounds, self.view.clone()), cx);
         self.register_mouse(&state.hitbox, window);
-        window.set_cursor_style(if state.link_hovered { CursorStyle::PointingHand } else { CursorStyle::IBeam }, &state.hitbox);
+        window.set_cursor_style(
+            if state.link_hovered { CursorStyle::PointingHand } else { CursorStyle::IBeam },
+            &state.hitbox,
+        );
 
         let geometry = state.geometry;
         let cell = geometry.cell;
@@ -224,7 +235,8 @@ impl Element for TerminalElement {
                 window.paint_quad(fill(geometry.cell_bounds(bg.row, bg.col, bg.cols), hsla(bg.color)));
             }
             for line in &state.lines {
-                let _ = line.layout.paint(line.origin, line_height, TextAlign::Left, None, &line.decorations, window, cx);
+                let _ =
+                    line.layout.paint(line.origin, line_height, TextAlign::Left, None, &line.decorations, window, cx);
             }
 
             if let Some(cursor) = &state.frame.cursor {
@@ -242,7 +254,9 @@ impl Element for TerminalElement {
                             let _ = line.paint(*at, line_height, TextAlign::Left, None, window, cx);
                         }
                     }
-                    CursorShape::Beam => window.paint_quad(fill(Bounds::new(cb.origin, size(bar, cb.size.height)), color)),
+                    CursorShape::Beam => {
+                        window.paint_quad(fill(Bounds::new(cb.origin, size(bar, cb.size.height)), color))
+                    }
                     CursorShape::Underline => window.paint_quad(fill(
                         Bounds::new(point(cb.origin.x, cb.origin.y + cb.size.height - bar), size(cb.size.width, bar)),
                         color,
@@ -256,7 +270,10 @@ impl Element for TerminalElement {
                 window.paint_quad(fill(Bounds::new(*at, size(width, line_height)), state.background));
                 let _ = line.paint(*at, line_height, TextAlign::Left, None, window, cx);
                 if state.focused {
-                    window.paint_quad(fill(Bounds::new(point(at.x + line.width, at.y), size(px(2.), line_height)), hsla(state.frame.cursor.as_ref().map(|c| c.color).unwrap_or(Rgb { r: 255, g: 255, b: 255 }))));
+                    window.paint_quad(fill(
+                        Bounds::new(point(at.x + line.width, at.y), size(px(2.), line_height)),
+                        hsla(state.frame.cursor.as_ref().map(|c| c.color).unwrap_or(Rgb { r: 255, g: 255, b: 255 })),
+                    ));
                 }
             }
         });
@@ -352,7 +369,8 @@ fn merge_chunks(frame: &FrameLayout, fonts: &[Font; 4]) -> Vec<Piece> {
             let gap = chunk.col - (p.col + p.cells);
             if gap > 0 {
                 p.text.extend(std::iter::repeat_n(' ', gap));
-                let blank = DecorationRun { len: gap as u32, underline: None, strikethrough: None, ..decoration.clone() };
+                let blank =
+                    DecorationRun { len: gap as u32, underline: None, strikethrough: None, ..decoration.clone() };
                 p.push(gap, font, blank);
             }
             p.text.push_str(&chunk.text);
@@ -423,7 +441,8 @@ mod tests {
         p.advance(&mut t, input.as_bytes());
         let frame = layout_frame(&t, &TermTheme::default(), None);
         let f = gpui::font("Mono");
-        let fonts = [f.clone(), styled_font(&f, true, false), styled_font(&f, false, true), styled_font(&f, true, true)];
+        let fonts =
+            [f.clone(), styled_font(&f, true, false), styled_font(&f, false, true), styled_font(&f, true, true)];
         merge_chunks(&frame, &fonts).into_iter().map(|p| p.runs.iter().map(|r| r.len).collect()).collect()
     }
 
@@ -439,7 +458,10 @@ mod tests {
         let frame = layout_frame(&t, &TermTheme::default(), None);
         let f = gpui::font("Mono");
         let fonts = [f.clone(), f.clone(), f.clone(), f];
-        merge_chunks(&frame, &fonts).into_iter().map(|p| (p.row, p.col, p.wide, p.text, p.decorations.iter().map(|r| r.len as usize).collect())).collect()
+        merge_chunks(&frame, &fonts)
+            .into_iter()
+            .map(|p| (p.row, p.col, p.wide, p.text, p.decorations.iter().map(|r| r.len as usize).collect()))
+            .collect()
     }
 
     #[test]

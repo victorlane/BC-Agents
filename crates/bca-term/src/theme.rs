@@ -84,7 +84,9 @@ impl TermTheme {
             NamedColor::Foreground | NamedColor::BrightForeground => over.unwrap_or(self.foreground),
             NamedColor::Background => over.unwrap_or(self.background),
             NamedColor::Cursor => over.unwrap_or(self.cursor),
-            NamedColor::DimForeground => over.unwrap_or_else(|| dim(colors[NamedColor::Foreground].unwrap_or(self.foreground), self.background)),
+            NamedColor::DimForeground => {
+                over.unwrap_or_else(|| dim(colors[NamedColor::Foreground].unwrap_or(self.foreground), self.background))
+            }
             n if (n as usize) < 16 => over.unwrap_or_else(|| self.palette(n as u8)),
             // DimBlack..DimWhite: the normal colour faded towards the background.
             n => {

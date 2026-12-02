@@ -90,6 +90,9 @@ pub(crate) struct HoveredLink {
     pub target: String,
 }
 
+/// Called after each painted frame with its layout and the paint time (benchmarks, probes).
+pub type PaintHook = Box<dyn FnMut(&FrameLayout, Instant)>;
+
 /// Time spent on the last frame, for benchmarks.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FrameTiming {
@@ -132,7 +135,7 @@ pub struct TerminalView {
     _signals: Task<()>,
     _subscriptions: Vec<gpui::Subscription>,
 
-    pub(crate) paint_hook: Option<Box<dyn FnMut(&FrameLayout, Instant)>>,
+    pub(crate) paint_hook: Option<PaintHook>,
     pub(crate) last_frame: FrameTiming,
 }
 
@@ -219,7 +222,13 @@ impl TerminalView {
     }
 
     /// Font family and size; `line_height` `None` derives it from the size.
-    pub fn set_font(&mut self, family: impl Into<gpui::SharedString>, size: Pixels, line_height: Option<Pixels>, cx: &mut Context<Self>) {
+    pub fn set_font(
+        &mut self,
+        family: impl Into<gpui::SharedString>,
+        size: Pixels,
+        line_height: Option<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
         self.font = font(family);
         self.font_size = size;
         self.line_height = line_height;
@@ -292,7 +301,7 @@ impl TerminalView {
 
     /// Called after every painted frame with its layout and the paint time; for benchmarks and probes.
     #[doc(hidden)]
-    pub fn set_paint_hook(&mut self, hook: Option<Box<dyn FnMut(&FrameLayout, Instant)>>) {
+    pub fn set_paint_hook(&mut self, hook: Option<PaintHook>) {
         self.paint_hook = hook;
     }
 
@@ -504,17 +513,20 @@ impl TerminalView {
 
     pub(crate) fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
-        let Some(geometry) = self.geometry else { return };
+        let Some(geometry) = self.geometry else {
+            return;
+        };
         let (row, col, side) = geometry.cell_at(event.position);
         let mods = event.modifiers;
 
-        if event.button == MouseButton::Left && link_modifier(mods) {
-            if let Some(link) = self.link_at(row, col) {
-                if let Some(on_open) = self.on_open.clone() {
-                    on_open(link.target);
-                }
-                return;
+        if event.button == MouseButton::Left
+            && link_modifier(mods)
+            && let Some(link) = self.link_at(row, col)
+        {
+            if let Some(on_open) = self.on_open.clone() {
+                on_open(link.target);
             }
+            return;
         }
 
         let mode = *self.session.term().lock().mode();
@@ -548,7 +560,9 @@ impl TerminalView {
 
     pub(crate) fn mouse_move(&mut self, event: &MouseMoveEvent, hovered: bool, cx: &mut Context<Self>) {
         self.mouse_position = Some(event.position);
-        let Some(geometry) = self.geometry else { return };
+        let Some(geometry) = self.geometry else {
+            return;
+        };
         let (row, col, side) = geometry.cell_at(event.position);
 
         if self.selecting {
@@ -615,14 +629,17 @@ impl TerminalView {
     }
 
     pub(crate) fn scroll(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
-        let Some(geometry) = self.geometry else { return };
+        let Some(geometry) = self.geometry else {
+            return;
+        };
         let lines = match event.delta {
             ScrollDelta::Lines(delta) => delta.y,
             ScrollDelta::Pixels(delta) => delta.y / geometry.cell.height,
         };
         let mode = *self.session.term().lock().mode();
         let to_program = !event.modifiers.shift
-            && (mode.intersects(TermMode::MOUSE_MODE) || mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL));
+            && (mode.intersects(TermMode::MOUSE_MODE)
+                || mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL));
         // Programs get one wheel event per notch (the platform reports a notch as several lines), as other
         // terminals send; local scrollback moves by lines.
         self.scroll_remainder += if to_program { lines / LINES_PER_NOTCH } else { lines };
@@ -653,11 +670,21 @@ impl TerminalView {
         }
     }
 
-    fn report_mouse(&self, button: MouseButtonCode, action: MouseAction, row: usize, col: usize, m: Modifiers, mode: TermMode) {
+    fn report_mouse(
+        &self,
+        button: MouseButtonCode,
+        action: MouseAction,
+        row: usize,
+        col: usize,
+        m: Modifiers,
+        mode: TermMode,
+    ) {
         let mods = KeyMods { ctrl: m.control, alt: m.alt, shift: m.shift };
         let bytes = if mode.contains(TermMode::SGR_MOUSE) {
             Some(sgr_report(button, action, col, row, mods))
-        } else if action == MouseAction::Release && matches!(button, MouseButtonCode::WheelUp | MouseButtonCode::WheelDown) {
+        } else if action == MouseAction::Release
+            && matches!(button, MouseButtonCode::WheelUp | MouseButtonCode::WheelDown)
+        {
             None
         } else {
             normal_report(button, action, col, row, mods, mode.contains(TermMode::UTF8_MOUSE))
@@ -692,7 +719,9 @@ impl TerminalView {
         }
 
         if let Some(link) = grid[line][Column(col)].hyperlink() {
-            let same = |c: usize| grid[line][Column(c)].hyperlink().is_some_and(|h| h.id() == link.id() && h.uri() == link.uri());
+            let same = |c: usize| {
+                grid[line][Column(c)].hyperlink().is_some_and(|h| h.id() == link.id() && h.uri() == link.uri())
+            };
             let mut start = col;
             while start > 0 && same(start - 1) {
                 start -= 1;
@@ -765,7 +794,9 @@ impl TerminalView {
 fn is_text_key(event: &KeyDownEvent) -> bool {
     let ks = &event.keystroke;
     let m = ks.modifiers;
-    let Some(text) = ks.key_char.as_deref() else { return false };
+    let Some(text) = ks.key_char.as_deref() else {
+        return false;
+    };
     if text.is_empty() || text.chars().any(char::is_control) {
         return false;
     }
@@ -828,7 +859,13 @@ fn utf16_to_byte(s: &str, utf16: usize) -> usize {
 }
 
 impl gpui::EntityInputHandler for TerminalView {
-    fn text_for_range(&mut self, range: Range<usize>, adjusted: &mut Option<Range<usize>>, _: &mut Window, _: &mut Context<Self>) -> Option<String> {
+    fn text_for_range(
+        &mut self,
+        range: Range<usize>,
+        adjusted: &mut Option<Range<usize>>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<String> {
         let len = utf16_len(&self.marked_text);
         let range = range.start.min(len)..range.end.min(len);
         *adjusted = Some(range.clone());
@@ -877,11 +914,23 @@ impl gpui::EntityInputHandler for TerminalView {
         cx.notify();
     }
 
-    fn bounds_for_range(&mut self, _: Range<usize>, _: Bounds<Pixels>, _: &mut Window, _: &mut Context<Self>) -> Option<Bounds<Pixels>> {
+    fn bounds_for_range(
+        &mut self,
+        _: Range<usize>,
+        _: Bounds<Pixels>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<Bounds<Pixels>> {
         self.cursor_bounds()
     }
 
-    fn selection_bounds_for_range(&mut self, range: Range<usize>, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) -> Vec<Bounds<Pixels>> {
+    fn selection_bounds_for_range(
+        &mut self,
+        range: Range<usize>,
+        bounds: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<Bounds<Pixels>> {
         self.bounds_for_range(range, bounds, window, cx).into_iter().collect()
     }
 

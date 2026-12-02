@@ -19,9 +19,10 @@ mod theme;
 mod view;
 
 pub use alacritty_terminal;
+pub use alacritty_terminal::vte::ansi::Rgb;
 pub use element::TerminalElement;
 pub use portable_pty::CommandBuilder;
 pub use session::{GridSize, Listener, SCROLLBACK_LINES, Session, Signal};
 pub use theme::{DEFAULT_ANSI, TermTheme, dim, rgb_hex};
-pub use alacritty_terminal::vte::ansi::Rgb;
+pub use view::PaintHook;
 pub use view::{CellMetrics, FrameTiming, TerminalEvent, TerminalView, paste_bytes};

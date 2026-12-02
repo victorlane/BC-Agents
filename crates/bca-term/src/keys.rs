@@ -110,7 +110,11 @@ pub fn encode_key(key: &str, key_char: Option<&str>, mods: KeyMods, app_cursor: 
         _ => None,
     };
     if let Some(letter) = pf {
-        return if mods.any() { esc(format!("\x1b[1;{}{letter}", mods.param())) } else { esc(format!("\x1bO{letter}")) };
+        return if mods.any() {
+            esc(format!("\x1b[1;{}{letter}", mods.param()))
+        } else {
+            esc(format!("\x1bO{letter}"))
+        };
     }
 
     if let Some(code) = tilde_code(key) {
@@ -187,7 +191,11 @@ mod tests {
     fn cursor_keys_in_every_modifier_combination() {
         for (key, letter) in [("up", 'A'), ("down", 'B'), ("right", 'C'), ("left", 'D'), ("home", 'H'), ("end", 'F')] {
             assert_eq!(enc(key, None, KeyMods::NONE).unwrap(), format!("\x1b[{letter}"));
-            assert_eq!(encode_key(key, None, KeyMods::NONE, true).unwrap(), format!("\x1bO{letter}").into_bytes(), "DECCKM");
+            assert_eq!(
+                encode_key(key, None, KeyMods::NONE, true).unwrap(),
+                format!("\x1bO{letter}").into_bytes(),
+                "DECCKM"
+            );
             for m in all_mods().into_iter().filter(|m| m.any()) {
                 let want = format!("\x1b[1;{}{letter}", m.param());
                 assert_eq!(enc(key, None, m).unwrap(), want, "{key} {m:?}");
@@ -255,8 +263,15 @@ mod tests {
         for (i, c) in ('a'..='z').enumerate() {
             let key = c.to_string();
             assert_eq!(encode_key(&key, None, CTRL, false), Some(vec![i as u8 + 1]), "Ctrl+{c}");
-            assert_eq!(encode_key(&key, None, KeyMods { ctrl: true, alt: true, shift: false }, false), Some(vec![0x1b, i as u8 + 1]));
-            assert_eq!(encode_key(&key, None, KeyMods { ctrl: true, alt: false, shift: true }, false), None, "Ctrl+Shift+{c}");
+            assert_eq!(
+                encode_key(&key, None, KeyMods { ctrl: true, alt: true, shift: false }, false),
+                Some(vec![0x1b, i as u8 + 1])
+            );
+            assert_eq!(
+                encode_key(&key, None, KeyMods { ctrl: true, alt: false, shift: true }, false),
+                None,
+                "Ctrl+Shift+{c}"
+            );
         }
         assert_eq!(encode_key("d", Some("d"), CTRL, false), Some(vec![4]));
         assert_eq!(encode_key("w", None, CTRL, false), Some(vec![0x17]));
@@ -286,7 +301,10 @@ mod tests {
         ];
         for (key, byte) in cases {
             assert_eq!(encode_key(key, None, CTRL, false), Some(vec![byte]), "Ctrl+{key}");
-            assert_eq!(encode_key(key, None, KeyMods { ctrl: true, alt: true, shift: false }, false), Some(vec![0x1b, byte]));
+            assert_eq!(
+                encode_key(key, None, KeyMods { ctrl: true, alt: true, shift: false }, false),
+                Some(vec![0x1b, byte])
+            );
         }
         assert_eq!(enc("1", Some("1"), CTRL).unwrap(), "1");
     }

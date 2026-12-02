@@ -66,7 +66,8 @@ fn looks_like_path(s: &[char]) -> bool {
         return false;
     }
     let drive = s.len() > 2 && s[0].is_ascii_alphabetic() && s[1] == ':' && (s[2] == '\\' || s[2] == '/');
-    if drive || text.starts_with("\\\\") || text.starts_with("~/") || text.starts_with("./") || text.starts_with("../") {
+    if drive || text.starts_with("\\\\") || text.starts_with("~/") || text.starts_with("./") || text.starts_with("../")
+    {
         return true;
     }
     if text.starts_with(".\\") || text.starts_with("..\\") {
@@ -158,7 +159,10 @@ mod tests {
         assert_eq!(find("see https://example.com/a now", "https"), url("https://example.com/a"));
         assert_eq!(find("visit https://x.io/docs.", "docs"), url("https://x.io/docs"));
         assert_eq!(find("(https://x.io/z)", "x.io"), url("https://x.io/z"));
-        assert_eq!(find("https://en.wikipedia.org/wiki/Rust_(language) ok", "wiki/"), url("https://en.wikipedia.org/wiki/Rust_(language)"));
+        assert_eq!(
+            find("https://en.wikipedia.org/wiki/Rust_(language) ok", "wiki/"),
+            url("https://en.wikipedia.org/wiki/Rust_(language)")
+        );
         assert_eq!(find("<http://a.b/c>", "a.b"), url("http://a.b/c"));
         assert_eq!(find("'https://q.uo/te'", "q.uo"), url("https://q.uo/te"));
         assert_eq!(find("mail mailto:me@x.org,", "me@"), url("mailto:me@x.org"));

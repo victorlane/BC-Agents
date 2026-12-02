@@ -159,7 +159,16 @@ impl Session {
             let _ = signal_tx.unbounded_send(Signal::Exited);
         })?;
 
-        Ok(Session { term, master: pty.master, writes: write_tx, killer, process_id, size, signals: Some(signal_rx), dirty_pending })
+        Ok(Session {
+            term,
+            master: pty.master,
+            writes: write_tx,
+            killer,
+            process_id,
+            size,
+            signals: Some(signal_rx),
+            dirty_pending,
+        })
     }
 
     /// The terminal state. Lock it briefly: the reader thread parses output under the same lock.

@@ -50,7 +50,13 @@ async fn sleep(cx: &mut AsyncApp, d: Duration) {
 }
 
 /// Polls until `cond` holds for the probe (painted after `since`), or `timeout`.
-async fn wait_for(cx: &mut AsyncApp, probe: &Rc<RefCell<Probe>>, since: Instant, timeout: Duration, cond: impl Fn(&Probe) -> bool) -> Option<Instant> {
+async fn wait_for(
+    cx: &mut AsyncApp,
+    probe: &Rc<RefCell<Probe>>,
+    since: Instant,
+    timeout: Duration,
+    cond: impl Fn(&Probe) -> bool,
+) -> Option<Instant> {
     let deadline = Instant::now() + timeout;
     loop {
         {
@@ -83,7 +89,13 @@ fn screen(rows: usize, cols: usize, seed: usize) -> String {
     s
 }
 
-async fn frame_bench(cx: &mut AsyncApp, view: &Entity<TerminalView>, probe: &Rc<RefCell<Probe>>, changing: bool, frames: usize) -> Vec<FrameTiming> {
+async fn frame_bench(
+    cx: &mut AsyncApp,
+    view: &Entity<TerminalView>,
+    probe: &Rc<RefCell<Probe>>,
+    changing: bool,
+    frames: usize,
+) -> Vec<FrameTiming> {
     let mut parser: Processor = Processor::new();
     let (rows, cols) = {
         let p = probe.borrow();
@@ -117,7 +129,11 @@ fn main() {
         }
     }
     if program.is_empty() {
-        program = if cfg!(windows) { vec!["cmd.exe".into(), "/Q".into(), "/K".into(), "prompt $G".into()] } else { vec!["sh".into()] };
+        program = if cfg!(windows) {
+            vec!["cmd.exe".into(), "/Q".into(), "/K".into(), "prompt $G".into()]
+        } else {
+            vec!["sh".into()]
+        };
     }
 
     gpui_platform::application().run(move |cx: &mut App| {
@@ -136,7 +152,8 @@ fn main() {
         let window = cx
             .open_window(options, move |window, cx| {
                 let argv: Vec<&str> = program.iter().skip(1).map(String::as_str).collect();
-                let session = Session::spawn(&program[0], &argv, GridSize { cols: 200, rows: 60 }).expect("start the shell");
+                let session =
+                    Session::spawn(&program[0], &argv, GridSize { cols: 200, rows: 60 }).expect("start the shell");
                 cx.new(|cx| {
                     let mut view = TerminalView::new(session, window, cx);
                     view.set_font(if cfg!(windows) { "Cascadia Mono" } else { "Menlo" }, px(10.), Some(px(14.)), cx);

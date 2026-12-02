@@ -156,7 +156,11 @@ impl RowBuilder<'_> {
 
 /// Lays out the visible part of `term` (honouring its scrollback offset and selection). `link` is the grid range of
 /// the hovered link, drawn underlined.
-pub fn layout_frame<T: EventListener>(term: &Term<T>, theme: &TermTheme, link: Option<&RangeInclusive<Point>>) -> FrameLayout {
+pub fn layout_frame<T: EventListener>(
+    term: &Term<T>,
+    theme: &TermTheme,
+    link: Option<&RangeInclusive<Point>>,
+) -> FrameLayout {
     let content = term.renderable_content();
     let colors = content.colors;
     let selection = content.selection;
@@ -373,7 +377,9 @@ mod tests {
 
     #[test]
     fn text_attributes() {
-        let f = frame("\x1b[1mB\x1b[0m\x1b[3mI\x1b[0m\x1b[4mU\x1b[0m\x1b[9mS\x1b[0m\x1b[4:3mC\x1b[0m\x1b[8mH\x1b[0m\x1b[2mD");
+        let f = frame(
+            "\x1b[1mB\x1b[0m\x1b[3mI\x1b[0m\x1b[4mU\x1b[0m\x1b[9mS\x1b[0m\x1b[4:3mC\x1b[0m\x1b[8mH\x1b[0m\x1b[2mD",
+        );
         let theme = TermTheme::default();
         let by_text = |t: &str| f.chunks.iter().find(|c| c.text == t).unwrap().style.clone();
         assert!(by_text("B").bold);
@@ -398,7 +404,11 @@ mod tests {
     fn selection_is_highlighted() {
         let theme = TermTheme::default();
         let mut t = term(20, 4, "select me");
-        let mut sel = Selection::new(SelectionType::Simple, Point::new(Line(0), Column(2)), alacritty_terminal::index::Side::Left);
+        let mut sel = Selection::new(
+            SelectionType::Simple,
+            Point::new(Line(0), Column(2)),
+            alacritty_terminal::index::Side::Left,
+        );
         sel.update(Point::new(Line(0), Column(4)), alacritty_terminal::index::Side::Right);
         t.selection = Some(sel);
         let f = layout_frame(&t, &theme, None);
