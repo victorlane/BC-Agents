@@ -48,7 +48,7 @@ export PATH="$TMP/bin:$PATH"
 # Simulate being started from inside a Claude Code / Codex session: these variables must not leak into agents
 export CLAUDECODE=1 CLAUDE_CODE_CHILD_SESSION=1 CODEX_THREAD_ID=abc CODEX_HOME="$TMP/codex-home"
 
-DIR="$TMP/x/naïve dir"
+DIR="$TMP/x/ü ö"
 mkdir -p "$DIR"
 
 echo "== No agents"
@@ -61,7 +61,7 @@ PANE="$(python3 -c "import json,sys;print(json.load(open('$BCA_HOME/agents/sh.js
 WIN="$(python3 -c "import json,sys;print(json.load(open('$BCA_HOME/agents/sh.json'))['window_id'])")"
 check "pane directory is the non-ASCII directory with a space" bash -c "[ \"\$('$TMUX_BIN' -L $BCA_SOCKET display-message -p -t '$PANE' '#{pane_current_path}')\" = \"\$(cd '$DIR' && pwd -P)\" ]"
 check "window has a sidebar pane (2 panes)" bash -c "[ \"\$('$TMUX_BIN' -L $BCA_SOCKET list-panes -t '$WIN' | wc -l | tr -d ' ')\" = 2 ]"
-check "agent file has the right directory" grep -q 'naïve dir' "$BCA_HOME/agents/sh.json"
+check "agent file has the right directory" grep -q 'ü ö' "$BCA_HOME/agents/sh.json"
 
 echo "== Simulated hook"
 BCA_ID=sh "$BIN" hook claude PermissionRequest < /dev/null > "$TMP/hook.out" 2>&1
