@@ -119,32 +119,84 @@ async fn another_host_id_or_an_unknown_device_gets_nothing() {
     assert_eq!(binary(&mut socket).await, None, "an unpaired device is closed on");
 }
 
-#[cfg(unix)]
-/// One HTTP request over the tailnet socket, as Tailscale Serve would send it.
-fn through_serve(socket: &Path, login: &str, body: &Value) -> (u16, String) {
-    use std::io::{Read, Write};
-    let mut stream = std::os::unix::net::UnixStream::connect(socket).unwrap();
+/// Where Tailscale Serve reaches the gateway in tailnet mode: the Unix socket in its home, or on Windows the
+/// loopback port with the secret path prefix (`tailnet` module docs).
+struct Serve {
+    #[cfg(unix)]
+    socket: PathBuf,
+    #[cfg(windows)]
+    port: u16,
+    #[cfg(windows)]
+    prefix: String,
+}
+
+/// The exposure a tailnet-mode test gateway starts with; on Windows with its own free proxy port and secret.
+fn tailnet_exposure() -> Value {
+    let mut exposure = json!({"mode": "tailnet", "owners": ["me@example.com"], "dns_name": "mac.ts.net", "https_port": 443});
+    if cfg!(windows) {
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        exposure["proxy_port"] = json!(port);
+        exposure["proxy_secret"] = json!("f00d".repeat(12));
+    }
+    exposure
+}
+
+impl Serve {
+    /// Waits until the gateway in `home` (started with `exposure`) listens for Serve.
+    fn of(home: &Path, exposure: &Value) -> Serve {
+        let end = Instant::now() + Duration::from_secs(10);
+        #[cfg(unix)]
+        {
+            let _ = exposure;
+            let socket = home.join("remote/tailnet.sock");
+            while !socket.exists() {
+                assert!(Instant::now() < end, "no tailnet socket");
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Serve { socket }
+        }
+        #[cfg(windows)]
+        {
+            let _ = home;
+            let port = exposure["proxy_port"].as_u64().unwrap() as u16;
+            while std::net::TcpStream::connect(("127.0.0.1", port)).is_err() {
+                assert!(Instant::now() < end, "no tailnet listener");
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Serve { port, prefix: format!("/{}", exposure["proxy_secret"].as_str().unwrap()) }
+        }
+    }
+
+    /// Sends `request` (its path without any prefix) as Serve would, and returns the raw response.
+    fn send(&self, request: &str) -> String {
+        use std::io::{Read, Write};
+        #[cfg(unix)]
+        let mut stream = std::os::unix::net::UnixStream::connect(&self.socket).unwrap();
+        #[cfg(windows)]
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        #[cfg(windows)]
+        let request = request.replacen(" /", &format!(" {}/", self.prefix), 1);
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).unwrap();
+        response
+    }
+}
+
+/// One HTTP request to the tailnet listener, as Tailscale Serve would send it.
+fn through_serve(serve: &Serve, login: &str, body: &Value) -> (u16, String) {
     let body = body.to_string();
-    write!(
-        stream,
+    let response = serve.send(&format!(
         "POST /api/fleet/join HTTP/1.1\r\nHost: mac.ts.net\r\nTailscale-User-Login: {login}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
-    )
-    .unwrap();
-    let mut response = String::new();
-    stream.read_to_string(&mut response).unwrap();
+    ));
     let status = response[9..12].parse().unwrap();
     (status, response.split_once("\r\n\r\n").map(|(_, b)| b.to_string()).unwrap_or_default())
 }
 
-#[cfg(unix)]
-/// One GET over the tailnet socket, as Tailscale Serve would send it.
-fn state_through_serve(socket: &Path, login: &str, device: &str) -> String {
-    use std::io::{Read, Write};
-    let mut stream = std::os::unix::net::UnixStream::connect(socket).unwrap();
-    write!(stream, "GET /api/fleet/join/{device} HTTP/1.1\r\nHost: mac.ts.net\r\nTailscale-User-Login: {login}\r\nConnection: close\r\n\r\n").unwrap();
-    let mut response = String::new();
-    stream.read_to_string(&mut response).unwrap();
+/// One GET to the tailnet listener, as Tailscale Serve would send it.
+fn state_through_serve(serve: &Serve, login: &str, device: &str) -> String {
+    let response = serve.send(&format!("GET /api/fleet/join/{device} HTTP/1.1\r\nHost: mac.ts.net\r\nTailscale-User-Login: {login}\r\nConnection: close\r\n\r\n"));
     let body = response.split_once("\r\n\r\n").map(|(_, b)| b.to_string()).unwrap_or_default();
     serde_json::from_str::<Value>(&body).map(|v| v["state"].as_str().unwrap_or_default().to_string()).unwrap_or(body)
 }
@@ -166,17 +218,20 @@ async fn ask(ws: &mut (impl SinkExt<Message> + StreamExt<Item = Result<Message, 
     serde_json::from_slice(&cipher.read(&binary(ws).await.unwrap()).unwrap()).unwrap()
 }
 
-// Tailscale Serve reaches the gateway over a Unix socket, which Windows does not serve.
-#[cfg(unix)]
 #[tokio::test]
 async fn a_tailnet_request_waits_for_a_person_on_an_approved_device() {
-    let exposure = json!({"mode": "tailnet", "owners": ["me@example.com"], "dns_name": "mac.ts.net", "https_port": 443});
-    let g = start_with("join", Some(exposure));
-    let socket = g.home.join("remote/tailnet.sock");
-    let end = Instant::now() + Duration::from_secs(10);
-    while !socket.exists() {
-        assert!(Instant::now() < end, "no tailnet socket");
-        std::thread::sleep(Duration::from_millis(50));
+    let exposure = tailnet_exposure();
+    let g = start_with("join", Some(exposure.clone()));
+    let socket = Serve::of(&g.home, &exposure);
+    // Windows: the listener is a loopback port any local program can reach; without the secret path nothing gets in.
+    #[cfg(windows)]
+    {
+        use std::io::{Read, Write};
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", socket.port)).unwrap();
+        write!(stream, "GET /api/fleet/join/x HTTP/1.1\r\nHost: mac.ts.net\r\nTailscale-User-Login: me@example.com\r\nConnection: close\r\n\r\n").unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).unwrap();
+        assert_eq!(&response[9..12], "404", "{response}");
     }
     let joiner = "c".repeat(32);
     let key_hex = "2".repeat(64);
@@ -262,12 +317,9 @@ async fn checkpoints_are_listed_sent_in_parts_and_pulled_whole() {
     assert!(String::from_utf8_lossy(&pull().stdout).contains("Up to date"));
 }
 
-// The gateway runs in tailnet mode, which needs the Unix socket Windows does not serve.
-#[cfg(unix)]
 #[test]
 fn pairing_by_address_waits_for_approval_then_saves_the_machine() {
-    let exposure = json!({"mode": "tailnet", "owners": ["me@example.com"], "dns_name": "mac.ts.net", "https_port": 443});
-    let g = start_with("pairwith", Some(exposure));
+    let g = start_with("pairwith", Some(tailnet_exposure()));
     let remote = g.home.join("remote");
     let cli = |home: &Path, args: &[&str]| Command::new(env!("CARGO_BIN_EXE_bca-remote")).args(args).env("BCA_REMOTE_HOME", home).env("HOME", &g.home).output().unwrap();
     let made = cli(&remote, &["pair"]);
