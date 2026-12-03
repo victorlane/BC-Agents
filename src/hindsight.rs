@@ -39,6 +39,20 @@ const PACKAGE: &str = "hindsight-api==1.3.0";
 /// pg0-embedded 0.18 (2026-11-26) for pgvector.
 const EXCLUDE_NEWER: &str = "2026-11-27T00:00:00Z";
 const PYTHON: &str = "3.11";
+/// The local search models hindsight-api 1.3.0 loads (its defaults for embeddings and reranking).
+const SEARCH_MODELS: [&str; 2] = ["BAAI/bge-small-en-v1.5", "hindsight-ai/hs-rerank-1"];
+
+/// Whether both search models are already in the Hugging Face cache, so the server can start offline: no
+/// network calls that a slow or rate-limited Hugging Face can hold up past Hindsight's 300 s startup limit.
+fn models_cached() -> bool {
+    let hub = std::env::var_os("HF_HOME")
+        .map(|h| PathBuf::from(h).join("hub"))
+        .unwrap_or_else(|| crate::platform::home_dir().join(".cache/huggingface/hub"));
+    SEARCH_MODELS.iter().all(|model| {
+        let dir = hub.join(format!("models--{}", model.replace('/', "--"))).join("snapshots");
+        std::fs::read_dir(dir).is_ok_and(|mut snapshots| snapshots.next().is_some())
+    })
+}
 
 /// The `memory` setting.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -311,10 +325,20 @@ fn start_builtin(home: &Path, uv: &Path, (port, db_port): (u16, u16), runtime: &
         .args(["--host", "127.0.0.1", "--port", &port.to_string(), "--log-level", "warning"])
         .env("UV_CACHE_DIR", runtime.join("uv-cache"))
         .env("HINDSIGHT_API_LLM_PROVIDER", "none")
+        // As Hindsight's own Docker image runs it: no tokenizer threads that can deadlock, unbuffered and quiet output.
+        // A first download of the search models can take longer than Hindsight's default 300 s on a slow line.
+        .env("HINDSIGHT_API_MODEL_INIT_TIMEOUT", "1800")
+        .env("TOKENIZERS_PARALLELISM", "false")
+        .env("PYTHONUNBUFFERED", "1")
+        .env("TRANSFORMERS_VERBOSITY", "error")
+        .env("HF_HUB_VERBOSITY", "error")
         .env("HINDSIGHT_API_DATABASE_URL", database_url(home, db_port))
         .stdin(Stdio::null())
         .stdout(log)
         .stderr(err);
+    if models_cached() {
+        command.env("HF_HUB_OFFLINE", "1");
+    }
     crate::platform::own_process_group(&mut command);
     let mut child = command.spawn().map_err(|e| format!("Starting the memory server failed: {e}"))?;
     std::fs::write(pid_path(home), child.id().to_string()).map_err(|e| e.to_string())?;
@@ -322,6 +346,9 @@ fn start_builtin(home: &Path, uv: &Path, (port, db_port): (u16, u16), runtime: &
     std::thread::spawn(move || child.wait());
     Ok(())
 }
+
+/// What Hindsight writes when its startup gave up (it may then hang instead of exiting).
+const STARTUP_FAILED: &str = "Application startup failed";
 
 /// Written to the log before each start, so a report reads only the current start's lines.
 const START_MARK: &str = "--- BC Agents starts the memory server ---";
@@ -360,14 +387,15 @@ fn progress_in(home: &Path, port: u16, cache: &Path) -> Progress {
     let log = std::fs::read(log_path(home)).unwrap_or_default();
     let log = String::from_utf8_lossy(&log);
     let current = log.rsplit_once(START_MARK).map_or(log.as_ref(), |(_, after)| after);
-    if !process_alive(home) {
+    // `uv` can outlive a Hindsight that gave up, so its own words count as stopped too.
+    if !process_alive(home) || current.contains(STARTUP_FAILED) {
         return Progress::Stopped { reason: last_error(current) };
     }
     match current.split_once(BANNER) {
         Some((_, after)) => Progress::Starting {
-            models_downloading: after.contains("Fetching") || after.contains("Downloading"),
+            models_downloading: last_bar(after).is_some_and(|bar| bar.starts_with("Fetching") || bar.starts_with("Downloading")),
             log: current.len() as u64,
-            percent: last_percent(after),
+            percent: last_bar(after).and_then(|bar| last_percent(&bar)),
         },
         None => Progress::Downloading { bytes: pid.modified().map(|since| bytes_since(cache, since)).unwrap_or(0) },
     }
@@ -389,6 +417,12 @@ impl Progress {
             Progress::Idle | Progress::Stopped { .. } => None,
         }
     }
+}
+
+/// The last progress bar line in `log` (`Fetching 10 files:  50%|█████ | 5/10`), as its last redraw left it.
+fn last_bar(log: &str) -> Option<String> {
+    let tail = &log[log.len().saturating_sub(8192)..];
+    tail.split(['\r', '\n']).rev().map(str::trim).find(|line| line.contains("%|")).map(str::to_string)
 }
 
 /// The last progress percentage a progress bar wrote in `log` (`Fetching 10 files:  50%|█████`).
@@ -640,15 +674,23 @@ mod tests {
         std::fs::write(cache.join("archive-v0/new/part"), vec![0u8; 1000]).unwrap();
         assert_eq!(progress_in(&home, free, &cache), Progress::Downloading { bytes: 1000 }, "only what this start added");
         let mut log = std::fs::OpenOptions::new().append(true).open(log_path(&home)).unwrap();
-        writeln!(log, "Starting Hindsight API...\nFetching 10 files: 0%").unwrap();
+        writeln!(log, "Starting Hindsight API...\nFetching 10 files:   0%|          | 0/10").unwrap();
         assert!(matches!(progress_in(&home, free, &cache), Progress::Starting { models_downloading: true, .. }));
         writeln!(log, "Fetching 10 files:  40%|\u{2588}\u{2588}\u{2588}\u{2588}      | 4/10").unwrap();
         let starting = progress_in(&home, free, &cache);
-        assert!(matches!(starting, Progress::Starting { percent: Some(40), .. }), "{starting:?}");
+        assert!(matches!(starting, Progress::Starting { percent: Some(40), models_downloading: true, .. }), "{starting:?}");
         assert!((starting.fraction().unwrap() - 0.86).abs() < 0.001);
+        // Downloaded, now loading: past the download phase.
+        writeln!(log, "Fetching 10 files: 100%|\u{2588}| 10/10\nLoading weights:  50%|\u{2588}| 27/54").unwrap();
+        let loading = progress_in(&home, free, &cache);
+        assert!(matches!(loading, Progress::Starting { models_downloading: false, percent: Some(50), .. }), "{loading:?}");
+        assert!(loading.fraction().unwrap() > 0.95);
+        // Hindsight gave up while uv still runs: stopped, with its error.
+        writeln!(log, "RuntimeError: Model/connection initialization did not complete within 300s.\nERROR:    Application startup failed. Exiting.").unwrap();
+        assert!(matches!(progress_in(&home, free, &cache), Progress::Stopped { .. }));
         std::fs::write(pid_path(&home), "999999").unwrap();
-        writeln!(log, "ERROR:    Application startup failed. Exiting.").unwrap();
-        assert_eq!(progress_in(&home, free, &cache), Progress::Stopped { reason: "ERROR:    Application startup failed. Exiting.".into() });
+        let reason = "RuntimeError: Model/connection initialization did not complete within 300s.";
+        assert_eq!(progress_in(&home, free, &cache), Progress::Stopped { reason: reason.into() }, "the cause, not the exit line");
         let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
         assert_eq!(progress_in(&home, listener.local_addr().unwrap().port(), &cache), Progress::Ready);
     }
