@@ -19,8 +19,24 @@ mod theme;
 mod updater;
 mod workspace;
 
-use gpui::{App, Bounds, WindowBounds, WindowOptions, prelude::*, px, size};
+use gpui::{App, Bounds, Pixels, WindowBounds, WindowOptions, prelude::*, px, size};
 use gpui_component::{Root, ThemeMode};
+
+const WINDOW_TITLE: &str = "BC Agents";
+
+/// On macOS the window draws its own title bar (`workspace::title_bar`): AppKit's title bar is transparent, the
+/// content runs under it, and the app moves and zooms the window itself. Windows keeps its native caption.
+fn window_options(bounds: Bounds<Pixels>) -> WindowOptions {
+    let window_bounds = Some(WindowBounds::Windowed(bounds));
+    if cfg!(target_os = "macos") {
+        let titlebar =
+            gpui::TitlebarOptions { title: Some(WINDOW_TITLE.into()), ..gpui_component::TitleBar::title_bar_options() };
+        WindowOptions { window_bounds, titlebar: Some(titlebar), ..gpui_component::TitleBar::window_options() }
+    } else {
+        let titlebar = gpui::TitlebarOptions { title: Some(WINDOW_TITLE.into()), ..Default::default() };
+        WindowOptions { window_bounds, titlebar: Some(titlebar), ..Default::default() }
+    }
+}
 
 fn main() {
     // The app core reads the home and socket overrides, exports BCA_HOME / BCA_SOCKET for the shared library, settles
@@ -56,11 +72,7 @@ fn main() {
             gpui::KeyBinding::new(if cfg!(target_os = "macos") { "cmd-o" } else { "ctrl-shift-o" }, workspace::PreviewFile, None),
         ]);
         let bounds = Bounds::centered(None, size(px(1280.), px(820.)), cx);
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            titlebar: Some(gpui::TitlebarOptions { title: Some("BC Agents".into()), ..Default::default() }),
-            ..Default::default()
-        };
+        let options = window_options(bounds);
         let (core, events) = (core.clone(), std::cell::RefCell::new(Some(events)));
         cx.open_window(options, move |window, cx| {
             let events = events.borrow_mut().take().expect("one window");
@@ -103,4 +115,22 @@ fn main() {
             .detach();
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::point;
+
+    #[test]
+    fn macos_draws_its_own_title_bar_and_windows_keeps_the_native_one() {
+        let options = window_options(Bounds::new(point(px(0.), px(0.)), size(px(1280.), px(820.))));
+        let titlebar = options.titlebar.expect("a title bar");
+        assert_eq!(titlebar.title.as_deref(), Some(WINDOW_TITLE));
+        let macos = cfg!(target_os = "macos");
+        assert_eq!(titlebar.appears_transparent, macos);
+        assert_eq!(titlebar.traffic_light_position.is_some(), macos);
+        assert_eq!(options.app_owns_titlebar_drag, macos);
+        assert!(options.is_movable);
+    }
 }
