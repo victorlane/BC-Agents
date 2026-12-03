@@ -537,40 +537,40 @@ mod tests {
 
     #[test]
     fn reads_each_clis_messages_and_skips_tools_and_context() {
-        let claude_user = r#"{"type":"user","message":{"role":"user","content":"上下分屏怎么做"}}"#;
-        let claude_reply = r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"thinking","thinking":"x"},{"type":"text","text":"用 dockview"},{"type":"tool_use","name":"Bash"}]}}"#;
+        let claude_user = r#"{"type":"user","message":{"role":"user","content":"How do I split the screen"}}"#;
+        let claude_reply = r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"thinking","thinking":"x"},{"type":"text","text":"Use dockview"},{"type":"tool_use","name":"Bash"}]}}"#;
         let claude_tool = r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"secret output"}]}}"#;
         let claude_meta = r#"{"type":"user","isMeta":true,"message":{"role":"user","content":"meta"}}"#;
         let codex = r#"{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"done"}]}}"#;
         let codex_ctx = r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>x</environment_context>"}]}}"#;
-        let codebuddy = r#"{"type":"message","role":"user","content":[{"type":"input_text","text":"混元"}]}"#;
-        let kimi = r#"{"type":"context.append_message","message":{"role":"user","content":[{"type":"text","text":"Kimi 新版"}],"toolCalls":[]}}"#;
+        let codebuddy = r#"{"type":"message","role":"user","content":[{"type":"input_text","text":"Hunyuan"}]}"#;
+        let kimi = r#"{"type":"context.append_message","message":{"role":"user","content":[{"type":"text","text":"Kimi update"}],"toolCalls":[]}}"#;
         let got = |l: &str| said(l).map(|m| (m.user, m.text));
-        assert_eq!(got(claude_user), Some((true, "上下分屏怎么做".into())));
-        assert_eq!(got(claude_reply), Some((false, "用 dockview".into())));
+        assert_eq!(got(claude_user), Some((true, "How do I split the screen".into())));
+        assert_eq!(got(claude_reply), Some((false, "Use dockview".into())));
         assert_eq!(got(claude_tool), None);
         assert_eq!(got(claude_meta), None);
         assert_eq!(got(codex), Some((false, "done".into())));
         assert_eq!(got(codex_ctx), None);
-        assert_eq!(got(codebuddy), Some((true, "混元".into())));
-        assert_eq!(got(kimi), Some((true, "Kimi 新版".into())));
+        assert_eq!(got(codebuddy), Some((true, "Hunyuan".into())));
+        assert_eq!(got(kimi), Some((true, "Kimi update".into())));
         assert_eq!(got("not json"), None);
     }
 
     #[test]
     fn file_labels_include_late_reply_links_and_exclude_web_images_and_duplicates() {
-        let reply = format!("{} [研究结果](</reports/a file.docx>) [研究结果](/reports/again.docx) [网站](https://example.com/a) ![图片](/reports/a.png) [邮件](mailto:a@example.com)", "长".repeat(400));
+        let reply = format!("{} [Research results](</reports/a file.docx>) [Research results](/reports/again.docx) [Website](https://example.com/a) ![Image](/reports/a.png) [Email](mailto:a@example.com)", "é".repeat(400));
         let mut labels = Vec::new();
         file_link_labels(&reply, &mut labels);
         assert_eq!(labels, vec![
-            CodexFileLink { label: "研究结果".into(), target: "/reports/a file.docx".into() },
-            CodexFileLink { label: "研究结果".into(), target: "/reports/again.docx".into() },
+            CodexFileLink { label: "Research results".into(), target: "/reports/a file.docx".into() },
+            CodexFileLink { label: "Research results".into(), target: "/reports/again.docx".into() },
         ]);
-        file_link_labels("[普通标题](reports/a(1).md) [另一个](plain.docx)", &mut labels);
+        file_link_labels("[Plain title](reports/a(1).md) [Another](plain.docx)", &mut labels);
         labels.retain(|link| local_file_target(&link.target));
         assert_eq!(labels[2..], [
-            CodexFileLink { label: "普通标题".into(), target: "reports/a(1).md".into() },
-            CodexFileLink { label: "另一个".into(), target: "plain.docx".into() },
+            CodexFileLink { label: "Plain title".into(), target: "reports/a(1).md".into() },
+            CodexFileLink { label: "Another".into(), target: "plain.docx".into() },
         ]);
     }
 
@@ -581,37 +581,37 @@ mod tests {
         let a = dir.join("a.jsonl");
         let b = dir.join("b.jsonl");
         let message = |role: &str, text: &str| format!("{}\n", serde_json::json!({"type":"response_item","payload":{"type":"message","role":role,"content":[{"type":"output_text","text":text}]}}));
-        let mut text = message("assistant", "[太旧](old.md)");
+        let mut text = message("assistant", "[Too old](old.md)");
         for _ in 0..32 { text.push_str(&message("assistant", "done")); }
-        text.push_str(&message("user", "[用户输入](user.md)"));
-        text.push_str(&message("assistant", &format!("{} [本会话成果](reports/a.docx)", "长".repeat(400))));
+        text.push_str(&message("user", "[User input](user.md)"));
+        text.push_str(&message("assistant", &format!("{} [This session result](reports/a.docx)", "é".repeat(400))));
         std::fs::write(&a, &text).unwrap();
-        std::fs::write(&b, message("assistant", "[别的会话](reports/b.docx)")).unwrap();
+        std::fs::write(&b, message("assistant", "[Other session](reports/b.docx)")).unwrap();
         let cache = SearchCache::default();
         cache.paths.lock().unwrap().extend([("a".into(), a.clone()), ("b".into(), b.clone())]);
         let session = Session { agent: "one", kind: "codex", session_id: "a" };
-        assert_eq!(cache.codex_file_link_labels(&session), vec![CodexFileLink { label: "本会话成果".into(), target: "reports/a.docx".into() }]);
-        text.push_str(&message("assistant", "[新成果](reports/new.docx)"));
+        assert_eq!(cache.codex_file_link_labels(&session), vec![CodexFileLink { label: "This session result".into(), target: "reports/a.docx".into() }]);
+        text.push_str(&message("assistant", "[New result](reports/new.docx)"));
         std::fs::write(&a, &text).unwrap();
-        assert_eq!(cache.codex_file_link_labels(&session), vec![CodexFileLink { label: "新成果".into(), target: "reports/new.docx".into() }, CodexFileLink { label: "本会话成果".into(), target: "reports/a.docx".into() }]);
-        text.push_str(&message("assistant", "[本会话成果](https://example.com/different)"));
+        assert_eq!(cache.codex_file_link_labels(&session), vec![CodexFileLink { label: "New result".into(), target: "reports/new.docx".into() }, CodexFileLink { label: "This session result".into(), target: "reports/a.docx".into() }]);
+        text.push_str(&message("assistant", "[This session result](https://example.com/different)"));
         std::fs::write(&a, text).unwrap();
-        assert_eq!(cache.codex_file_link_labels(&session), vec![CodexFileLink { label: "新成果".into(), target: "reports/new.docx".into() }]);
+        assert_eq!(cache.codex_file_link_labels(&session), vec![CodexFileLink { label: "New result".into(), target: "reports/new.docx".into() }]);
         assert!(cache.codex_file_link_labels(&Session { kind: "claude", ..session }).is_empty());
-        assert_eq!(cache.codex_file_link_labels(&Session { agent: "two", kind: "codex", session_id: "b" }), vec![CodexFileLink { label: "别的会话".into(), target: "reports/b.docx".into() }]);
+        assert_eq!(cache.codex_file_link_labels(&Session { agent: "two", kind: "codex", session_id: "b" }), vec![CodexFileLink { label: "Other session".into(), target: "reports/b.docx".into() }]);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn file_labels_reject_web_conflicts_after_the_bound_but_keep_every_file() {
         let mut labels = Vec::new();
-        file_link_labels("[相同](file:///reports/a.docx) [相同](file:///reports/a.docx) [冲突](/reports/b.docx)", &mut labels);
+        file_link_labels("[Same](file:///reports/a.docx) [Same](file:///reports/a.docx) [Conflict](/reports/b.docx)", &mut labels);
         for i in 0..126 { file_link_labels(&format!("[file{i}](a.md)"), &mut labels); }
         assert_eq!(labels.len(), 128);
-        reject_conflicting_file_labels("[冲突](https://example.com/b) [相同](/reports/other.docx)", &mut labels);
+        reject_conflicting_file_labels("[Conflict](https://example.com/b) [Same](/reports/other.docx)", &mut labels);
         labels.retain(|link| local_file_target(&link.target));
-        assert!(!labels.iter().any(|link| link.label == "冲突"));
-        assert_eq!(labels.iter().filter(|link| link.label == "相同").count(), 1);
+        assert!(!labels.iter().any(|link| link.label == "Conflict"));
+        assert_eq!(labels.iter().filter(|link| link.label == "Same").count(), 1);
     }
 
     #[test]
@@ -636,19 +636,19 @@ mod tests {
         }
         // The same title under two files (two résumés, each with "PDF") keeps both, in reply order.
         let mut labels = Vec::new();
-        let both = "- 应用开发 [PDF 审阅](</cv/agent.pdf>)\n- 数据分析 [PDF 审阅](</cv/data.pdf>)";
+        let both = "- App development [PDF review](</cv/agent.pdf>)\n- Data analysis [PDF review](</cv/data.pdf>)";
         file_link_labels(both, &mut labels);
         reject_conflicting_file_labels(both, &mut labels);
         assert_eq!(labels, vec![
-            CodexFileLink { label: "PDF 审阅".into(), target: "/cv/agent.pdf".into() },
-            CodexFileLink { label: "PDF 审阅".into(), target: "/cv/data.pdf".into() },
+            CodexFileLink { label: "PDF review".into(), target: "/cv/agent.pdf".into() },
+            CodexFileLink { label: "PDF review".into(), target: "/cv/data.pdf".into() },
         ]);
     }
 
     #[test]
     fn file_labels_are_bounded_and_ignore_oversized_labels() {
         let mut labels = Vec::new();
-        file_link_labels(&format!("[{}](a.md)", "长".repeat(257)), &mut labels);
+        file_link_labels(&format!("[{}](a.md)", "é".repeat(257)), &mut labels);
         assert!(labels.is_empty());
         for i in 0..140 { file_link_labels(&format!("[file{i}](a.md)"), &mut labels); }
         assert_eq!(labels.len(), 128);
@@ -667,10 +667,10 @@ mod tests {
 
     #[test]
     fn snippet_is_one_line_around_the_match() {
-        let text = "开头说了很多很多很多很多很多很多很多的话\n然后讲到分屏\n之后";
-        let at = text.find("分屏").unwrap();
-        let s = snippet(text, at, "分屏".len());
-        assert!(s.starts_with('…') && s.contains("然后讲到分屏 之后") && !s.contains('\n'), "{s}");
+        let text = "a long—long—long intro\nthen—at last—split panes\nafter";
+        let at = text.find("split").unwrap();
+        let s = snippet(text, at, "split".len());
+        assert!(s.starts_with('…') && s.contains("then—at last—split panes after") && !s.contains('\n'), "{s}");
     }
 
     #[test]

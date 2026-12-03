@@ -56,7 +56,7 @@ try:
             break
         assert time.monotonic() < until, listed
         time.sleep(.15)
-    main = next(w for w in windows if w['title'] == 'BC Agents Computer Use 测试窗口')
+    main = next(w for w in windows if w['title'] == 'BC Agents Computer Use Test Window')
     other = next(w for w in windows if w['id'] != main['id'])
     assert main['index'] < other['index'], 'fixture must start with main window first'
     focused = call('foreground-main', 'get-app-state', '--window-id', main['id'], '--restore-window')['result']['snapshot']
@@ -83,8 +83,8 @@ try:
         results['foreground_snapshot_reports_other_app'] = True
     state = call('main-before', 'get-app-state', '--window-index', main['index'])['result']['snapshot']
     assert state['window']['id'] == main['id']
-    clicked = call('reordered-action', 'click', '--window-index', main['index'], '--element-index', button(state, '增加计数'),
-                   '--wait-for', '点击次数：1', '--wait-for-gone', '点击次数：0', '--timeout-ms', 2000)
+    clicked = call('reordered-action', 'click', '--window-index', main['index'], '--element-index', button(state, 'Increment'),
+                   '--wait-for', 'Clicks: 1', '--wait-for-gone', 'Clicks: 0', '--timeout-ms', 2000)
     assert clicked['result']['action']['targetWindowId'] == main['id']
     assert clicked['result']['snapshot']['window']['id'] == main['id']
     assert clicked['result']['postcondition']['state'] == 'met'
@@ -95,8 +95,8 @@ try:
     results['text_disappearance_and_appearance'] = True
 
     state = call('delayed-state', 'get-app-state', '--window-id', main['id'])['result']['snapshot']
-    call('delayed-action', 'click', '--window-id', main['id'], '--element-index', button(state, '延迟完成'))
-    delayed = call('delayed-wait', 'get-app-state', '--window-id', main['id'], '--wait-for', '异步处理完成',
+    call('delayed-action', 'click', '--window-id', main['id'], '--element-index', button(state, 'Finish Later'))
+    delayed = call('delayed-wait', 'get-app-state', '--window-id', main['id'], '--wait-for', 'Async work done',
                    '--foreground-fallback', '--timeout-ms', 3000)
     assert delayed['result']['postcondition']['state'] == 'met'
     assert delayed['result']['postcondition']['foregroundFallbackUsed'] is True
@@ -105,7 +105,7 @@ try:
 
     state = call('main-close-state', 'get-app-state', '--window-id', main['id'])['result']['snapshot']
     changed = call('closed-target-text', 'click', '--window-id', main['id'], '--element-index', button(state, '', 'close button'),
-                   '--wait-for', '另一个窗口，不接收主窗口的操作结果。', '--timeout-ms', 2000, require=False)
+                   '--wait-for', 'Another window; it gets no results from the main window.', '--timeout-ms', 2000, require=False)
     assert changed['ok'] is False and changed['error']['code'] == 'observation_failed', changed
     assert changed['result']['action']['targetWindowId'] == main['id']
     assert changed['result']['snapshot']['window']['id'] == other['id']

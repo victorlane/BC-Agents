@@ -83,11 +83,11 @@ def verify_indexed_text():
         window, = wait_windows(call, lambda windows: len(windows) == 1)
         args = ('--window-id', window['id'], '--no-screenshot')
         before = call('get-app-state', *args, '--background-only')['result']['snapshot']
-        focused, initial = text_field(before, '测试输入框')
-        target, target_initial = text_field(before, '指定输入框')
-        assert before['focusedElementId'] == focused and initial == '初始文字' and target_initial == '目标初值', before
+        focused, initial = text_field(before, 'Test field')
+        target, target_initial = text_field(before, 'Target field')
+        assert before['focusedElementId'] == focused and initial == 'Initial text' and target_initial == 'Target initial', before
 
-        phrase = '定点写入'
+        phrase = 'Targeted write'
         action = call('type-text', *args, '--element-index', target, '--text', phrase)['result']['action']
         after = call('get-app-state', *args, '--background-only')['result']['snapshot']
         observed = {
@@ -95,9 +95,9 @@ def verify_indexed_text():
             'focused_before': before['focusedElementId'],
             'focused_after': after['focusedElementId'],
             'other_before': initial,
-            'other_after': text_field(after, '测试输入框')[1],
+            'other_after': text_field(after, 'Test field')[1],
             'target_before': target_initial,
-            'target_after': text_field(after, '指定输入框')[1],
+            'target_after': text_field(after, 'Target field')[1],
         }
         checks['indexed_text'] = observed
         assert observed['focused_after'] == focused and observed['other_after'] == initial, observed
@@ -108,16 +108,16 @@ def verify_indexed_text():
         assert action['delivery'] == 'background' and action['path'] == 'accessibility', action
         assert action['verification']['state'] == 'verified' and action['verification']['property'] == 'elementText', action
 
-        rejected = call('type-text', *args, '--element-index', button(after, '增加计数'), '--text', '不应写入', ok=False)
+        rejected = call('type-text', *args, '--element-index', button(after, 'Increment'), '--text', 'Must not be written', ok=False)
         assert rejected['error']['code'] == 'value_not_settable', rejected
         unchanged = call('get-app-state', *args, '--background-only')['result']['snapshot']
-        assert text_field(unchanged, '测试输入框') == (focused, initial), unchanged
-        assert text_field(unchanged, '指定输入框') == (target, observed['target_after']), unchanged
+        assert text_field(unchanged, 'Test field') == (focused, initial), unchanged
+        assert text_field(unchanged, 'Target field') == (target, observed['target_after']), unchanged
 
-        call('type-text', *args, '--text', '焦点输入')
+        call('type-text', *args, '--text', 'Focused input')
         legacy = call('get-app-state', *args, '--background-only')['result']['snapshot']
-        assert '焦点输入' in text_field(legacy, '测试输入框')[1], legacy
-        assert text_field(legacy, '指定输入框') == (target, observed['target_after']), legacy
+        assert 'Focused input' in text_field(legacy, 'Test field')[1], legacy
+        assert text_field(legacy, 'Target field') == (target, observed['target_after']), legacy
         observed.update({'non_text_rejected': True, 'unindexed_type_text_uses_focus': True})
 
 
@@ -127,7 +127,7 @@ try:
         sys.exit(0)
     with launch(BCA_FIXTURE_OBSERVATION='1', BCA_FIXTURE_WINDOW_CONTROLS='1') as call:
         main, existing = wait_windows(call, lambda windows: len(windows) == 2)
-        assert main['title'] == 'BC Agents Computer Use 测试窗口', (main, existing)
+        assert main['title'] == 'BC Agents Computer Use Test Window', (main, existing)
         by_id = ('--window-id', main['id'])
         by_index = ('--window-index', main['index'])
         response = call('get-app-state', *by_index, '--background-only', '--screenshot-format', 'jpeg', '--screenshot-max-edge', 256)
@@ -144,7 +144,7 @@ try:
         checks['jpeg_max_edge'] = [jpeg['width'], jpeg['height']]
         checks['png_max_scale'] = [png['scaleX'], png['scaleY']]
 
-        disabled = call('get-app-state', *by_id, '--wait-for-enabled', '延迟完成', '--timeout-ms', 0,
+        disabled = call('get-app-state', *by_id, '--wait-for-enabled', 'Finish Later', '--timeout-ms', 0,
                         '--background-only', '--no-screenshot', ok=False)
         assert disabled['error']['code'] == 'postcondition_timeout'
 
@@ -154,7 +154,7 @@ try:
             second = other_app('get-app-state', *by_index, '--background-only', '--no-screenshot')['result']['snapshot']
             assert second['app']['pid'] != index_snapshot['app']['pid']
 
-        increment = button(index_snapshot, '增加计数')
+        increment = button(index_snapshot, 'Increment')
         old = call('click', *by_index, '--element-index', increment, '--wait-for-window', existing['title'],
                    '--timeout-ms', 0, '--no-screenshot', ok=False)
         assert old['error']['code'] == 'postcondition_timeout' and counter.read_text() == '1', old
@@ -166,8 +166,8 @@ try:
         checks['existing_window_and_stale_index_rejected'] = True
 
         state = call('get-app-state', *by_id, '--no-screenshot')['result']['snapshot']
-        result = call('click', *by_id, '--element-index', button(state, '打开结果'),
-                      '--wait-for-enabled', '延迟完成', '--wait-for-window', existing['title'],
+        result = call('click', *by_id, '--element-index', button(state, 'Open Result'),
+                      '--wait-for-enabled', 'Finish Later', '--wait-for-window', existing['title'],
                       '--timeout-ms', 5000, '--no-screenshot')['result']
         assert result['action']['targetWindowId'] == main['id'] and counter.read_text() == '2'
         enabled, created = result['postcondition']['checks']
@@ -183,7 +183,7 @@ try:
             result = call('get-app-state', '--window-id', window['id'], '--background-only')['result']
             snapshot = result['snapshot']
             assert snapshot['window']['id'] == window['id'] and snapshot['window']['visibility'] == visibility
-            assert snapshot['foreground']['state'] == 'other_app' and '测试输入框' in snapshot['treeText']
+            assert snapshot['foreground']['state'] == 'other_app' and 'Test field' in snapshot['treeText']
             assert result['screenshot'] is None and result['screenshotStatus']['state'] == 'failed'
             blocked = call('click', '--window-id', window['id'], '--x', 60, '--y', 160, '--no-screenshot', ok=False)
             assert blocked['error']['code'] == 'background_unavailable' and counter.read_text() == '0'

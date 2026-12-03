@@ -185,7 +185,7 @@ fn collect(branches: &Branches, pending: &PendingQuestions, tmux: &Tmux) -> (Vec
 
 pub fn window_title(waiting: usize) -> String {
     let name = crate::config::app_name();
-    if waiting == 0 { name.to_string() } else { crate::trf!("{name} — {waiting} 个在等你", "{name} — {waiting} waiting") }
+    if waiting == 0 { name.to_string() } else { format!("{name} — {waiting} waiting") }
 }
 
 /// Reads every `POLL`, emits [`Event::Agents`] with the whole list only when it changed. Also pumps queued input
@@ -254,7 +254,7 @@ mod tests {
             name: name.to_string(),
             kind: Kind::Claude,
             command: "claude".to_string(),
-            cwd: "/work/中文 proj".to_string(),
+            cwd: "/work/my proj".to_string(),
             created_at: 1,
             status,
             status_since: 42,
@@ -262,7 +262,7 @@ mod tests {
             pane_id: pane.map(str::to_string),
             session_id: None,
             last_message: Some("done".to_string()),
-            waiting_for: Some("要合并吗？".to_string()),
+            waiting_for: Some("Merge it?".to_string()),
             approval: None,
             model: None,
             effort: None,
@@ -279,11 +279,11 @@ mod tests {
         let v = build_view(&agent("a", Status::NeedsApproval, Some("%1")), &panes(&[("%1", false)]), Some("main".into()), None);
         assert_eq!(v.status, Status::NeedsApproval);
         assert!(!v.exited);
-        assert_eq!(v.dir_name, "中文 proj");
+        assert_eq!(v.dir_name, "my proj");
         assert_eq!(v.branch.as_deref(), Some("main"));
         assert_eq!(v.status_since, 42);
         assert_eq!(v.last_message.as_deref(), Some("done"));
-        assert_eq!(v.waiting_for.as_deref(), Some("要合并吗？"));
+        assert_eq!(v.waiting_for.as_deref(), Some("Merge it?"));
     }
 
     #[test]
@@ -294,16 +294,16 @@ mod tests {
         let pending = PendingQuestions::default();
         pending.replace(std::slice::from_ref(&record), HashMap::from([
             ("session-a".into(), vec![
-                crate::search::PendingQuestion { id: "call-a:0".into(), title: "选择哪一项？".into() },
-                crate::search::PendingQuestion { id: "call-a:1".into(), title: "选择哪一项？".into() },
+                crate::search::PendingQuestion { id: "call-a:0".into(), title: "Which one?".into() },
+                crate::search::PendingQuestion { id: "call-a:1".into(), title: "Which one?".into() },
             ]),
-            ("unrelated".into(), vec![crate::search::PendingQuestion { id: "call-b:0".into(), title: "别的会话的问题".into() }]),
+            ("unrelated".into(), vec![crate::search::PendingQuestion { id: "call-b:0".into(), title: "Another session question".into() }]),
         ]));
         let view = build_view(&record, &panes(&[("%1", false)]), None, None);
         let mut views = vec![view.clone()];
         pending.apply(&mut views);
         assert_eq!(views[0].status, Status::Running);
-        assert_eq!(views[0].pending_questions, vec!["选择哪一项？", "选择哪一项？"]);
+        assert_eq!(views[0].pending_questions, vec!["Which one?", "Which one?"]);
         assert_eq!(views[0].pending_question_ids, vec!["call-a:0", "call-a:1"]);
         let json = serde_json::to_value(&views[0]).unwrap();
         assert_eq!(json["pending_question_ids"], serde_json::json!(["call-a:0", "call-a:1"]));
@@ -322,7 +322,7 @@ mod tests {
 
         pending.replace(std::slice::from_ref(&record), HashMap::new());
         let mut answered = vec![view];
-        answered[0].pending_questions.push("旧问题".into());
+        answered[0].pending_questions.push("Old question".into());
         answered[0].pending_question_ids.push("old-call:0".into());
         pending.apply(&mut answered);
         assert!(answered[0].pending_questions.is_empty());
@@ -335,7 +335,7 @@ mod tests {
         record.kind = Kind::Codex;
         record.session_id = Some("session-a".into());
         let pending = PendingQuestions::default();
-        pending.replace(std::slice::from_ref(&record), HashMap::from([("session-a".into(), vec![crate::search::PendingQuestion { id: "call-a:0".into(), title: "继续？".into() }])]));
+        pending.replace(std::slice::from_ref(&record), HashMap::from([("session-a".into(), vec![crate::search::PendingQuestion { id: "call-a:0".into(), title: "Continue?".into() }])]));
         pending.replace(&[], HashMap::new());
         let mut views = vec![build_view(&record, &panes(&[("%1", false)]), None, None)];
         pending.apply(&mut views);
@@ -388,17 +388,17 @@ mod tests {
     #[test]
     fn window_title_counts_waiting_agents() {
         assert_eq!(window_title(0), "BC Agents");
-        assert_eq!(window_title(1), "BC Agents — 1 个在等你");
-        assert_eq!(window_title(3), "BC Agents — 3 个在等你");
+        assert_eq!(window_title(1), "BC Agents — 1 waiting");
+        assert_eq!(window_title(3), "BC Agents — 3 waiting");
     }
 
     #[test]
     fn view_carries_the_cleaned_title() {
-        let v = build_view(&agent("a", Status::NeedsReply, Some("%1")), &panes(&[("%1", false)]), None, Some("✳ 修仙模拟器"));
-        assert_eq!(v.title.as_deref(), Some("修仙模拟器"));
+        let v = build_view(&agent("a", Status::NeedsReply, Some("%1")), &panes(&[("%1", false)]), None, Some("✳ Garden Simulator"));
+        assert_eq!(v.title.as_deref(), Some("Garden Simulator"));
         let json = serde_json::to_value(&v).unwrap();
-        assert_eq!(json["title"], "修仙模拟器");
-        let v = build_view(&agent("a", Status::NeedsReply, Some("%1")), &panes(&[("%1", false)]), None, Some("中文 proj"));
+        assert_eq!(json["title"], "Garden Simulator");
+        let v = build_view(&agent("a", Status::NeedsReply, Some("%1")), &panes(&[("%1", false)]), None, Some("my proj"));
         assert_eq!(v.title, None);
     }
 }

@@ -1,4 +1,4 @@
-//! The Progress page's reading of its sources (the Tauri app's `progress.ts`): each task's 终点／重点／清单／记录 file
+//! The Progress page's reading of its sources (the Tauri app's `progress.ts`): each task's Goal / Focus / Checklist / Notes file
 //! (`taskgoals.rs`), GOALS.md checklists in project folders, the Workspace to-do table and WorkBuddy's task lists
 //! (`goals.rs`). Plain functions over the texts and rows; the native page draws what they return.
 
@@ -7,7 +7,7 @@ use crate::goals::{Goals, TodoRow};
 use crate::workbuddy::{WbSession, WbTask};
 
 /// The template a task's file starts from.
-pub const GOAL_TEMPLATE: &str = "# 终点\n\n\n# 重点\n\n\n# 清单\n\n\n# 记录\n\n";
+pub const GOAL_TEMPLATE: &str = "# Goal\n\n\n# Focus\n\n\n# Checklist\n\n\n# Notes\n\n";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GoalItem {
@@ -53,10 +53,10 @@ pub enum Tag {
 impl Tag {
     pub fn label(self) -> &'static str {
         match self {
-            Tag::Doing => crate::tr("正在做", "In progress"),
-            Tag::Next => crate::tr("下一步", "Next"),
-            Tag::StoppedHere => crate::tr("停在这", "Stopped here"),
-            Tag::Blocked => crate::tr("卡住", "Blocked"),
+            Tag::Doing => "In progress",
+            Tag::Next => "Next",
+            Tag::StoppedHere => "Stopped here",
+            Tag::Blocked => "Blocked",
         }
     }
 }
@@ -98,6 +98,18 @@ fn heading(line: &str) -> Option<&str> {
     (!rest.is_empty()).then_some(rest)
 }
 
+/// The section a task file's heading names. Files written before the headings were English say 终点／重点／清单／记录;
+/// they read the same.
+fn section(heading: &str) -> &str {
+    match heading {
+        "终点" => "Goal",
+        "重点" => "Focus",
+        "清单" => "Checklist",
+        "记录" => "Notes",
+        other => other,
+    }
+}
+
 /// The folder's last component (both separators), as the sidebar names a project.
 pub fn project_name(dir: &str) -> String {
     let trimmed = dir.trim_end_matches(['/', '\\']);
@@ -130,14 +142,14 @@ fn split_owner(text: &str) -> Option<(&str, &str)> {
     (!rest.is_empty()).then_some((rest, name))
 }
 
-/// Text under `# 终点` and `# 重点`; one note per line under `# 记录`; checklist lines from anywhere, each without the
+/// Text under `# Goal` and `# Focus`; one note per line under `# Notes`; checklist lines from anywhere, each without the
 /// owner it may end in.
 pub fn parse_task_goal(text: &str) -> ParsedTaskGoal {
     let mut sections: std::collections::HashMap<String, Vec<String>> = Default::default();
     let mut current = String::new();
     for line in text.split('\n') {
         if let Some(h) = heading(line) {
-            current = h.to_string();
+            current = section(h).to_string();
         } else if !line.trim().is_empty() && !is_item(line) {
             sections.entry(current.clone()).or_default().push(line.trim().to_string());
         }
@@ -152,7 +164,7 @@ pub fn parse_task_goal(text: &str) -> ParsedTaskGoal {
         })
         .collect();
     let notes = sections
-        .get("记录")
+        .get("Notes")
         .map(|lines| {
             lines
                 .iter()
@@ -167,7 +179,7 @@ pub fn parse_task_goal(text: &str) -> ParsedTaskGoal {
                 .collect()
         })
         .unwrap_or_default();
-    ParsedTaskGoal { end: joined("终点"), focus: joined("重点"), items, notes }
+    ParsedTaskGoal { end: joined("Goal"), focus: joined("Focus"), items, notes }
 }
 
 /// Only complete notes appended to the shared file while the editor kept the original notes section: what a save
@@ -186,7 +198,7 @@ pub fn appended_task_notes(base: &str, disk: &str, drafts: &[&str]) -> Option<St
         offset += line.len() + 1;
     }
     let (index, line) = last?;
-    if line.trim_start_matches('#').trim_matches([' ', '\t']) != "记录" {
+    if section(line.trim_start_matches('#').trim_matches([' ', '\t'])) != "Notes" {
         return None;
     }
     let section = format!("\n{}", &original[index..]);
@@ -305,7 +317,7 @@ pub fn todo_projects(rows: &[TodoRow]) -> Vec<TodoProject> {
                     .map(|t| Row {
                         done: false,
                         text: match &t.due {
-                            Some(d) => crate::trf!("{}  {} 截止", "{}  due {}", t.title, short_date(d)),
+                            Some(d) => format!("{}  due {}", t.title, short_date(d)),
                             None => t.title.clone(),
                         },
                         owner: None,
@@ -375,16 +387,24 @@ mod tests {
 
     #[test]
     fn task_goal_sections_items_owners_and_notes() {
-        let text = "# 终点\n上线\n第二行\n\n# 重点\n先修登录\n\n# 清单\n- [x] 写测试 @codex-1\n- [ ] 改文档 @claude-2\n- [ ] 联系 me@host\n\n# 记录\n- **发现**：缓存要清\n* `x` 坑\n";
+        let text = "# Goal\nShip it\nsecond line\n\n# Focus\nFix sign-in first\n\n# Checklist\n- [x] Write tests @codex-1\n- [ ] Update docs @claude-2\n- [ ] Mail me@host\n\n# Notes\n- **Found**: clear the cache\n* `x` pitfall\n";
         let p = parse_task_goal(text);
-        assert_eq!(p.end, "上线 第二行");
-        assert_eq!(p.focus, "先修登录");
-        assert_eq!(p.items[0], GoalItem { done: true, text: "写测试".into(), owner: Some("codex-1".into()) });
+        assert_eq!(p.end, "Ship it second line");
+        assert_eq!(p.focus, "Fix sign-in first");
+        assert_eq!(p.items[0], GoalItem { done: true, text: "Write tests".into(), owner: Some("codex-1".into()) });
         assert_eq!(p.items[1].owner.as_deref(), Some("claude-2"));
-        assert_eq!(p.items[2], GoalItem { done: false, text: "联系 me@host".into(), owner: None });
-        assert_eq!(p.notes, vec!["发现：缓存要清".to_string(), "x 坑".to_string()]);
+        assert_eq!(p.items[2], GoalItem { done: false, text: "Mail me@host".into(), owner: None });
+        assert_eq!(p.notes, vec!["Found: clear the cache".to_string(), "x pitfall".to_string()]);
         assert!(p.written());
         assert!(!parse_task_goal(GOAL_TEMPLATE).written());
+    }
+
+    #[test]
+    fn task_files_with_the_earlier_headings_read_the_same() {
+        let p = parse_task_goal("# 终点\nShip it\n\n# 重点\nSign-in\n\n# 清单\n- [ ] a\n\n# 记录\n- found\n");
+        assert_eq!((p.end.as_str(), p.focus.as_str(), p.notes.as_slice()), ("Ship it", "Sign-in", ["found".to_string()].as_slice()));
+        let base = "# 记录\n- a\n";
+        assert_eq!(appended_task_notes(base, &format!("{base}- b\n"), &[base]).as_deref(), Some("- b\n"));
     }
 
     #[test]
@@ -428,15 +448,15 @@ mod tests {
 
     #[test]
     fn appended_notes_are_taken_only_when_whole_lines_were_added_under_the_notes() {
-        let base = "# 终点\nx\n\n# 记录\n- a\n";
+        let base = "# Goal\nx\n\n# Notes\n- a\n";
         let disk = format!("{base}- b\n");
         assert_eq!(appended_task_notes(base, &disk, &[base]).as_deref(), Some("- b\n"));
         // An edited notes section, a checklist line, an unfinished line, or a different file: no.
-        assert_eq!(appended_task_notes(base, &disk, &["# 终点\ny\n\n# 记录\n- changed\n"]), None);
+        assert_eq!(appended_task_notes(base, &disk, &["# Goal\ny\n\n# Notes\n- changed\n"]), None);
         assert_eq!(appended_task_notes(base, &format!("{base}- [ ] task\n"), &[base]), None);
         assert_eq!(appended_task_notes(base, &format!("{base}- b"), &[base]), None);
         assert_eq!(appended_task_notes(base, "other", &[base]), None);
-        assert_eq!(appended_task_notes("# 清单\n- [ ] a\n", "# 清单\n- [ ] a\n- b\n", &["# 清单\n- [ ] a\n"]), None);
+        assert_eq!(appended_task_notes("# Checklist\n- [ ] a\n", "# Checklist\n- [ ] a\n- b\n", &["# Checklist\n- [ ] a\n"]), None);
     }
 
     #[test]

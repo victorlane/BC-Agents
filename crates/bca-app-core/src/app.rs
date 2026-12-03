@@ -224,7 +224,7 @@ impl AppCore {
         self.tasks.load(&self.cfg)
     }
 
-    /// `name` may be empty (the task is then called "任务 N" / "Task N").
+    /// `name` may be empty (the task is then called "Task N").
     pub fn task_new(&self, project: &str, name: &str, kind: &str, model: Option<&str>, effort: Option<&str>) -> Result<Changed, String> {
         self.tasks.create(&self.cfg, project, name, kind, pick(model, effort))
     }
@@ -388,7 +388,7 @@ impl AppCore {
     /// Asks the daily analysis conversation for `date`'s analysis (queued until it is free).
     pub fn daily_request(&self, date: &str) -> Result<String, String> {
         let dir = daily::ensure_dir(&self.cfg)?;
-        let name = self.agent_in(&dir).ok_or_else(|| crate::tr("先打开每日分析", "Open Daily Analysis first").to_string())?;
+        let name = self.agent_in(&dir).ok_or_else(|| "Open Daily Analysis first".to_string())?;
         let (records, _) = Self::live_records();
         let agent = records.iter().find(|r| r.name == name).ok_or_else(|| format!("{name} has no record"))?;
         daily::request(&self.cfg, agent, date)?;
@@ -565,14 +565,6 @@ impl AppCore {
         layout::load(&self.cfg, task_id)
     }
 
-    pub fn language_get(&self) -> &'static str {
-        crate::language::language_get(&self.cfg)
-    }
-
-    pub fn language_set(&self, choice: &str) -> Result<bool, String> {
-        crate::language::language_set(&self.cfg, choice)
-    }
-
     pub fn app_name(&self) -> &'static str {
         config::app_name()
     }
@@ -637,7 +629,7 @@ impl AppCore {
     pub fn cli_mismatch(&self) -> Option<String> {
         let bin = &self.cfg.bca_bin;
         if !bca::clis::bca_usable(bin) {
-            return Some(crate::tr(pm::NO_CLI, pm::NO_CLI_EN).into());
+            return Some(pm::NO_CLI.into());
         }
         cli_notice(bin, cli_version(bin))
     }
@@ -664,18 +656,11 @@ impl AppCore {
 /// What to tell the user when the CLI the hooks call is not this app's match, given what `<bin> version` said.
 /// A CLI from before the command existed fails it, which is a mismatch too.
 pub fn cli_notice(bin: &str, reported: std::io::Result<std::process::Output>) -> Option<String> {
-    const FIX: &str = "请用和 App 同一个安装包里的 bin/bca 替换它，或从安装包重新把 BC Agents.app 拖进「应用程序」（App 里自带配套的命令行），然后重开 BC Agents。";
-    const FIX_EN: &str = "Replace it with bin/bca from the same package as the app, or drag BC Agents.app from the package into Applications again (the app carries its own command line), then reopen BC Agents.";
+    const FIX: &str = "Replace it with bin/bca from the same package as the app, or drag BC Agents.app from the package into Applications again (the app carries its own command line), then reopen BC Agents.";
     match reported {
         Ok(out) if out.status.success() && String::from_utf8_lossy(&out.stdout).trim() == bca::SOURCE => None,
-        Ok(_) => Some(crate::trf!(
-            "命令行 {bin} 和这个 App 不是同一版：对话状态、提醒和项目经理可能出错。{FIX}",
-            "The command line {bin} is not the same version as this app: conversation status, alerts and the Project Manager may go wrong. {FIX_EN}"
-        )),
-        Err(e) => Some(crate::trf!(
-            "命令行 {bin} 运行不了（{e}）：对话状态不会更新，不会有提醒，项目经理也开不了。{FIX}",
-            "The command line {bin} does not run ({e}): conversation status will not update, there will be no alerts, and the Project Manager cannot open. {FIX_EN}"
-        )),
+        Ok(_) => Some(format!("The command line {bin} is not the same version as this app: conversation status, alerts and the Project Manager may go wrong. {FIX}")),
+        Err(e) => Some(format!("The command line {bin} does not run ({e}): conversation status will not update, there will be no alerts, and the Project Manager cannot open. {FIX}")),
     }
 }
 
@@ -697,15 +682,15 @@ mod tests {
     fn only_a_cli_built_from_this_source_passes_without_a_notice() {
         assert_eq!(cli_notice("bca", bca::platform::command("echo").arg(bca::SOURCE).output()), None);
         let other = cli_notice("/x/bca", bca::platform::command("echo").arg("0000000000000000").output()).unwrap();
-        assert!(other.contains("/x/bca") && other.contains("不是同一版"));
+        assert!(other.contains("/x/bca") && other.contains("not the same version"));
         // A CLI from before `version` existed rejects the command.
-        assert!(cli_notice("bca", bca::platform::command("false").output()).unwrap().contains("不是同一版"));
-        assert!(cli_notice("/no/such/bca", bca::platform::command("/no/such/bca").output()).unwrap().contains("运行不了"));
+        assert!(cli_notice("bca", bca::platform::command("false").output()).unwrap().contains("not the same version"));
+        assert!(cli_notice("/no/such/bca", bca::platform::command("/no/such/bca").output()).unwrap().contains("does not run"));
     }
 
     #[test]
     fn a_cli_that_does_not_run_gets_a_notice() {
         let missing = bca::platform::command("/no/such/bca-app-core-cli").output();
-        assert!(cli_notice("/no/such/bca", missing).unwrap().contains("运行不了"));
+        assert!(cli_notice("/no/such/bca", missing).unwrap().contains("does not run"));
     }
 }

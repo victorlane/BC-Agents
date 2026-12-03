@@ -150,9 +150,9 @@ pub fn repair_names(mut file: TaskFile, agents: &[AgentRef], gone: impl Fn(&str)
     file
 }
 
-/// "任务 N" ("Task N" in English), N = the project's task count plus one.
+/// "Task N", N = the project's task count plus one.
 pub fn default_name(file: &TaskFile, project: &str) -> String {
-    crate::trf!("任务 {}", "Task {}", file.tasks.iter().filter(|t| t.project == project).count() + 1)
+    format!("Task {}", file.tasks.iter().filter(|t| t.project == project).count() + 1)
 }
 
 /// Drops the task. When it was the current one, the newest task of the same project takes over, else the newest
@@ -294,7 +294,7 @@ fn canonical_dir(path: &str) -> Res<String> {
 pub struct Tasks {
     lock: Mutex<()>,
     launching: AtomicUsize,
-    /// Opening a pinned role (项目经理, 每日分析, a bot): its lookup and its creation are one step.
+    /// Opening a pinned role (Project Manager, Daily Analysis, a bot): its lookup and its creation are one step.
     pinned: Mutex<()>,
 }
 
@@ -415,7 +415,7 @@ impl Tasks {
         let _pinned = self.pinned.lock().unwrap_or_else(|e| e.into_inner());
         let file = self.load(cfg)?;
         match file.tasks.iter().find(|t| t.project == dir) {
-            // Ending it (the tab's 叉) leaves the task empty; a click on the row starts it again.
+            // Ending it (the tab's ×) leaves the task empty; a click on the row starts it again.
             Some(t) if t.agents.is_empty() => {
                 let id = t.id.clone();
                 self.add_agent_via(cfg, &id, launch)
@@ -540,7 +540,7 @@ mod tests {
         let agents = [
             aref("claude-a", "/w/alpha", 100),
             aref("codex-a", "/w/alpha", 150),
-            aref("claude-b", "/w/中文 beta", 200),
+            aref("claude-b", "/w/café beta", 200),
         ];
         let got = adopt_orphans(TaskFile::default(), &agents, 5_000);
         assert_eq!(got.tasks.len(), 2);
@@ -548,8 +548,8 @@ mod tests {
         assert_eq!((alpha.name.as_str(), alpha.created_at), ("alpha", 100));
         assert!(alpha.auto_name);
         assert_eq!(alpha.agents, ["claude-a", "codex-a"]);
-        let beta = got.tasks.iter().find(|t| t.project == "/w/中文 beta").unwrap();
-        assert_eq!(beta.name, "中文 beta");
+        let beta = got.tasks.iter().find(|t| t.project == "/w/café beta").unwrap();
+        assert_eq!(beta.name, "café beta");
         assert_ne!(alpha.id, beta.id);
         assert_eq!(got.current.as_deref(), Some(beta.id.as_str()));
     }
@@ -605,8 +605,8 @@ mod tests {
     #[test]
     fn default_name_counts_only_the_projects_own_tasks() {
         let file = TaskFile { current: None, tasks: vec![task("t-1", "/w/a", 1, &[]), task("t-2", "/w/b", 2, &[]), task("t-3", "/w/a", 3, &[])], ..Default::default() };
-        assert_eq!(default_name(&file, "/w/a"), "任务 3");
-        assert_eq!(default_name(&file, "/w/c"), "任务 1");
+        assert_eq!(default_name(&file, "/w/a"), "Task 3");
+        assert_eq!(default_name(&file, "/w/c"), "Task 1");
     }
 
     fn three() -> TaskFile {
@@ -648,14 +648,14 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let cfg = Config { home: dir.clone(), socket: "s".into(), bca_bin: "bca".into(), user_statusline: None };
         assert_eq!(read(&cfg).unwrap(), None);
-        let file = TaskFile { current: Some("t-1".into()), tasks: vec![task("t-1", "/w/中文", 7, &["claude-a"])], ..Default::default() };
+        let file = TaskFile { current: Some("t-1".into()), tasks: vec![task("t-1", "/w/café", 7, &["claude-a"])], ..Default::default() };
         write(&cfg, &file).unwrap();
         assert_eq!(read(&cfg).unwrap(), Some(file));
         let spec = r#"{ "current": "t-1762430000000",
-            "tasks": [{ "id": "t-1762430000000", "project": "/abs/p", "name": "修登录", "created_at": 1, "agents": ["claude-xxx"] }] }"#;
+            "tasks": [{ "id": "t-1762430000000", "project": "/abs/p", "name": "Fix sign-in", "created_at": 1, "agents": ["claude-xxx"] }] }"#;
         std::fs::write(dir.join("tasks.json"), spec).unwrap();
         let got = read(&cfg).unwrap().unwrap();
-        assert_eq!(got.tasks[0].name, "修登录");
+        assert_eq!(got.tasks[0].name, "Fix sign-in");
         // A B1 file has no `auto_name`; those tasks count as auto-named.
         assert!(got.tasks[0].auto_name);
         std::fs::write(dir.join("tasks.json"), spec.replace("\"agents\"", "\"auto_name\": false, \"agents\"")).unwrap();

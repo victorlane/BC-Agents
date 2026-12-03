@@ -1,4 +1,4 @@
-//! With 合盖继续运行 on, closing the lid on battery keeps the Mac awake, but macOS still turns every screen off:
+//! With Keep running with the lid closed on, closing the lid on battery keeps the Mac awake, but macOS still turns every screen off:
 //! closed-display mode only exists on AC power. When an external screen is attached, this wakes it again by
 //! declaring user activity, so the user can keep working on that screen with the lid closed.
 //!
@@ -40,7 +40,7 @@ impl Waker {
         due
     }
 
-    /// Called once a second while 合盖继续运行 is active.
+    /// Called once a second while Keep running with the lid closed is active.
     pub fn tick(&mut self, now: u64) {
         let Some(screens) = read() else { return };
         if !self.step(now, screens) { return; }
@@ -117,13 +117,13 @@ fn wake() -> Result<(), String> {
     unsafe {
         let name = CFStringCreateWithCString(std::ptr::null(), c"BC Agents wakes the external screen with the lid closed".as_ptr(), 0x08000100);
         if name.is_null() {
-            return Err(crate::tr("无法创建唤醒请求", "Could not create the wake request").into());
+            return Err("Could not create the wake request".into());
         }
         let mut id = 0;
         let result = IOPMAssertionDeclareUserActivity(name, 0, &mut id);
         CFRelease(name);
         if result != 0 {
-            return Err(crate::trf!("系统错误 {result}", "System error {result}"));
+            return Err(format!("System error {result}"));
         }
         IOPMAssertionRelease(id);
     }

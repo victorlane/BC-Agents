@@ -24,7 +24,7 @@ def main():
     cli = os.environ.get('BCA_CLI', 'bca')
     sample_dir = root / 'sample files'
     sample_dir.mkdir()
-    sample = sample_dir / '文件 选择 test.txt'
+    sample = sample_dir / 'file pick ünï test.txt'
     sample.write_text('Disposable file picker acceptance\n')
     env = dict(os.environ, BCA_PICKER_SAMPLE_DIR=str(sample_dir))
     report = {'status': 'failed', 'stage': 'launch', 'sample': str(sample), 'actionCount': 0,

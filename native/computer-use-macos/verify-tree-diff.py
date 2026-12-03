@@ -32,7 +32,7 @@ def call(name, method, *options):
 
 
 def button(tree):
-    return int(re.search(r'^\s*(\d+) button 增加计数\s*$', tree, re.M)[1])
+    return int(re.search(r'^\s*(\d+) button Increment\s*$', tree, re.M)[1])
 
 
 try:
@@ -49,41 +49,41 @@ try:
     changed = call('changed', 'click', '--window-id', window, '--element-index', index)['snapshot']
     assert changed.get('treeDiff') is True, changed['treeText']
     assert changed['baselineSnapshotId'] == before['id']
-    assert '点击次数：1' in changed['treeText'] and '~ ' in changed['treeText']
+    assert 'Clicks: 1' in changed['treeText'] and '~ ' in changed['treeText']
     assert len(changed['treeText'].encode()) < len(before['treeText'].encode())
     results['changed_action_is_smaller_delta'] = True
 
     chained = call('chained', 'click', '--window-id', window, '--element-index', index)['snapshot']
     assert chained.get('treeDiff') is True and chained['baselineSnapshotId'] == changed['id']
-    assert '点击次数：2' in chained['treeText']
+    assert 'Clicks: 2' in chained['treeText']
     results['next_action_uses_reconstructable_delta_baseline'] = True
 
     full = call('full-read', 'get-app-state', '--window-id', window)['snapshot']
     assert not full.get('treeDiff') and button(full['treeText']) == index
     results['read_is_complete_with_stable_indexes'] = True
 
-    filtered = call('filtered-read', 'get-app-state', '--window-id', window, '--match', '测试输入框')['snapshot']
-    assert filtered['view']['filtered'] and '增加计数' not in filtered['treeText']
+    filtered = call('filtered-read', 'get-app-state', '--window-id', window, '--match', 'Test field')['snapshot']
+    assert filtered['view']['filtered'] and 'Increment' not in filtered['treeText']
     following = call('after-filter', 'click', '--window-id', window, '--element-index', index)['snapshot']
-    assert not following.get('treeDiff') and '点击次数：3' in following['treeText']
+    assert not following.get('treeDiff') and 'Clicks: 3' in following['treeText']
     assert button(following['treeText']) == index
     results['filtered_view_is_not_a_full_baseline'] = True
 
     explicit = call('explicit-full', 'click', '--window-id', window, '--element-index', index, '--full-tree')['snapshot']
-    assert not explicit.get('treeDiff') and '点击次数：4' in explicit['treeText']
+    assert not explicit.get('treeDiff') and 'Clicks: 4' in explicit['treeText']
     assert button(explicit['treeText']) == index
     results['explicit_full_tree'] = True
 
     waited = call('unchanged-condition', 'click', '--window-id', window, '--element-index', index,
-                  '--wait-for', '仅测试窗口', '--timeout-ms', 0)
+                  '--wait-for', 'Test window only', '--timeout-ms', 0)
     assert waited['postcondition']['state'] == 'met'
-    assert not waited['snapshot'].get('treeDiff') and '点击次数：5' in waited['snapshot']['treeText']
+    assert not waited['snapshot'].get('treeDiff') and 'Clicks: 5' in waited['snapshot']['treeText']
     results['unchanged_text_condition_uses_full_tree'] = True
 
     gone = call('gone-condition', 'click', '--window-id', window, '--element-index', index,
                 '--wait-for-gone', 'NOT-IN-THIS-FIXTURE', '--timeout-ms', 0)
     assert gone['postcondition']['state'] == 'met' and not gone['snapshot'].get('treeDiff')
-    assert '点击次数：6' in gone['snapshot']['treeText']
+    assert 'Clicks: 6' in gone['snapshot']['treeText']
     results['disappearance_condition_uses_full_tree'] = True
 finally:
     fixture.terminate()

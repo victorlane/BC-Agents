@@ -58,10 +58,10 @@ try:
     assert len(windows) == 1, windows
     window = windows[0]['id']
     snapshot = call('before', 'get-app-state', '--window-id', window)['snapshot']
-    match = re.search(r'^\s*(\d+) text field[^\n]*(?:测试输入框|初始文字)', snapshot['treeText'], re.M)
+    match = re.search(r'^\s*(\d+) text field[^\n]*(?:Test field|Initial text)', snapshot['treeText'], re.M)
     assert match, snapshot['treeText']
     index = match[1]
-    assigned = '严格后台：中文 English 123'
+    assigned = 'Strict background: Ünïcödé English 123'
     run = subprocess.run([
         cli, 'computer', 'set-value', '--app', f'pid:{fixture.pid}', '--window-id', str(window),
         '--element-index', index, '--value-stdin', '--background-only', '--no-screenshot',
@@ -79,7 +79,7 @@ try:
     call('reject-click', 'click', '--window-id', window, '--element-index', index, rejected=True)
     call('reject-paste', 'paste-text', '--text', 'MUST-NOT-BE-PASTED', rejected=True)
     after = call('after', 'get-app-state', '--window-id', window)['snapshot']
-    assert assigned in after['treeText'] and '点击次数：0' in after['treeText'], after
+    assert assigned in after['treeText'] and 'Clicks: 0' in after['treeText'], after
     sample('after_rejections')
     for name, state in result['metadata_samples'].items():
         assert state['frontmostAppPid'] != fixture.pid, name

@@ -37,8 +37,8 @@ pub fn read(client: Client, directory: &Path) -> Result<VendorLimits, String> {
 
 fn probe(client: Client, program: &Path, directory: &Path, timeout: Duration) -> Result<VendorLimits, String> {
     let name = client.name();
-    let failure = || crate::trf!("{name} 查询失败，请在客户端检查登录与网络", "{name} check failed; check sign-in and network in the client");
-    std::fs::create_dir_all(directory).map_err(|_| crate::trf!("无法准备 {name} 用量查询", "Could not prepare the {name} usage check"))?;
+    let failure = || format!("{name} check failed; check sign-in and network in the client");
+    std::fs::create_dir_all(directory).map_err(|_| format!("Could not prepare the {name} usage check"))?;
     let mut command = bca::platform::command(program);
     match client {
         Client::Codex => { command.args(["app-server", "--stdio"]); }
@@ -55,7 +55,7 @@ fn probe(client: Client, program: &Path, directory: &Path, timeout: Duration) ->
         .env_remove("CLAUDECODE").env_remove("BCA_ID")
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     bca::platform::own_process_group(&mut command);
-    let mut child = command.spawn().map_err(|_| crate::trf!("无法启动 {name} 客户端查询用量", "Could not start the {name} client to check usage"))?;
+    let mut child = command.spawn().map_err(|_| format!("Could not start the {name} client to check usage"))?;
     let result = (|| {
         let mut input = child.stdin.take().ok_or_else(failure)?;
         // Nonblocking reads bound the whole exchange, including a client that never prints a newline.
@@ -66,13 +66,13 @@ fn probe(client: Client, program: &Path, directory: &Path, timeout: Duration) ->
         let mut total = 0usize;
         let mut requested = false;
         loop {
-            if start.elapsed() >= timeout { return Err(crate::trf!("{name} 查询超时", "{name} check timed out")); }
+            if start.elapsed() >= timeout { return Err(format!("{name} check timed out")); }
             let mut bytes = [0u8; 8192];
             match output.read(&mut bytes) {
                 Ok(0) => return Err(failure()),
                 Ok(n) => {
                     total += n;
-                    if total > 1024 * 1024 { return Err(crate::trf!("{name} 用量响应过大", "{name} usage response is too large")); }
+                    if total > 1024 * 1024 { return Err(format!("{name} usage response is too large")); }
                     pending.extend_from_slice(&bytes[..n]);
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -102,7 +102,7 @@ fn probe(client: Client, program: &Path, directory: &Path, timeout: Duration) ->
                     requested = true;
                 } else if id == "bca-usage" && requested {
                     let payload = match client { Client::Codex => &response["result"], Client::Claude => &response["response"] };
-                    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|_| crate::tr("系统时间无效", "Invalid system time"))?.as_secs();
+                    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|_| "Invalid system time")?.as_secs();
                     return parse(client, payload, now);
                 }
             }
@@ -127,25 +127,25 @@ fn parse(client: Client, value: &Value, now: u64) -> Result<VendorLimits, String
                     used_percent: w["usedPercent"].as_f64()?,
                     window_minutes: w["windowDurationMins"].as_u64().filter(|v| *v > 0)?,
                     resets_at: w["resetsAt"].as_u64()?,
-                }))().ok_or(crate::tr("Codex 用量格式已变化", "Codex usage format has changed"))?);
+                }))().ok_or("Codex usage format has changed")?);
             }
             if limits["credits"]["hasCredits"] == true {
                 credits = limits["credits"]["balance"].as_str().map(str::to_string);
             }
         }
         Client::Claude => {
-            if value["rate_limits_available"] == false { return Err(crate::tr("当前 Claude 登录方式不提供订阅额度", "This Claude sign-in method has no subscription limits").into()); }
+            if value["rate_limits_available"] == false { return Err("This Claude sign-in method has no subscription limits".into()); }
             for (key, minutes) in [("five_hour", 300), ("seven_day", 10080)] {
                 let w = &value["rate_limits"][key];
                 if w.is_null() { continue; }
                 windows.push((|| Some(Window {
                     used_percent: w["utilization"].as_f64()?, window_minutes: minutes,
                     resets_at: utc_seconds(w["resets_at"].as_str()?)?,
-                }))().ok_or(crate::tr("Claude 用量格式已变化", "Claude usage format has changed"))?);
+                }))().ok_or("Claude usage format has changed")?);
             }
         }
     }
-    if windows.is_empty() { return Err(crate::trf!("{} 暂无可读取的订阅额度", "{} has no subscription limits to read yet", client.name())); }
+    if windows.is_empty() { return Err(format!("{} has no subscription limits to read yet", client.name())); }
     Ok(VendorLimits { windows, credits, updated_at: now, error: None })
 }
 
@@ -188,7 +188,7 @@ for line in sys.stdin:
         }
         std::fs::write(&fixture, "#!/bin/sh\nsleep 20\n").unwrap();
         let started = Instant::now();
-        assert!(probe(Client::Claude, &fixture, &root, Duration::from_millis(100)).unwrap_err().contains("超时"));
+        assert!(probe(Client::Claude, &fixture, &root, Duration::from_millis(100)).unwrap_err().contains("timed out"));
         assert!(started.elapsed() < Duration::from_secs(2));
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -203,7 +203,7 @@ for line in sys.stdin:
         assert_eq!(data.credits.as_deref(), Some("123.4"));
         assert_eq!(data.updated_at, 123);
         assert!(parse(Client::Codex, &json!({"rateLimits":{"primary":{"usedPercent":12}}}), 123).is_err());
-        assert!(parse(Client::Claude, &json!({"rate_limits_available":false}), 123).unwrap_err().contains("登录方式"));
+        assert!(parse(Client::Claude, &json!({"rate_limits_available":false}), 123).unwrap_err().contains("sign-in method"));
         assert!(parse(Client::Claude, &json!({"rate_limits":{}}), 123).is_err());
     }
 

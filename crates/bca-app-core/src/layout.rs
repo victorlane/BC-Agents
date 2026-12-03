@@ -51,9 +51,9 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let cfg = cfg_in(&dir);
         assert_eq!(load(&cfg, "t-1").unwrap(), None);
-        save(&cfg, "t-1", r#"{"grid":{"x":"中文"}}"#).unwrap();
+        save(&cfg, "t-1", r#"{"grid":{"x":"ünïcode"}}"#).unwrap();
         save(&cfg, "t-2", "{}").unwrap();
-        assert_eq!(load(&cfg, "t-1").unwrap().as_deref(), Some(r#"{"grid":{"x":"中文"}}"#));
+        assert_eq!(load(&cfg, "t-1").unwrap().as_deref(), Some(r#"{"grid":{"x":"ünïcode"}}"#));
         assert_eq!(load(&cfg, "t-2").unwrap().as_deref(), Some("{}"));
         remove(&cfg, "t-1").unwrap();
         remove(&cfg, "t-1").unwrap();
