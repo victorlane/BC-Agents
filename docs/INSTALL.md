@@ -1,8 +1,8 @@
 # Installation and use
 
-[Back to BC Agents](../README.md)　[中文](INSTALL.zh-CN.md)
+[Back to BC Agents](../README.md)
 
-BC Agents provides an [Apple Silicon preview package](https://github.com/victorlane/BC-Agents/releases/tag/remote-v0.4.15-preview.1) containing the app, matching CLI and setup instructions. Ordinary sessions need neither Rust nor tmux (the app carries its own tmux), and most agents install from the first-run screen; Claude and Codex can sign in from the first screen; other agents follow their own setup (StepFun and Qwen need an API key first, see the [StepFun](STEPFUN.md#english) and [Qwen](QWEN.md#english) guides). [Remote setup and pairing](REMOTE-RELAY.md) is only for connecting another Mac; a first install does not need it.
+BC Agents provides an [Apple Silicon preview package](https://github.com/victorlane/BC-Agents/releases/tag/remote-v0.4.15-preview.1) containing the app, matching CLI and setup instructions. Ordinary sessions need neither Rust nor tmux (the app carries its own tmux), and most agents install from the first-run screen; Claude and Codex can sign in from the first screen; other agents follow their own setup (StepFun and Qwen need an API key first, see the [StepFun](STEPFUN.md) and [Qwen](QWEN.md) guides). [Remote setup and pairing](REMOTE-RELAY.md) is only for connecting another Mac; a first install does not need it.
 
 Use the download for ordinary sessions; source-build instructions are in the developer section below.
 
@@ -16,7 +16,7 @@ The app is signed with Apple's Developer ID and notarized by Apple, so macOS ask
 
 ## Quick start
 
-Download, copy to `~/Applications`, open, tick your projects and press Start: four steps to your first conversation. No Rust or tmux needed (the app carries its own tmux), and no need to install or sign in to an agent first: most agents install from the first-run screen; Claude and Codex can sign in from the first screen; other agents follow their own setup (StepFun and Qwen need an API key first, see the [StepFun](STEPFUN.md#english) and [Qwen](QWEN.md#english) guides). The window follows your system language by default; pick English or 中文 under BC Agents → Language, and the CLI follows too.
+Download, copy to `~/Applications`, open, tick your projects and press Start: four steps to your first conversation. No Rust or tmux needed (the app carries its own tmux), and no need to install or sign in to an agent first: most agents install from the first-run screen; Claude and Codex can sign in from the first screen; other agents follow their own setup (StepFun and Qwen need an API key first, see the [StepFun](STEPFUN.md) and [Qwen](QWEN.md) guides).
 
 <!-- cli-step: optional (the app in the linked release carries its CLI; scripts/release/check-docs.py checks this against the release tag) -->
 
@@ -38,7 +38,7 @@ Install BC Agents (https://github.com/victorlane/BC-Agents) for me. Read README.
 1. Download the ZIP and `SHA256SUMS` from [release remote-v0.4.15-preview.1](https://github.com/victorlane/BC-Agents/releases/tag/remote-v0.4.15-preview.1). In the download folder, run `shasum -a 256 -c SHA256SUMS` and extract the ZIP once it says `OK`.
 2. **Copy** (do not move) `BC Agents.app` to `~/Applications`: select it in Finder and press ⌘C, then ⌘V in `~/Applications`; or run `ditto BC Agents.app ~/Applications/BC Agents.app` in the extracted folder. If that folder does not exist yet, create it: `mkdir -p ~/Applications`, or press ⇧⌘H in Finder to open your home folder and make a new folder named `Applications`. Keep the extracted folder: installing the optional terminal `bca` verifies all of it.
 3. Open BC Agents. The package is notarized by Apple, so macOS asks only once whether to open it.
-4. The first screen finds the agents and projects on this Mac: tick your projects and press Start to get one task per project, with the first conversation open. If an agent is missing, press Install on that screen to run its installer in a BC Agents terminal tab (on a Mac without Node.js, BC Agents first downloads its own copy from nodejs.org into `~/.bca/runtime` for agents installed with npm, with no admin password; a few only have an install link); Claude and Codex can sign in from the first screen with Sign In; other agents follow their own setup (StepFun and Qwen need an API key first, see the [StepFun](STEPFUN.md#english) and [Qwen](QWEN.md#english) guides). Or press Skip and use Add Project on the empty page later.
+4. The first screen finds the agents and projects on this Mac: tick your projects and press Start to get one task per project, with the first conversation open. If an agent is missing, press Install on that screen to run its installer in a BC Agents terminal tab (on a Mac without Node.js, BC Agents first downloads its own copy from nodejs.org into `~/.bca/runtime` for agents installed with npm, with no admin password; a few only have an install link); Claude and Codex can sign in from the first screen with Sign In; other agents follow their own setup (StepFun and Qwen need an API key first, see the [StepFun](STEPFUN.md) and [Qwen](QWEN.md) guides). Or press Skip and use Add Project on the empty page later.
 
 - Why your own `~/Applications` rather than `/Applications`: the app updates itself in place, and in `/Applications` an update may ask for an administrator password; a separately installed terminal `bca` also looks in `~/Applications/BC Agents.app` for the remote gateway.
 - Codex asks you to review its hooks on first launch; read them before deciding whether to trust them.
@@ -159,6 +159,6 @@ cd app && npm run tauri dev                          # dev mode
 Set `BCA_APP_HOME` and `BCA_APP_SOCKET` while developing so test data stays apart from the agents you are using.
 
 
-StepFun additionally requires Node/Pi and a subscription key: [setup](STEPFUN.md#english). Update the app and matching CLI together. The [autopilot script](AUTOPILOT.md#english) is not started by installation.
+StepFun additionally requires Node/Pi and a subscription key: [setup](STEPFUN.md). Update the app and matching CLI together. The [autopilot script](AUTOPILOT.md) is not started by installation.
 
-The 0.4.9 download also provides the opencode and Pi agents (they appear in the new-conversation list once `opencode` / `pi` is installed; your own config and accounts are used and BC Agents does not edit their config files, see [the agent table](AGENTS.md)), Aider, Goose, Amp, Cursor CLI, Factory Droid, GitHub Copilot CLI and Crush when installed, your own CLIs from `~/.bca/app/agents.json`, [Qwen Code / Token Plan](QWEN.md#english), [scheduled daily-analysis catch-up](DAILY-ANALYSIS.md#english), and [worktree handoffs / session recovery](WORKSPACES.md). These are all included in the release package linked above.
+The 0.4.9 download also provides the opencode and Pi agents (they appear in the new-conversation list once `opencode` / `pi` is installed; your own config and accounts are used and BC Agents does not edit their config files, see [the agent table](AGENTS.md)), Aider, Goose, Amp, Cursor CLI, Factory Droid, GitHub Copilot CLI and Crush when installed, your own CLIs from `~/.bca/app/agents.json`, [Qwen Code / Token Plan](QWEN.md), [scheduled daily-analysis catch-up](DAILY-ANALYSIS.md), and [worktree handoffs / session recovery](WORKSPACES.md). These are all included in the release package linked above.

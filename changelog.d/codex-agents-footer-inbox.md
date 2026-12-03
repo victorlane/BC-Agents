@@ -1,2 +1,1 @@
-- 发给 Codex 对话的消息不再一直排队：新版 Codex（底部有「← for agents」那一版）把输入框开头画成 `»`，BC Agents 只认 `›`，把屏幕上方以前的一条消息当成了没发出的草稿，于是 `bca tell` / `bca ask` 的消息一直等着不送。现在两种都认。只需更新 App。
 - Messages to a Codex conversation no longer wait in the queue forever. Newer Codex (the version with "← for agents" in its footer) starts its input box with `»`, but BC Agents knew only `›`, so it took an earlier message higher up the screen for an unsent draft and held every `bca tell` / `bca ask` message. Both marks are recognized now. Needs only the app updated.

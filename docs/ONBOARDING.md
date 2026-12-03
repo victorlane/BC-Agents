@@ -1,122 +1,122 @@
-# 首次使用：照用户这台 Mac 的实际情况来
+# First run: follow what is actually on the user's Mac
 
-[回到 BC Agents](../README.zh-CN.md)
+[Back to BC Agents](../README.md)
 
-**目标：** BC Agents 第一次打开时，按用户自己的终端环境找出已经装好的 Agent，而不是摆出一份写死的清单和预设参数。这一做法参考了 Orca 1.4.258 的首次引导（2026-11-21 读过它的 app.asar）。
+**Goal:** when BC Agents opens for the first time, find the agents already installed in the user's own terminal environment, instead of showing a hard-coded list with preset flags. This approach follows Orca 1.4.258's onboarding (its app.asar was read on 2026-11-21).
 
-现在新用户要走的步骤（下载、拷进 `~/Applications`、打开、勾选项目点「开始」）见[安装说明的「快速开始」](INSTALL.zh-CN.md#快速开始)；下面记的是一路怎么做到这一步的。
+The steps a new user takes today (download, copy into `~/Applications`, open, check projects, click "Start") are in the install guide's [Quick start](INSTALL.md#quick-start); below is how it got there.
 
-## Orca 怎么做
+## How Orca does it
 
-- **找 PATH：** 用 `$SHELL -ilc` 向用户的登录 shell 要 PATH，再补上常见的安装目录：Homebrew、nvm（每个 Node 版本一个）、volta、asdf、mise、pnpm、yarn、bun、nix、`~/.local/bin` 等。
-- **判断装没装：** 在 PATH 里逐个查程序文件是否存在、是否可执行，不运行它们，不查版本，也不查登录状态。版本过低等问题等到真正启动 Agent 时才报。
-- **分两组显示：** 找到的放在「Detected on your system」，没找到的收在「Show N more」里；每个都有安装说明链接。默认 Agent 取找到的第一个，顺序是 claude、codex、…。
-- **什么时候查：** 首次引导时查一次，打开选择器时也查（有缓存）；状态栏另有手动刷新。
-- **引导步骤：** Agent 打开方式 → 默认 Agent，并附带一个「Yolo 全权」开关（默认开，关掉就用 Agent 自己的设置）→ 主题（检测到 Ghostty 配置时可一键导入）→ GitHub 登录 → 通知（带测试通知）→ 添加第一个项目，加好后自动用默认 Agent 开第一条对话。
-- **Agent 自己的设置：** Orca 不读也不覆盖 Agent 自己选的模型（不加 `--model`），只把状态 hooks 写进各家的配置。
+- **Finding PATH:** asks the user's login shell for PATH with `$SHELL -ilc`, then adds common install directories: Homebrew, nvm (one per Node version), volta, asdf, mise, pnpm, yarn, bun, nix, `~/.local/bin`, etc.
+- **Deciding what is installed:** checks each program file in PATH for existence and executability; it does not run them, check versions or check login. Problems such as an outdated version are reported only when the agent actually starts.
+- **Two groups:** found agents go under "Detected on your system", missing ones under "Show N more"; each has an install-instructions link. The default agent is the first one found, in the order claude, codex, ….
+- **When it checks:** once during onboarding and whenever the picker opens (cached); the status bar also has a manual refresh.
+- **Onboarding steps:** how agents open -> default agent, with a "Yolo full access" switch (on by default; off means the agent's own settings) -> theme (one-click import when a Ghostty config is detected) -> GitHub login -> notifications (with a test notification) -> add the first project, which then automatically opens the first conversation with the default agent.
+- **The agent's own settings:** Orca neither reads nor overrides the model the agent chose (no `--model`); it only writes status hooks into each agent's config.
 
-## BC Agents 原来的做法
+## What BC Agents did before
 
-- 新建对话的选择器和空白页总是列出全部 7 个 Agent，不管装没装。
-- App 从 Finder 启动时只有系统最小的 PATH，代码里补的是一份固定目录，用 nvm、volta、bun 等装的 CLI 找不到。
-- 所有 Agent 一律用免确认参数启动（`--dangerously-skip-permissions` 等），见 `src/launch.rs`。
-- 第一次打开没有引导，只有一个「新建任务」按钮。
+- The new-conversation picker and the empty page always listed all 7 agents, installed or not.
+- Launched from Finder, the app only had the system's minimal PATH; the code added a fixed set of directories, so CLIs installed via nvm, volta, bun, etc. were not found.
+- Every agent was launched with skip-approval flags (`--dangerously-skip-permissions`, etc.); see `src/launch.rs`.
+- There was no onboarding on first open, just a "New task" button.
 
-## 第 1 阶段：找出本机已装的 Agent（已完成，分支 `feat/detect-local-clis`）
+## Phase 1: find the agents installed on this Mac (done, branch `feat/detect-local-clis`)
 
-- `src/clis.rs`（共用库）：
-  - 向登录 shell 要 PATH，10 秒超时，超时就结束那个进程。
-  - 列出常见安装目录，nvm 的按版本新到旧排。
-  - 只看程序文件是否存在、可执行，什么都不运行。StepFun 要同时有 node 和 BC Agents 的 Pi 运行时；Qwen 认 `BCA_QWEN_BIN`。
-- `app/src-tauri/src/clis.rs`（App）：
-  - **启动时的 PATH：** 依次是上次缓存的登录 shell PATH（`~/.bca/app/shell-path`）、App 继承到的 PATH、常见安装目录。
-  - **读新的 PATH：** 后台线程重新问一次登录 shell，拿到后更新缓存，并发 `clis` 事件给页面。
-  - **App 开的会话：** tmux 会话现在带上 `-e PATH=…`，所以找得到的 Agent 也一定启动得了。
-- 页面：
-  - 选择器和「+」菜单只列已装的 Agent。
-  - 没装的列在「未安装：…」里，点名字打开安装说明。
-  - 记住的 Agent 没装时，默认改用第一个已装的。
-  - 空白页说明这台 Mac 上找到了哪些 Agent；没有 tmux 时先提示 `brew install tmux`。
-  - 回到窗口时重新检查一次，所以刚装的 CLI 能直接出现。
+- `src/clis.rs` (shared library):
+  - Asks the login shell for PATH with a 10-second timeout, killing the process on timeout.
+  - Lists common install directories, with nvm versions ordered newest first.
+  - Only checks that program files exist and are executable; nothing is run. StepFun needs both node and BC Agents' Pi runtime; Qwen honors `BCA_QWEN_BIN`.
+- `app/src-tauri/src/clis.rs` (app):
+  - **PATH at startup:** in order, the cached login-shell PATH from last time (`~/.bca/app/shell-path`), the PATH the app inherited, and common install directories.
+  - **Fresh PATH:** a background thread asks the login shell again, updates the cache, and sends a `clis` event to the page.
+  - **Sessions the app opens:** tmux sessions now get `-e PATH=…`, so any agent that is found can also be launched.
+- Page:
+  - The picker and the "+" menu only list installed agents.
+  - Missing ones are listed under "Not installed: …"; clicking a name opens its install instructions.
+  - If the remembered agent is not installed, the default falls back to the first installed one.
+  - The empty page says which agents were found on this Mac; without tmux it first suggests `brew install tmux`.
+  - Returning to the window checks again, so a freshly installed CLI shows up directly.
 
-## 第 2 阶段：权限用预设还是按 Agent 自己的设置（已完成）
+## Phase 2: preset permissions or the agent's own settings (done)
 
-- 加一个设置项：「免确认（全权）」或「按 Agent 自己的设置」。
-- 当时默认免确认（11-09 的决定，和 Orca 一样默认全权）；11-27 起全新安装改为先问，见第 5 阶段。
-- 选「按 Agent 自己的设置」时，`launch.rs` 不加免确认参数，模型也照旧不传，交给各家的配置。
-- 设置存在 `<BCA_HOME>/settings.json` 的 `agent_permissions`（`bypass` 或 `own`）。App（`~/.bca/app`）和终端版（`~/.bca`）各有一份；App 在新建任务窗口的「权限」里改。
-- 每次新开和恢复对话时读取，改了之后对已经在跑的对话不生效。Qwen 选 `own` 时传 `--approval-mode default`。
+- Added a setting: "Skip approvals (full access)" or "Use the agent's own settings".
+- The default was skip approvals at the time (decided 11-09, full access by default like Orca); from 11-27 fresh installs ask first, see phase 5.
+- With "Use the agent's own settings", `launch.rs` adds no skip-approval flags and, as before, passes no model, leaving it to each agent's config.
+- The setting is stored as `agent_permissions` (`bypass` or `own`) in `<BCA_HOME>/settings.json`. The app (`~/.bca/app`) and the terminal version (`~/.bca`) each have their own; the app changes it under "Permissions" in the new-task window.
+- It is read every time a conversation is opened or resumed; changing it does not affect conversations already running. With `own`, Qwen gets `--approval-mode default`.
 
-## 第 3 阶段：首次引导（已完成，分支 `feat/onboarding-guide`）
+## Phase 3: onboarding (done, branch `feat/onboarding-guide`)
 
-- 第一次打开时（还没有任务，且 `<BCA_HOME>/settings.json` 里没有 `guide_done: true`）盖上一屏引导，见 `app/src/onboarding.ts`：
-  1. 默认 Agent：下拉列出找到的 Agent，默认取第一个；下面和空白页一样说明找到了什么、没装的给安装链接、没有 tmux 时提示安装。检测结果晚到或回到窗口时会重画。
-  2. 权限：就是第 2 阶段新建任务窗口里那个选择，改了立刻保存。
-  3. 通知：「发一条测试通知」走 App 平常发通知的路径，第一次会让 macOS 询问授权；没看到时提示去系统设置里打开。
-  4. 第一个项目：选文件夹后「建立任务并开始」，用默认 Agent 建任务，第一条对话直接打开。
-- 「跳过」或建好任务后写入 `guide_done`，以后不再出现。
-- 默认 Agent 存在 localStorage（`bca.defaultKind`），新建任务窗口也从它开始、改了也存回去，所以跳过后第一次建任务仍然直接开默认 Agent，重启后也记得。
+- On first open (no tasks yet and no `guide_done: true` in `<BCA_HOME>/settings.json`) an onboarding screen covers the window; see `app/src/onboarding.ts`:
+  1. Default agent: a dropdown of the agents found, defaulting to the first; below it, as on the empty page, what was found, install links for missing ones, and an install hint when tmux is missing. It redraws when detection arrives late or the window regains focus.
+  2. Permissions: the same choice as phase 2's new-task window; changes are saved immediately.
+  3. Notifications: "Send a test notification" uses the app's normal notification path, so macOS asks for permission the first time; if nothing appears, it suggests enabling it in System Settings.
+  4. First project: pick a folder, then "Create task and start" creates a task with the default agent and opens the first conversation directly.
+- "Skip" or creating the task writes `guide_done`, so it never appears again.
+- The default agent is stored in localStorage (`bca.defaultKind`); the new-task window starts from it and saves changes back, so after skipping, the first task still opens the default agent, and it survives restarts.
 
-## 第 4 阶段：启动失败时说清楚（已完成，分支 `feat/explain-launch-failure`）
+## Phase 4: explain launch failures (done, branch `feat/explain-launch-failure`)
 
-- Agent 启动后立刻退出时（没找到命令、版本太旧、没登录），在面板里说明原因和对应的安装或登录命令，而不是只留下一个已退出的面板。
-- **怎么算「启动后马上退出」**（`src/launch_failure.rs`）：记录还是启动时写的状态（没有任何 hook 改过它），而且 tmux 报的窗格退出时间（`pane_dead_time`）离启动不到 10 秒。退出的窗格因 `remain-on-exit` 还在，从里面读最后的输出。
-- **分哪几种：**
-  - 退出码 127 或输出里有 `command not found`（zsh、sh、bash 的原话）：没装，给安装命令。
-  - 输出里有 not logged in、unauthorized 这类字样：没登录，给登录命令。
-  - 输出最后有 Node 自己打的 `Node.js vX`：多半是 Node.js 太旧（在 Node 18 上跑 gemini-cli 实测就是这样结束）。
-  - 其他：「启动后马上退出了」，附退出码和最后 8 行输出。
-- **命令写在 `src/agents_spec.rs`：** `install_command`（Claude 用官方安装脚本，其余用 npm 包名，2026-11-23 核对过包里的命令名；Kimi、Antigravity、StepFun 没有一条命令，只给安装说明链接）和 `login_command`（只有 `claude auth login`、`codex login` 两条是真有的命令）。
-- **实测：** 这台 Mac 上的 Claude、Codex、Antigravity、Qwen Code 在没登录时都不退出，而是自己显示登录界面，所以「没登录」这一类主要留给以后真会退出的 Agent。
-- **面板：** 原因、可复制的命令、安装说明链接、最后的输出，按钮从「恢复会话」换成「重试」。重试按第一次的方式重新启动（`retry_agent`，不加 `--continue`，以免接上同一文件夹里别的对话），并先清空窗格，下次失败只读这次的输出。
+- When an agent exits right after launch (command not found, version too old, not logged in), the panel explains why and shows the matching install or login command, instead of just leaving an exited panel.
+- **What counts as "exited right after launch"** (`src/launch_failure.rs`): the record still has the status written at launch (no hook has changed it), and the pane exit time tmux reports (`pane_dead_time`) is less than 10 seconds after launch. Because of `remain-on-exit` the dead pane is still there, and the last output is read from it.
+- **Categories:**
+  - Exit code 127 or `command not found` in the output (the exact zsh, sh and bash wording): not installed; show the install command.
+  - Output containing phrases like not logged in or unauthorized: not logged in; show the login command.
+  - Output ending with Node's own `Node.js vX`: most likely Node.js is too old (gemini-cli on Node 18 was observed to end exactly like this).
+  - Anything else: "Exited right after launch", with the exit code and the last 8 lines of output.
+- **Commands live in `src/agents_spec.rs`:** `install_command` (Claude uses the official install script, the rest npm package names; command names inside the packages were checked on 2026-11-23; Kimi, Antigravity and StepFun have no single command, so only an install link) and `login_command` (only `claude auth login` and `codex login` are real commands).
+- **Observed:** on this Mac, Claude, Codex, Antigravity and Qwen Code do not exit when logged out; they show their own login screen, so the "not logged in" category is mainly for future agents that do exit.
+- **Panel:** reason, copyable command, install link, last output; the button changes from "Resume session" to "Retry". Retry launches the same way as the first time (`retry_agent`, without `--continue`, so it does not pick up another conversation in the same folder) and clears the pane first, so a repeat failure only reads this attempt's output.
 
-## 第 5 阶段：第一次开对话前问权限（已完成，分支 `improve/firstrun`）
+## Phase 5: ask about permissions before the first conversation (done, branch `improve/firstrun`)
 
-- **为什么：** 外部评审指出，全新安装一上来就用 `--dangerously-skip-permissions` 这类参数启动 Agent，用户没有机会知情。
-- **全新安装：** 第一个 Agent 启动前盖上一个问题（`app/src/permissions.ts`）：「按 Agent 自己的设置」默认选中、标为推荐；「免确认（全权）」要自己选，下面一行写明风险。只有「继续」能关掉它，选择存进 `agent_permissions`，以后在新建任务窗口的「权限」里照旧能改。引导第 2 步显示的权限，点「建立任务并开始」时就算回答过，不再问第二次。
-- **怎么拦：** `api.ts` 里所有会启动 Agent 进程的调用（新建任务、加 Agent、项目经理、日报、常驻 Bot、恢复、重试）先过 `setBeforeAgentStart` 装上的关卡；普通终端不问。还没回答时，不经窗口启动的路径（手机遥控、终端版）一律按 `own` 启动，不会默认全权。
-- **老用户不受影响**（`src/launch.rs` 的 `settle_permissions_in`）：App 启动时第一件事、在往 `~/.bca/app` 写任何东西之前判断一次：
-  - 已经存了 `agent_permissions`：照用。
-  - 没存，但目录里已经有东西（对话记录、`settings.json`、`shell-path` 缓存、任务等，旧版运行过就会有）：说明用过旧版，而旧版没存设置时就是免确认，于是写入 `agent_permissions: "bypass"`，以后也不问。
-  - 目录不存在或是空的（隐藏文件不算）：全新安装，写入 `permissions_ask: true`，之后读到它就按 `own` 并等窗口来问；回答后删掉这个标记。标记写好以后，引导、缓存、对话记录再往目录里写东西，也不会被误当成老用户。
-  - `settings.json` 读不出来（读不了、不是 JSON、不是对象），或 `agent_permissions` 是不认识的值：按 `own` 启动，不覆盖那个文件（12-01 起；之前按免确认）。坏掉的文件不算同意全权。
-- 终端版（`~/.bca`）同样处理，`bca new` 在写任何文件之前先判断；`~/.bca` 里只有 App 的 `app/` 目录不算用过终端版。
+- **Why:** an external review pointed out that a fresh install launching agents straight away with flags like `--dangerously-skip-permissions` gives the user no chance to know.
+- **Fresh install:** before the first agent launches, a question covers the window (`app/src/permissions.ts`): "Use the agent's own settings" is preselected and marked recommended; "Skip approvals (full access)" must be chosen explicitly, with a line below stating the risk. Only "Continue" closes it; the choice is stored in `agent_permissions` and can still be changed later under "Permissions" in the new-task window. The permission shown in onboarding step 2 counts as answered when "Create task and start" is clicked, so it is not asked twice.
+- **How it is gated:** every call in `api.ts` that launches an agent process (new task, add agent, project manager, daily report, resident bot, resume, retry) first passes the gate installed by `setBeforeAgentStart`; plain terminals are not asked. Until answered, paths that launch without the window (phone remote, terminal version) always launch with `own`, never full access by default.
+- **Existing users are unaffected** (`settle_permissions_in` in `src/launch.rs`): the very first thing at app startup, before anything is written to `~/.bca/app`, it decides once:
+  - `agent_permissions` already stored: use it.
+  - Not stored, but the directory already has content (conversation records, `settings.json`, the `shell-path` cache, tasks, etc., present whenever an old version has run): the user had an old version, which used skip approvals when nothing was stored, so `agent_permissions: "bypass"` is written and they are never asked.
+  - Directory missing or empty (hidden files do not count): a fresh install; `permissions_ask: true` is written, after which launches use `own` and wait for the window to ask; the marker is removed once answered. With the marker in place, later writes by onboarding, caches and conversation records cannot be mistaken for an existing user.
+  - `settings.json` unreadable (cannot be read, not JSON, not an object), or `agent_permissions` has an unknown value: launch with `own` and do not overwrite the file (since 12-01; skip approvals before that). A broken file does not count as consent to full access.
+- The terminal version (`~/.bca`) works the same way: `bca new` decides before writing any file; a `~/.bca` containing only the app's `app/` directory does not count as having used the terminal version.
 
-## 第 6 阶段：准备情况清单（已完成，分支 `improve/firstrun`）
+## Phase 6: readiness checklist (done, branch `improve/firstrun`)
 
-- **目标：** 新用户不用开终端排查，就知道第一个 Agent 还差什么。见 `app/src/setupcheck.ts`。
-- **列什么：** tmux；这台 Mac 上找到的 Agent（沿用第 1 阶段的检测，只看文件）；一个都没找到时，列出全部核心 Agent（Aider 等额外的普通 Agent 和 agents.json 里自己加的只在找到时出现，见 [AGENTS.md](AGENTS.md)），各带可复制的安装命令（`agents_spec` 的 `install_command`）和安装说明链接。装了至少一个以后，其余的只留一行安装链接。
-- **登录：** 只看各家自己存登录信息的文件，不运行程序、不读出密钥（`bca::clis::signed_in`）：
-  - Claude Code：`~/.claude.json`（或 `$CLAUDE_CONFIG_DIR/.claude.json`）里有 `oauthAccount`，或有 `ANTHROPIC_API_KEY`；
-  - Codex：`~/.codex/auth.json`（或 `$CODEX_HOME/auth.json`）存在；
-  - Gemini CLI：`~/.gemini/oauth_creds.json` 存在，或有 `GEMINI_API_KEY`。
-  - 其他 Agent 的登录在钥匙串或各自的存储里，没有可靠又便宜的判断办法，就不显示登录状态，不猜。
-  - 没找到登录信息只显示提醒（「第一次开对话时按它的提示登录」，有登录命令的附上命令），不算没准备好：这些 Agent 没登录时会在自己界面里请你登录（第 4 阶段实测）。
-- **在哪里看到：** 引导第 1 步；空白页（没准备好时显示清单，准备好后只说找到了什么）；没有引导时，启动后若缺 tmux 或一个 Agent 都没有，自动弹出；BC Agents 菜单「准备情况…」随时打开。回到窗口或点「重新检查」会重新检测并刷新。
-- **还做不到：** tmux 和 Agent 本身仍要在终端里装（清单给出确切命令和链接）；没有 Homebrew 时要先按 tmux 安装说明装。（第 8 阶段起 tmux 随 App 带，Agent 可一键安装。）
+- **Goal:** a new user knows what the first agent is still missing without opening a terminal to investigate. See `app/src/setupcheck.ts`.
+- **What it lists:** tmux; the agents found on this Mac (phase 1 detection, file checks only); when none is found, all core agents (extra plain agents such as Aider and user-added ones in agents.json only appear when found; see [AGENTS.md](AGENTS.md)), each with a copyable install command (`install_command` in `agents_spec`) and an install link. Once at least one is installed, the rest keep only a one-line install link.
+- **Login:** only checks the files each agent stores its login in, without running programs or reading out secrets (`bca::clis::signed_in`):
+  - Claude Code: `oauthAccount` in `~/.claude.json` (or `$CLAUDE_CONFIG_DIR/.claude.json`), or `ANTHROPIC_API_KEY` is set;
+  - Codex: `~/.codex/auth.json` (or `$CODEX_HOME/auth.json`) exists;
+  - Gemini CLI: `~/.gemini/oauth_creds.json` exists, or `GEMINI_API_KEY` is set.
+  - Other agents keep their login in the keychain or their own storage, with no reliable and cheap check, so no login status is shown rather than guessing.
+  - Missing login info only shows a reminder ("log in when it asks the first time you open a conversation", with the login command when there is one) and does not count as not ready: these agents ask you to log in in their own UI when logged out (observed in phase 4).
+- **Where it shows:** onboarding step 1; the empty page (the checklist when not ready, otherwise just what was found); without onboarding, it pops up automatically at startup if tmux or every agent is missing; the BC Agents menu item "Readiness…" opens it any time. Returning to the window or clicking "Check again" re-detects and refreshes.
+- **Not possible yet:** tmux and the agents themselves still have to be installed in a terminal (the checklist gives the exact commands and links); without Homebrew, install it first per the tmux instructions. (From phase 8 tmux ships with the app and agents install with one click.)
 
-## 第 7 阶段：一屏扫描、勾选、开始（分支 `feat/first-run-scan`）
+## Phase 7: one screen to scan, check and start (branch `feat/first-run-scan`)
 
-- **起因：** 朋友装好后建不了工作区。没有任务、也没有最近文件夹时，新建任务窗口的「项目」下拉只有「选择文件夹…」一项且已选中，`change` 不会触发，文件夹对话框打不开；引导里点「跳过」就走进这个死路。
-- **死路修好：** 没有可列的文件夹时，「项目」处换成一个真正的「选择文件夹…」按钮；没选文件夹时点「建立」直接打开对话框，选好就建。空白页（没有任务时）只有一行「还没有项目」和「添加项目」按钮：打开对话框，选好就用默认 Agent 建任务。
-- **引导改成一屏**（`app/src/onboarding.ts`），像 Orca：自动查找 → 列出找到的 → 勾选 → 开始。
-  - Agent：沿用第 1 阶段检测，找到的每个是一个可选的小块，选中的就是默认 Agent；没找到登录信息的只加小标签「需登录」。没装的收在「更多 Agent」里。一个都没有时一行提示加安装链接；没有 tmux 时一行「需要 tmux」加可复制的 `brew install tmux`。
-  - 项目：`app/src-tauri/src/projectscan.rs` 在 ~/Developer、~/Projects、~/code、~/src、~/dev、~/GitHub、~/repos、~/workspace 下找，最多三层、约 2 秒，只看名字（`.git` 或常见项目文件，如 package.json、Cargo.toml、pyproject.toml、go.mod、*.xcodeproj）和修改时间，不读文件内容；跳过隐藏目录、node_modules、Library、target 等。按最近修改排序，最新的 1 个默认勾上（原来是 5 个：每个任务开一个 Agent，每个 Agent 自己的第一次设置——主题、登录、信任这个文件夹——会重复 5 遍，#283），其余照列、可以再勾；「其他文件夹…」可以手选。一个都没找到时写明「没找到」，并说下一步：查找受保护的文件夹，或选一个文件夹（这时按钮叫「选择文件夹…」）。约 2 秒的查找没找完（`partial`）时不说「没找到」，而说「没找完就停了」；列出了一些项目时下面加一行「可能还有没列出的项目」。
-  - 桌面、文稿、下载受 macOS 保护，App 第一次列出其中内容时系统会弹窗请求授权。为了不在打开时突然弹窗，这三个不自动找，只在存在时给一个按钮，点一下才找（系统弹窗由这一下引起，用户知道为什么）。按钮写出会找的每一个，如「查找桌面、文稿和下载」，因为每个文件夹各弹一次窗（原来只写「查找桌面和文稿」，#283）。
-  - 权限：一个「免确认」勾选框，默认不勾（即「按 Agent 自己的设置」，第 2、5 阶段的语义不变）。只在点「开始」时保存；点「跳过」不保存，第一次开对话前仍按第 5 阶段问一次。默认 Agent 也只在「开始」时保存。
-  - 通知测试从主流程拿掉：macOS 在第一条真实通知时会自己询问授权。
-  - 「开始」给每个勾选的项目建一个任务（同一条 `task_new` 路径），都用默认 Agent，然后打开第一个。
-  - 标题下一行说 BC Agents 做什么、「开始」会做什么：用选中的 Agent 打开勾选的项目，何时问你由各 Agent 自己的设置决定（不承诺一定会问：Pi 从不问，别的也可能被配置成不问），以后都能改。「开始」灰着时旁边写原因（正在查找 Agent、需要 tmux、需要先装一个 Agent、勾选一个项目）。
-- **文字：** 一般情况下点「开始」前要读的中文约 40 字以内。
-- **语言：** 引导、新建任务窗口、空白页、准备情况和权限提问跟随系统语言（`ui_chinese`，与菜单同一规则，`app/src/i18n.ts` 的 `tr(zh, en)`）。当时其余界面仍是中文；#189 起整个窗口都跟随系统语言。
+- **Trigger:** a friend could not create a workspace after installing. With no tasks and no recent folders, the new-task window's "Project" dropdown had a single, already-selected "Choose folder…" item, so `change` never fired and the folder dialog never opened; clicking "Skip" in onboarding led straight into this dead end.
+- **Dead end fixed:** when there are no folders to list, "Project" becomes a real "Choose folder…" button; clicking "Create" without a folder opens the dialog and creates the task once one is picked. The empty page (with no tasks) just has a line "No projects yet" and an "Add project" button: it opens the dialog and creates a task with the default agent once a folder is picked.
+- **Onboarding became one screen** (`app/src/onboarding.ts`), like Orca: detect automatically -> list what was found -> check -> start.
+  - Agents: phase 1 detection; each agent found is a selectable tile, and the selected one is the default agent; those without login info just get a small "Login needed" tag. Missing ones are folded under "More agents". When there are none, a one-line hint with install links; without tmux, a line "tmux required" with a copyable `brew install tmux`.
+  - Projects: `app/src-tauri/src/projectscan.rs` searches ~/Developer, ~/Projects, ~/code, ~/src, ~/dev, ~/GitHub, ~/repos and ~/workspace, up to three levels deep and about 2 seconds, looking only at names (`.git` or common project files such as package.json, Cargo.toml, pyproject.toml, go.mod, *.xcodeproj) and modification times, never file contents; hidden directories, node_modules, Library, target, etc. are skipped. Sorted by most recently modified, the newest 1 is checked by default (it used to be 5: one agent per task, and each agent's own first-time setup, such as theme, login and trusting the folder, repeated 5 times, #283); the rest are listed and can be checked; "Other folder…" picks one manually. When nothing is found it says "None found" and the next step: search protected folders, or pick a folder (the button is then "Choose folder…"). When the ~2 second search did not finish (`partial`) it says "Stopped before finishing" instead of "None found"; when some projects were listed, a line below says "There may be more projects not listed".
+  - Desktop, Documents and Downloads are protected by macOS, and the system prompts for permission the first time the app lists their contents. To avoid a sudden prompt on open, these three are not searched automatically; when they exist there is a button that searches only when clicked (so the system prompt is caused by that click and the user knows why). The button names each folder it will search, e.g. "Search Desktop, Documents and Downloads", because each folder prompts separately (it used to say only "Search Desktop and Documents", #283).
+  - Permissions: a "Skip approvals" checkbox, unchecked by default (i.e. "Use the agent's own settings"; the semantics of phases 2 and 5 are unchanged). It is saved only on "Start"; "Skip" saves nothing, so phase 5 still asks once before the first conversation. The default agent is likewise saved only on "Start".
+  - The notification test was removed from the main flow: macOS asks for permission on the first real notification by itself.
+  - "Start" creates one task per checked project (the same `task_new` path), all with the default agent, then opens the first.
+  - A line under the title says what BC Agents does and what "Start" will do: open the checked projects with the selected agent; when you get asked is up to each agent's own settings (no promise that it will ask: Pi never asks, and others may be configured not to); everything can be changed later. When "Start" is disabled, the reason is shown next to it (detecting agents, tmux required, install an agent first, check a project).
+- **Text:** in the usual case, the text to read before clicking "Start" is kept to about 40 characters of Chinese at the time.
+- **Language:** onboarding, the new-task window, the empty page, readiness and the permission question followed the system language (`ui_chinese`, the same rule as the menu, `tr(zh, en)` in `app/src/i18n.ts`). The rest of the UI was still Chinese at the time; from #189 the whole window followed the system language.
 
-## 第 8 阶段：新 Mac 一键准备（分支 `feat/seamless-setup`）
+## Phase 8: one-click setup on a new Mac (branch `feat/seamless-setup`)
 
-- **起因：** 下载包拿到一台全新的 Mac（可能没有 Homebrew、Node、tmux、任何 Agent）时，第 6、7 阶段只能给出终端命令和链接。目标：查找 → 列出 → 点一下。
-- **tmux 随 App 带：** `scripts/build-tmux.sh` 从固定版本的源码编出 arm64 tmux（libevent、utf8proc、jemalloc 静态链接，只依赖 `/usr/lib` 里 macOS 自带的库），`prepare-desktop.sh` 放进 `Contents/Resources/bin/tmux`，下载包另放一份 `bin/tmux`。`src/tmux.rs` 的选择顺序：`BCA_TMUX`；这个 socket 上正在运行的服务当初用的那个 tmux（启动时记在 `<BCA_HOME>/tmux-bin`，别的版本的 tmux 可能连不上它）；本人自己装的（Homebrew、/usr/local、PATH，跳过 Orca 的替身）；最后才是自带的。所以已有 tmux 的人照旧，没有的人不用装。
-- **安装 Agent：** 有 `install_command` 的 Agent 在清单和引导里有「安装」按钮。点了才运行（`app/src-tauri/src/setup.rs` 的 `setup_run`）：在当前任务（没有任务时在主目录新建一个「安装 …」任务）开一个终端标签，把命令打进去回车，本人看得到进度、能回答提问。清单（或引导）这时让开，右上角留「返回准备情况」；每 3 秒重新检测，找到这个 Agent 就自动回来。需要 npm 的在没有 Node 时，命令前面加上 `bca node install`：BC Agents 从 nodejs.org 下载最新的 LTS 版（核对 SHA-256），放进 `~/.bca/runtime`，再用它把 Agent 装进 `~/.bca/runtime/npm-global`，StepFun 的 Pi 运行时装进它自己的目录（见 `src/node_runtime.rs`；校验值只从 nodejs.org 取，删除只删 BC Agents 建的东西，锁在 `~/.bca/.node-runtime.lock`）；这两个 bin 排在会话 PATH 的最后，本人自己装的 Node 和 Agent 总是优先。清单里有一行 Node.js，显示版本，可更新、移除；下载失败时说明原因，并留着 nodejs.org 的链接。Claude Code 的官方脚本不需要 Node，排在前面。命令只由后端按 Agent 表决定，页面传不了命令；测试时可用 `BCA_INSTALL_<ID>` 换成无害脚本。
-- **登录：** 已装但没找到登录信息的 Agent 有「登录」按钮：有 `login_command` 的在终端标签里运行它，没有的直接打开这个 Agent（它启动时会要求登录）。
-- **浏览器：** `bca browser` 第一次使用时自己装运行时（`bca browser install` 也行）：编进 CLI 的 `browser/package-lock.json`、`npm ci --ignore-scripts`、复制当前 Node 和它的 LICENSE，和 `scripts/install-browser.sh` 一样，不再需要仓库。没有 Node 20+ 时返回一行说明和那条命令。清单里的「设置」在终端标签里运行 `bca browser install`。
-- **电脑操作：** 辅助程序随 App 带着（`Contents/Resources/helpers`）。第一次运行 `bca computer` 命令（或 `bca computer install`）时校验签名后放进 `~/Applications`；已装的不动。清单里的「设置」/「授权」装好后打开它的授权窗口，由本人在系统设置里授权；回到窗口时重新检查。
-- **清单的行：** tmux、Agent（安装 / 登录）、浏览器、电脑操作、通知（打开系统设置），每行一个按钮。空白页没准备好时只放一个「准备情况…」按钮。
-- **还做不到：** BC Agents 自己的 Node 只在 Mac 上下载（App 里不带 Node，太大，第一次装 npm 类 Agent 时才下载）；通知授权读不出来（用的是旧的 NSUserNotification），只给打开设置的按钮。
+- **Trigger:** when the download lands on a brand-new Mac (possibly without Homebrew, Node, tmux or any agent), phases 6 and 7 could only offer terminal commands and links. Goal: detect -> list -> one click.
+- **tmux ships with the app:** `scripts/build-tmux.sh` builds arm64 tmux from pinned source (libevent, utf8proc and jemalloc statically linked, depending only on macOS's own libraries in `/usr/lib`); `prepare-desktop.sh` puts it in `Contents/Resources/bin/tmux`, and the download also carries a `bin/tmux`. Selection order in `src/tmux.rs`: `BCA_TMUX`; the tmux that started the server running on this socket (recorded in `<BCA_HOME>/tmux-bin` at launch, since a different tmux version may not connect to it); the user's own (Homebrew, /usr/local, PATH, skipping Orca's shim); and the bundled one last. So people who already have tmux are unaffected, and those without it need not install it.
+- **Installing agents:** agents with an `install_command` get an "Install" button in the checklist and onboarding. It runs only when clicked (`setup_run` in `app/src-tauri/src/setup.rs`): in the current task (or, with no tasks, a new "Install …" task in the home directory) it opens a terminal tab, types the command and presses Enter, so the user sees progress and can answer prompts. The checklist (or onboarding) steps aside, leaving "Back to readiness" in the top-right corner; it re-detects every 3 seconds and comes back automatically once the agent is found. For npm-based agents without Node, the command is prefixed with `bca node install`: BC Agents downloads the latest LTS from nodejs.org (verifying SHA-256) into `~/.bca/runtime`, then uses it to install the agent into `~/.bca/runtime/npm-global`, and StepFun's Pi runtime into its own directory (see `src/node_runtime.rs`; checksums come only from nodejs.org, removal only deletes what BC Agents created, lock at `~/.bca/.node-runtime.lock`). These two bin directories go last in the session PATH, so the user's own Node and agents always win. The checklist has a Node.js row showing the version, with update and remove; a failed download explains why and keeps the nodejs.org link. Claude Code's official script needs no Node and is listed first. The command is decided only by the backend from the agent table; the page cannot pass a command. For testing, `BCA_INSTALL_<ID>` can swap in a harmless script.
+- **Login:** installed agents without login info get a "Log in" button: those with a `login_command` run it in a terminal tab; the rest simply open the agent (which asks for login on start).
+- **Browser:** `bca browser` installs its runtime on first use (or via `bca browser install`): `browser/package-lock.json` compiled into the CLI, `npm ci --ignore-scripts`, and a copy of the current Node and its LICENSE, as in `scripts/install-browser.sh`, so the repository is no longer needed. Without Node 20+ it returns a one-line explanation and that command. "Set up" in the checklist runs `bca browser install` in a terminal tab.
+- **Computer use:** the helper ships with the app (`Contents/Resources/helpers`). The first `bca computer` command (or `bca computer install`) verifies its signature and puts it in `~/Applications`; an existing install is left alone. "Set up" / "Authorize" in the checklist opens its permission window after install, and the user grants access in System Settings; returning to the window checks again.
+- **Checklist rows:** tmux, agents (install / log in), browser, computer use, notifications (open System Settings), each with one button. When not ready, the empty page just has a "Readiness…" button.
+- **Not possible yet:** BC Agents' own Node is only downloaded on the Mac (the app does not bundle Node, which is too large; it is downloaded the first time an npm-based agent is installed); notification permission cannot be read (it uses the old NSUserNotification), so there is only a button to open Settings.

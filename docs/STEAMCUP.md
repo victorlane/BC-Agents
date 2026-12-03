@@ -1,21 +1,21 @@
-# BC Agents 内的 Steamcup
+# Steamcup in BC Agents
 
-右下角杯子提供正常睡眠、保持运行但允许息屏、保持屏幕开启，以及持续保持或 30 分钟、1/2/4/8 小时定时。选择定时会立即开始保持运行；切换屏幕模式保留原结束时间。正常睡眠、定时到点或退出 BC Agents 释放本次保持唤醒。
+The cup in the bottom-right corner offers: normal sleep, stay awake but let the display sleep, keep the display on, and a duration of indefinitely, 30 minutes, or 1/2/4/8 hours. Picking a duration starts keeping the Mac awake immediately; switching the display mode keeps the original end time. Normal sleep, the timer running out, or quitting BC Agents releases the hold.
 
-勾选「合盖时也保持运行」后，电脑合盖仍可继续工作。首次缺少权限时，在同一菜单确认授权，再由本人在 macOS 密码框操作。新增规则只允许两条固定命令：`pmset -a disablesleep 1` 和 `0`。如果本机已有这两条权限，会直接复用。授权脚本写入 `/etc/sudoers.d/bca-steamcup`，不修改旧 Steamcup 的规则。
+With "Keep running with the lid closed" checked, the Mac keeps working with the lid shut. The first time, when the permission is missing, confirm in the same menu, then enter your password in the macOS prompt yourself. The new rule allows exactly two fixed commands: `pmset -a disablesleep 1` and `0`. If this Mac already grants both, they are reused. The authorization script writes `/etc/sudoers.d/bca-steamcup` and leaves the old Steamcup rule alone.
 
-电池供电且电量不高于 10%，或 macOS 报告严重/临界发热时，15 秒内暂停合盖模式。低电量暂停后接上电源恢复；过热暂停后温度回到正常恢复。普通屏幕/闲置保持模式继续按选项执行。
+On battery at 10% or less, or when macOS reports serious/critical thermal state, lid mode pauses within 15 seconds. A low-battery pause resumes when power is connected; a thermal pause resumes when the temperature returns to normal. The ordinary display/idle hold keeps following its option.
 
-## 恢复与接管
+## Recovery and takeover
 
-- 合盖状态记录在当前 BC Agents 数据目录的 `power-lid.json`。只恢复 BC Agents 自己开启的设置；若系统已经被 Steamcup 或其他程序设为合盖不睡，先关闭原有模式再开启 BC Agents。
-- 独立恢复任务是 `~/Library/LaunchAgents/<当前应用 bundle id>.power.recovery.plist`。每 60 秒检查一次，BC Agents 异常退出、卡住且过热/低电、或定时已经到期时，恢复合盖睡眠。正常版和固定测试副本使用各自的应用身份与数据目录。
-- 恢复任务直接调用当前 BC Agents 的 `--power-watchdog <状态文件>`，无需打开 Steamcup，也不创建 BC Agents 窗口。定时和安全检查运行在原生后台，隐藏窗口不影响它们。
-- 取消勾选合盖模式会移除本应用的恢复任务。选择正常睡眠会结束当前保持，但保留本次运行内的合盖选项，下一次保持时继续按该选项执行。
-- 如果系统拒绝恢复，保留持有状态并提示错误，后台继续恢复。手动恢复：`sudo pmset -a disablesleep 0`。
-- 本次合盖保持仍在运行时，如果其他电源管理程序关闭全局设置，BC Agents 会收到系统变更通知，检查电量、热状态和结束时间后恢复保持。正常睡眠、取消合盖、到期或安全暂停后不会自动重新开启，也不会接管其他程序先开启的保持。
-- 系统状态读取暂时失败会复核一次；连续失败仍安全暂停。最近一次外部覆盖、恢复或安全暂停原因保存在当前数据目录的 `power-lid.diagnostic.json`。杯子菜单出现错误时可直接选择“重新开启合盖运行”。
+- Lid state is recorded in `power-lid.json` in the current BC Agents data directory. Only settings BC Agents turned on itself are restored; if Steamcup or another program has already set the system to not sleep with the lid closed, turn that mode off first, then turn it on in BC Agents.
+- A separate recovery job lives at `~/Library/LaunchAgents/<current app bundle id>.power.recovery.plist`. It checks every 60 seconds and restores lid sleep when BC Agents exits abnormally, hangs while hot or low on battery, or the timer has expired. The normal build and the fixed test copy each use their own app identity and data directory.
+- The recovery job calls the current BC Agents directly with `--power-watchdog <state file>`; it does not open Steamcup or create a BC Agents window. Timers and safety checks run natively in the background, so hiding the window does not affect them.
+- Unchecking lid mode removes this app's recovery job. Choosing normal sleep ends the current hold but keeps the lid option for this run, so the next hold uses it again.
+- If the system refuses to restore, the held state is kept, an error is shown, and recovery keeps retrying in the background. Manual recovery: `sudo pmset -a disablesleep 0`.
+- While this lid hold is running, if another power-management program turns the global setting off, BC Agents gets a system change notification, checks battery, thermal state and end time, then restores the hold. After normal sleep, unchecking lid mode, expiry or a safety pause, it does not turn itself back on, and it never takes over a hold another program started first.
+- A failed read of system state is retried once; repeated failures still pause safely. The latest external override, recovery or safety-pause reason is saved in `power-lid.diagnostic.json` in the current data directory. When the cup menu shows an error, choose "Resume lid-closed running" directly.
 
-移植依据为本机 Steamcup 的 `Rules.swift`、`Power.swift`、`main.swift` 和首次授权脚本；保留其 [MIT 许可](third-party/Steamcup-LICENSE)。普通闲置睡眠仍使用原有 IOKit 断言；热状态通过 Foundation `NSProcessInfo` 读取。没有增加对 Steamcup 进程或安装路径的运行依赖。
+Ported from this Mac's Steamcup `Rules.swift`, `Power.swift`, `main.swift` and its first-run authorization script; its [MIT license](third-party/Steamcup-LICENSE) is kept. Ordinary idle sleep still uses the existing IOKit assertion; thermal state is read via Foundation `NSProcessInfo`. There is no runtime dependency on the Steamcup process or install path.
 
-本次实现围绕杯子内的睡眠、屏幕、定时、合盖及保护功能。Steamcup 独立应用的登录启动项、全局快捷键和命令行 `run` 未移植。
+This implementation covers the cup's sleep, display, timer, lid and protection features. The standalone Steamcup app's login item, global hotkey and command-line `run` were not ported.

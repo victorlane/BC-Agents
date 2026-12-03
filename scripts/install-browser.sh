@@ -2,12 +2,12 @@
 set -euo pipefail
 repo_dir=$(cd "$(dirname "$0")/.." && pwd)
 browser_home=${BCA_BROWSER_HOME:-"$HOME/.bca/browser"}
-case "$browser_home" in /*) ;; *) echo 'BCA_BROWSER_HOME 必须是绝对路径。' >&2; exit 1;; esac
+case "$browser_home" in /*) ;; *) echo 'BCA_BROWSER_HOME must be an absolute path.' >&2; exit 1;; esac
 if ! command -v node >/dev/null || ! command -v npm >/dev/null; then
-  echo '安装浏览器运行时需要 Node.js 20+ 和 npm；安装后不再依赖系统 PATH 中的 Node。' >&2
+  echo 'Installing the browser runtime needs Node.js 20+ and npm; once installed it no longer depends on Node in the system PATH.' >&2
   exit 1
 fi
-node -e 'if (Number(process.versions.node.split(".")[0]) < 20) { console.error("需要 Node.js 20+"); process.exit(1); }'
+node -e 'if (Number(process.versions.node.split(".")[0]) < 20) { console.error("Node.js 20+ is required"); process.exit(1); }'
 node_source=$(node -p 'process.execPath')
 (
   cd "$repo_dir/browser"
@@ -29,7 +29,7 @@ const path = require('node:path');
 const bin = fs.realpathSync(process.argv[2]);
 const roots = [path.resolve(bin, '../..'), path.resolve(bin, '../../..')];
 const license = roots.map(root => path.join(root, 'LICENSE')).find(file => fs.existsSync(file));
-if (!license) { console.error('找不到 Node LICENSE，未安装；请使用官方 Node.js 发行包。'); process.exit(1); }
+if (!license) { console.error('Node LICENSE not found, nothing installed; use an official Node.js distribution.'); process.exit(1); }
 fs.copyFileSync(license, process.argv[3]);
 NODE
 NO_UPDATE_NOTIFIER=1 "$stage/bin/node" "$stage/node_modules/@playwright/cli/playwright-cli.js" --version --json
@@ -40,10 +40,10 @@ if [ -d "$browser_home/runtime" ]; then
     mv "$backup/runtime" "$browser_home/runtime"
     exit 1
   fi
-  echo "上一版运行时：$backup"
+  echo "Previous runtime: $backup"
 else
   mv "$stage" "$browser_home/runtime"
 fi
 trap - EXIT
-echo "浏览器运行时已安装：$browser_home/runtime"
-echo '下一步：bca browser doctor；bca browser open https://example.com'
+echo "Browser runtime installed: $browser_home/runtime"
+echo 'Next: bca browser doctor; bca browser open https://example.com'

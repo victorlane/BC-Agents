@@ -1,10 +1,10 @@
-# 每日分析的自动触发
+# Scheduling the daily analysis
 
-侧栏先打开「每日分析」并选择 Agent。它应已完成登录和目录信任确认。自动触发使用现有会话，不创建新会话，也不处理批准窗口。
+Open **Daily analysis** in the sidebar once and select an agent. Complete its login and folder trust steps. The scheduler uses that existing conversation; it does not create or resume sessions or answer approval prompts.
 
-`bca status` / `bca tell` 能识别新 Codex 已停在空白欢迎输入框的情况；首次输入前没有 SessionStart 事件也可接收第一条指令。识别仅适用于已观察到的英文初始界面，其他界面继续保留“启动中”。桌面侧栏仍由原有状态事件更新。
+`bca status` / `bca tell` recognize a fresh Codex instance waiting at its empty welcome composer, so it can receive its first instruction even before its first SessionStart event. Recognition covers only the observed English startup screen; any other screen stays "starting". The desktop sidebar keeps following the existing status hooks.
 
-定时入口是 `scripts/daily-analysis.py`，只依赖 Python 标准库。报告职责与数据源由每日分析目录（`~/.bca/app/daily`）的 CLAUDE.md、AGENTS.md 配置，可以直接改：改过的文件 BC Agents 不再覆盖，删掉它下次启动恢复默认；项目经理（`~/.bca/app/pm`）相同。脚本只安排执行。
+The scheduler is `scripts/daily-analysis.py` and needs only the Python standard library. The role's duties and data sources live in the daily-analysis directory (`~/.bca/app/daily`) in `CLAUDE.md` and `AGENTS.md`; edit them freely: BC Agents leaves an edited file alone, and deleting it restores the default at the next start. The project manager (`~/.bca/app/pm`) works the same way. The script only schedules the work.
 
 ```sh
 python3 scripts/daily-analysis.py \
@@ -12,23 +12,13 @@ python3 scripts/daily-analysis.py \
   --first-day 2026-11-14 --dry-run
 ```
 
-- 每天台北时间 09:10 起分析前一天；之前仍可补更早的日期。
-- 从 `--first-day` 开始检查缺失的 `YYYY-MM-DD.md`，按日期顺序每次发送一天。空文件不算报告。
-- 一旦有同目录、同任务的会话正在执行，就等待下一次检查，不向另一个会话重复派发。
-- 未就绪、需要确认、会话不存在时记录原因并等待，不自动新建或恢复会话。
-- 指令成功发送只算已投递；会话停下却没有报告时，至少间隔 30 分钟重试，每个日期最多三次。失败日期不会永远挡住后面的日期。
-- 发送结果不明时暂停，先查看原会话和 `~/.bca/daily-analysis-state.json`；不要直接重发。
+- From 09:10 Asia/Taipei each day, the previous day is due; older gaps are eligible earlier.
+- Starting at `--first-day`, it looks for missing `YYYY-MM-DD.md` files and sends one date at a time, oldest first. An empty file does not count as a report.
+- While a conversation for the same directory and task is running, it waits for the next check instead of dispatching to another conversation.
+- If the conversation is not ready, needs confirmation or does not exist, it records the reason and waits; it never creates or resumes a session itself.
+- A successful send only counts as delivered. If the conversation stops without a report, it retries at least 30 minutes apart, up to three deliveries per date. A failed date does not block later dates forever.
+- When a delivery result is uncertain it pauses: inspect the original conversation and `~/.bca/daily-analysis-state.json` first; do not simply resend.
 
-用 launchd 每 5 分钟调用一次；保留 `StartCalendarInterval` 的 09:10 触发，并加 `StartInterval=300` 与 `RunAtLoad=true`。`ProgramArguments` 应使用 Python、脚本、报告目录的绝对路径，并同时提供 `--reports` 和 `--first-day`。先用同一 launchd 环境的 `--dry-run` 确认它可以读取报告目录；macOS 的桌面/文稿权限可能与交互终端不同。日志可沿用 `~/.bca/daily-analysis-kick.log`。定时配置中不要加 `--through`。
+Run it from launchd every 5 minutes: keep a `StartCalendarInterval` trigger at 09:10 and add `StartInterval=300` and `RunAtLoad=true`. `ProgramArguments` should use absolute paths for Python, the script and the reports directory, and pass both `--reports` and `--first-day`. Confirm with `--dry-run` under the same launchd environment that it can read the reports directory; macOS Desktop/Documents permissions may differ from an interactive terminal. Logs can go to `~/.bca/daily-analysis-kick.log`. Do not put `--through` in the recurring schedule.
 
-一次性提前补到昨天时可加 `--through YYYY-MM-DD`；不允许选择今天或未来。`--dry-run` 只读状态，不发消息、不写状态或通知。
-
-## English
-
-Open **每日分析** in the sidebar once and select an agent. Complete its login and folder trust steps. The scheduler uses that existing conversation; it does not create or resume sessions or answer approval prompts.
-
-The CLI recognizes a fresh Codex instance at its observed empty English welcome composer, even before its first SessionStart event. Unknown startup screens remain blocked. Desktop status continues to follow the existing hooks. The role's duties live in `~/.bca/app/daily/CLAUDE.md` and `AGENTS.md` (the project manager's in `~/.bca/app/pm`); edit them freely: BC Agents leaves an edited file alone, and deleting it restores the default at the next start.
-
-Run `scripts/daily-analysis.py` with an absolute `--reports` directory and `--first-day`. Configure launchd for 09:10 plus a 300-second interval and `RunAtLoad`. Verify access with `--dry-run` under launchd itself. Yesterday becomes due at 09:10 Asia/Taipei; older gaps are eligible earlier. The script sends one missing date at a time, waits while a matching conversation is running, and retries missing reports at least 30 minutes apart, up to three deliveries per date. Uncertain delivery is held for inspection. Nonempty dated report files record production of an artifact, not review or acceptance of its contents.
-
-Use `--through YYYY-MM-DD` only for a manual catch-up through a past date. Keep it out of the recurring schedule. State defaults to `~/.bca/daily-analysis-state.json`; no report content is stored there.
+For a one-off catch-up through a past date, add `--through YYYY-MM-DD`; today and future dates are refused. `--dry-run` only reads state: it sends no message and writes no state or notification. Nonempty dated report files record that an artifact was produced, not that its contents were reviewed or accepted. The state file stores no report content.

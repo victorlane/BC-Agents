@@ -4,7 +4,7 @@
     python3 scripts/release/relink-docs.py <package dir> <git ref> [<path in package>=<path in repo> ...]
 
 The guides link each other relatively, which works on GitHub; a package ships only some of them (and the remote
-archive renames one), so "Back to BC Agents", the language switch and links to guides left out would lead nowhere.
+archive renames one), so "Back to BC Agents" and links to guides left out would lead nowhere.
 Every relative link in a .md file of the package whose target is not in the package becomes
 https://github.com/victorlane/BC-Agents/blob/<git ref>/<repo path>. A file sits at the same path in the package and in the
 repo unless a <path in package>=<path in repo> pair says otherwise. Links that resolve inside the package, absolute

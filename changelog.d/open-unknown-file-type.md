@@ -1,2 +1,1 @@
-- 打开没有默认程序的文件（如 .csr、.pem、.log）不再只报 LaunchServices 的错：文本文件用默认文本编辑器打开，其他文件在访达里显示出来。
 - Opening a file no app claims (such as .csr, .pem or .log) no longer just shows LaunchServices' error: text files open in the default text editor, and other files are shown in Finder.

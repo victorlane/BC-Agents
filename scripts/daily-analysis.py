@@ -27,7 +27,7 @@ def save_state(path, state):
 def notify(message):
     result = subprocess.run(
         ["/usr/bin/osascript", "-e", "on run argv",
-         "-e", 'display notification (item 1 of argv) with title "每日分析"',
+         "-e", 'display notification (item 1 of argv) with title "Daily Analysis"',
          "-e", "end run", message], capture_output=True, text=True, timeout=15)
     if result.returncode:
         print(json.dumps({"action": "notification_failed", "error": result.stderr.strip()}, ensure_ascii=False), flush=True)
@@ -59,7 +59,7 @@ def run_once(args, now):
             if action in {"waiting", "blocked"} and state.get("notice") != notice:
                 state["notice"] = notice
                 save_state(args.state, state)
-                notify(f"每日分析尚未完成：{details.get('reason', action)}。待处理日期：{', '.join(due)}")
+                notify(f"Daily analysis not done: {details.get('reason', action)}. Pending dates: {', '.join(due)}")
         print(json.dumps(event, ensure_ascii=False), flush=True)
         return event
 
@@ -69,21 +69,21 @@ def run_once(args, now):
     conversations = json.loads(result.stdout)
     mine = [c for c in conversations if c.get("task") == args.task and c.get("cwd") == str(args.role_dir)]
     if any(c["status"] == "running" for c in mine):
-        return finish("busy", reason="分析会话仍在执行，下次检查")
+        return finish("busy", reason="the analysis conversation is still running; checking next time")
     ready = [c for c in mine if c["status"] in READY]
     if not ready:
-        reason = "没有可接收指令的每日分析会话" if not mine else "会话尚未就绪或在等确认：" + ", ".join(f"{c['name']}={c['status']}" for c in mine)
+        reason = "no Daily Analysis conversation ready to take instructions" if not mine else "conversation not ready or waiting for approval: " + ", ".join(f"{c['name']}={c['status']}" for c in mine)
         return finish("waiting", reason=reason)
 
     eligible = []
     for key in due:
         record = days.get(key, {})
         if record.get("outcome") in {"sending", "send_unknown"}:
-            return finish("blocked", reason=f"{key} 的上次发送结果不明，先核对会话，避免重复发送")
+            return finish("blocked", reason=f"the last send for {key} has an unknown result; check the conversation first to avoid sending twice")
         if record.get("attempts", 0) < MAX_ATTEMPTS:
             eligible.append(key)
     if not eligible:
-        return finish("blocked", reason="缺失日期均已尝试三次，仍未生成报告，需要查看分析会话")
+        return finish("blocked", reason="every missing date was tried three times without a report; look at the analysis conversation")
     key = eligible[0]
     record = days.get(key, {})
     if now.timestamp() - record.get("last_attempt", 0) < RETRY_SECONDS:
@@ -96,18 +96,18 @@ def run_once(args, now):
               "agent": selected["name"], "outcome": "sending"}
     days[key] = record
     save_state(args.state, state)
-    prompt = f"开始分析 {key}。按当前目录里的每日分析职责完成这一天，报告保存到 {args.reports / (key + '.md')}。这是自动补跑；只分析指定日期，已有完整报告则不要重复生成。"
+    prompt = f"Start the analysis for {key}. Follow the daily analysis brief in this folder for that day and save the report to {args.reports / (key + '.md')}. This is an automatic catch-up run: analyse only that date, and do not regenerate a report that is already complete."
     try:
-        sent = subprocess.run([str(args.bca), "tell", selected["name"], "--from", "定时", prompt],
+        sent = subprocess.run([str(args.bca), "tell", selected["name"], "--from", "scheduler", prompt],
                               capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired) as error:
         record["outcome"] = "send_unknown"
         record["error"] = str(error)
-        return finish("blocked", reason=f"{key} 发送结果不明，先核对会话，避免重复发送")
+        return finish("blocked", reason=f"send result for {key} is unknown; check the conversation first to avoid sending twice")
     if sent.returncode:
         record["outcome"] = "send_unknown"
         record["error"] = (sent.stderr or sent.stdout).strip()
-        return finish("blocked", reason=f"{key} 发送失败，先核对会话；原因已写入状态文件")
+        return finish("blocked", reason=f"send for {key} failed; check the conversation first. The reason is in the state file")
     record["outcome"] = "sent"
     return finish("sent", day=key, agent=selected["name"], attempt=record["attempts"])
 
@@ -116,7 +116,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reports", type=Path, required=True)
     parser.add_argument("--first-day", type=date.fromisoformat, required=True)
-    parser.add_argument("--task", default="每日分析")
+    parser.add_argument("--task", default="Daily Analysis")
     parser.add_argument("--role-dir", type=Path, default=Path.home() / ".bca/app/daily")
     parser.add_argument("--bca", type=Path, default=Path.home() / ".cargo/bin/bca")
     parser.add_argument("--state", type=Path, default=Path.home() / ".bca/daily-analysis-state.json")

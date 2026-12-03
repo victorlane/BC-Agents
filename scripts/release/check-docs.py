@@ -76,7 +76,7 @@ def check_versions(version):
             fail(f"{where}: version {v}, release is {version}")
 
 
-LINK_FILES = ["README.md", "README.zh-CN.md", "docs/INSTALL.md", "docs/INSTALL.zh-CN.md", "site/index.html", "site/en/index.html"]
+LINK_FILES = ["README.md", "docs/INSTALL.md", "site/index.html", "site/en/index.html"]
 
 
 def check_links(tag):
@@ -97,7 +97,7 @@ def section(text, start, end):
 def check_install_texts():
     """README's quick start must be the install guide's, word for word (links differ only by the docs/ prefix): from
     Option A through the end of the folded "Use bca in a terminal" block, the first </details>."""
-    for readme, guide, head in [("README.md", "docs/INSTALL.md", "### Option A"), ("README.zh-CN.md", "docs/INSTALL.zh-CN.md", "### 方式 A")]:
+    for readme, guide, head in [("README.md", "docs/INSTALL.md", "### Option A")]:
         try:
             r = re.sub(r"\]\(docs/", "](", section(read(readme), head, "</details>"))
             g = section(read(guide), head, "</details>")
@@ -125,7 +125,7 @@ def app_bundles_cli(tag, use_tree):
 
 def check_cli_step(bundles, version):
     want = "optional" if bundles else "required"
-    for rel in ["docs/INSTALL.md", "docs/INSTALL.zh-CN.md"]:
+    for rel in ["docs/INSTALL.md"]:
         m = re.search(r"<!-- cli-step: (required|optional)\b", read(rel))
         if not m:
             fail(f"{rel}: missing the <!-- cli-step: required|optional --> marker")
@@ -138,7 +138,7 @@ def check_cli_step(bundles, version):
             fail(f"{rel}: install section says the CLI step is {m and m.group(1)}, expected {want}")
     # Package notes ship with what this tree builds, so they follow this tree's tauri.conf.json.
     tree_bundles = app_bundles_cli(None, True)
-    for rel in ["scripts/release/INSTALL.en.md", "scripts/release/INSTALL.zh-CN.md"]:
+    for rel in ["scripts/release/INSTALL.md"]:
         says_bundled = "Contents/Resources/bin/bca" in read(rel)
         if says_bundled != tree_bundles:
             fail(f"{rel}: {'mentions' if says_bundled else 'does not mention'} the CLI inside BC Agents.app, "
@@ -207,7 +207,7 @@ def check_site(build, version, tag):
             fail(f"{rel}: demo note does not name the release version {version}")
         for v in sorted(named - {version, demo}):
             fail(f"{rel}: demo note names {v}, which is neither the release ({version}) nor DEMO['version'] ({demo})")
-        if demo != version and not re.search(r"当前下载是|current download is", note.group(1)):
+        if demo != version and not re.search(r"current download is", note.group(1)):
             fail(f"{rel}: demo was recorded with {demo} but the note does not say the current download is {version}")
         if install.count("{{") or install.count("}}"):
             fail(f"{rel}: unfilled placeholder in the install section")

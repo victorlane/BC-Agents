@@ -2,7 +2,7 @@
 set -euo pipefail
 project_root=$(cd "$(dirname "$0")/.." && pwd)
 if [ -z "${CARGO_TARGET_DIR:-}" ] || [ ! -f "$CARGO_TARGET_DIR/.bca-cache.json" ]; then
-  echo '请使用 npm --prefix app run build:desktop -- <参数>；直接运行 tauri build 会在旧目录重复积累编译结果。' >&2
+  echo 'Use npm --prefix app run build:desktop -- <args>; running tauri build directly keeps piling build output into the old directory.' >&2
   exit 1
 fi
 build_dir=${BCA_REMOTE_BUILD_DIR:-"$project_root/remote/target"}
@@ -10,7 +10,7 @@ bundle="$project_root/app/src-tauri/remote-bundle"
 npm --prefix "$project_root/app" run build:remote
 npm --prefix "$project_root/app" run build
 cargo build --locked --release --manifest-path "$project_root/remote/Cargo.toml" --target-dir "$build_dir"
-# The app ships its matching CLI (Contents/Resources/bin/bca): hooks, the 项目经理 and `bca` in agents' PATH use it
+# The app ships its matching CLI (Contents/Resources/bin/bca): hooks, the project manager and `bca` in agents' PATH use it
 # when no CLI was installed apart from the app.
 cargo build --locked --release --manifest-path "$project_root/Cargo.toml" --bin bca
 mkdir -p "$project_root/app/src-tauri/cli-bundle"
@@ -32,7 +32,7 @@ finish_stage() {
   if [ "$result" -eq 0 ]; then
     rm -rf "$stage"
   else
-    echo "构建未完成，保留本次暂存用于续跑：$stage" >&2
+    echo "Build did not finish; keeping this staging directory to resume: $stage" >&2
   fi
   exit "$result"
 }

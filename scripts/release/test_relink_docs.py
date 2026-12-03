@@ -70,8 +70,8 @@ class RelinkTest(unittest.TestCase):
         self.assertEqual(changed, 1)
 
     def test_renamed_file_resolves_from_its_repo_path(self):
-        out, _ = self.relink("使用说明.md", "[English](REMOTE-RELAY.md)\n", {"使用说明.md": "docs/REMOTE-RELAY.zh-CN.md"})
-        self.assertEqual(out, f"[English]({BLOB}/docs/REMOTE-RELAY.md)\n")
+        out, _ = self.relink("SETUP.md", "[Install](INSTALL.md)\n", {"SETUP.md": "docs/REMOTE-RELAY.md"})
+        self.assertEqual(out, f"[Install]({BLOB}/docs/INSTALL.md)\n")
 
     def test_code_is_left_alone_and_apps_are_not_entered(self):
         text = "`[x](gone.md)`\n\n```\n[y](gone.md)\n```\n"

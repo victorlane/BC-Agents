@@ -193,5 +193,5 @@ jobs:
           done
           gh release create "$GITHUB_REF_NAME" --draft --prerelease \
             --title "BC Agents $version Preview" \
-            --notes "Built in GitHub Actions from $GITHUB_SHA (run $GITHUB_RUN_ID). Edit these notes, then publish: Chinese, a line with ---, then English; the app's update card shows the half in the menu language. See docs/UPDATES.md for what changed." \
+            --notes "Built in GitHub Actions from $GITHUB_SHA (run $GITHUB_RUN_ID). Edit these notes (English; the app's update card shows them), then publish. See docs/UPDATES.md for what changed." \
             "$out"/BCAgents-remote-v*-apple-silicon.zip "$out"/SHA256SUMS "${updater[@]}"
