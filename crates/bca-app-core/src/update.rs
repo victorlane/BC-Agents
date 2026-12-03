@@ -88,6 +88,9 @@ pub fn pick(manifest: &Manifest, platform: &str, current: &str) -> Option<Availa
     Some(Available { version: manifest.version.clone(), notes: manifest.notes.clone(), package })
 }
 
+/// How long a check may take; downloads get the agent's longer limit.
+const CHECK_TIMEOUT: Duration = Duration::from_secs(20);
+
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(300)))
@@ -114,13 +117,14 @@ pub fn check() -> Result<Option<Available>, String> {
     if !allowed(&url) {
         return Err(format!("refusing a non-https update feed: {url}"));
     }
-    let manifest: Manifest = agent()
-        .get(&url)
-        .call()
-        .map_err(|e| format!("update feed: {e}"))?
-        .body_mut()
-        .read_json()
-        .map_err(|e| format!("update feed: {e}"))?;
+    let response = agent().get(&url).config().timeout_global(Some(CHECK_TIMEOUT)).build().call();
+    let mut response = match response {
+        // No release has been published to the feed yet: nothing newer than this build.
+        Err(ureq::Error::StatusCode(404)) => return Ok(None),
+        Err(e) => return Err(format!("could not reach the update feed: {e}")),
+        Ok(response) => response,
+    };
+    let manifest: Manifest = response.body_mut().read_json().map_err(|e| format!("the update feed is not readable: {e}"))?;
     Ok(pick(&manifest, platform_key(), CURRENT))
 }
 
