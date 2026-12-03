@@ -179,8 +179,8 @@ fn tmux_item(report: &Report) -> Item {
     item
 }
 
-/// Browser use, Computer Use and notifications; `None` extras while they are being checked. A build without the
-/// Computer Use helper (or Windows) has no Computer Use row.
+/// Browser use, Computer Use and notifications; `None` extras while they are being checked. A macOS build without
+/// the Computer Use helper has no Computer Use row (on Windows it is built in and reports ready).
 pub fn extra_items(report: &Report, extras: Option<&Extras>) -> Vec<Item> {
     let mut browser = Item::new("Browser use", State::Info, "Checking…");
     let mut computer = Some(Item::new("Computer use", State::Info, "Checking…"));

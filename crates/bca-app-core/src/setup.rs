@@ -152,9 +152,9 @@ pub fn setup_extras(cfg: &Config) -> Extras {
 }
 
 /// How far Computer Use is set up (`bca computer doctor`): `ready`, `permissions`, `install` or `missing` (see
-/// [`Extras::computer`]). Computer Use is a macOS helper; on Windows it is always `missing`.
+/// [`Extras::computer`]). On macOS a helper app; on Windows built into `bca`, so `doctor` reports it ready.
 pub fn computer_status(cfg: &Config) -> &'static str {
-    let doctor = if cfg!(windows) { None } else { cli_json(&cfg.bca_bin, &["computer", "doctor", "--json"]) };
+    let doctor = cli_json(&cfg.bca_bin, &["computer", "doctor", "--json"]);
     doctor.as_ref().map_or("missing", computer_state)
 }
 
