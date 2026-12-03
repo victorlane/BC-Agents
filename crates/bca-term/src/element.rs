@@ -60,7 +60,10 @@ pub(crate) fn measure(font: &Font, font_size: Pixels, line_height: Option<Pixels
     let id = ts.resolve_font(font);
     let width = ts.advance(id, font_size, 'M').map(|s| s.width).unwrap_or(font_size * 0.6);
     let height = line_height.unwrap_or_else(|| (font_size * 1.35).round());
-    CellMetrics { width, height }
+    // Read from a laid-out line, so the values are in the terms the painter uses.
+    let run = TextRun { len: 1, font: font.clone(), color: hsla(Rgb { r: 0, g: 0, b: 0 }), background_color: None, underline: None, strikethrough: None };
+    let sample = ts.layout_line("M", font_size, &[run], None);
+    CellMetrics { width, height, ascent: sample.ascent, descent: sample.descent }
 }
 
 impl Element for TerminalElement {
@@ -123,7 +126,9 @@ impl Element for TerminalElement {
         };
         let layout_time = layout_start.elapsed();
 
+        // Whole pixels: a fractional origin (a pane at y = 44.5) blurs every glyph and moves it by a pixel between frames.
         let origin = bounds.origin + point(padding, padding);
+        let origin = point(origin.x.round(), origin.y.round());
         let geometry = Geometry { origin, cell, rows: frame.rows, cols: frame.cols, bounds };
         let shape_start = Instant::now();
         let text_system = window.text_system().clone();
@@ -137,7 +142,7 @@ impl Element for TerminalElement {
         for piece in merge_chunks(&frame, &fonts) {
             // Narrow text advances exactly one cell per character; a wide character is centred on its two cells.
             let force = (!piece.wide).then_some(cell.width);
-            let layout = text_system.layout_line(piece.text.as_str(), font_size, &piece.runs, force);
+            let layout = pin_baseline(text_system.layout_line(piece.text.as_str(), font_size, &piece.runs, force), cell);
             let mut at = geometry.cell_bounds(piece.row, piece.col, 1).origin;
             if piece.wide {
                 let slack = cell.width * 2. - layout.width;
@@ -296,6 +301,22 @@ pub struct PaintLine {
     origin: Point<Pixels>,
     layout: Arc<LineLayout>,
     decorations: Vec<DecorationRun>,
+}
+
+/// `layout` with the main font's ascent and descent: gpui centres a line on the tallest font in it, so a piece with a
+/// fallback glyph would otherwise sit a pixel or two higher or lower than the text beside it.
+fn pin_baseline(layout: Arc<LineLayout>, cell: CellMetrics) -> Arc<LineLayout> {
+    if layout.ascent == cell.ascent && layout.descent == cell.descent {
+        return layout;
+    }
+    Arc::new(LineLayout {
+        font_size: layout.font_size,
+        width: layout.width,
+        ascent: cell.ascent,
+        descent: cell.descent,
+        runs: layout.runs.clone(),
+        len: layout.len,
+    })
 }
 
 /// One line to shape: consecutive narrow chunks of a row joined (gaps filled with blanks), or one wide character.

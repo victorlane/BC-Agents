@@ -45,6 +45,10 @@ pub enum TerminalEvent {
 pub struct CellMetrics {
     pub width: Pixels,
     pub height: Pixels,
+    /// The main font's ascent and descent at this size. Every piece of text is painted with these, so a piece that
+    /// holds a fallback-font glyph (box drawing, symbols, emoji) sits on the same baseline as its neighbours.
+    pub ascent: Pixels,
+    pub descent: Pixels,
 }
 
 /// Where the last frame put the grid.
@@ -375,7 +379,7 @@ impl TerminalView {
             }
             Event::TextAreaSizeRequest(format) => {
                 let grid = self.session.size();
-                let cell = self.metrics.unwrap_or(CellMetrics { width: px(8.), height: px(16.) });
+                let cell = self.metrics.unwrap_or(CellMetrics { width: px(8.), height: px(16.), ascent: px(12.), descent: px(4.) });
                 let size = WindowSize {
                     num_lines: grid.rows,
                     num_cols: grid.cols,
@@ -435,7 +439,7 @@ impl TerminalView {
     }
 
     fn apply_resize(&mut self, size: GridSize) {
-        let cell = self.metrics.unwrap_or(CellMetrics { width: px(8.), height: px(16.) });
+        let cell = self.metrics.unwrap_or(CellMetrics { width: px(8.), height: px(16.), ascent: px(12.), descent: px(4.) });
         self.session.resize(size, cell.width.as_f32().round() as u16, cell.height.as_f32().round() as u16);
     }
 
@@ -1005,7 +1009,7 @@ mod tests {
     fn cell_hit_testing() {
         let g = Geometry {
             origin: point(px(10.), px(20.)),
-            cell: CellMetrics { width: px(8.), height: px(16.) },
+            cell: CellMetrics { width: px(8.), height: px(16.), ascent: px(12.), descent: px(4.) },
             rows: 10,
             cols: 40,
             bounds: Bounds::new(point(px(0.), px(0.)), size(px(340.), px(200.))),
