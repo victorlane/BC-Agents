@@ -177,20 +177,19 @@ impl MemoryPage {
         self.server_pending = Some(self.settings.server.clone().unwrap_or_default());
     }
 
-    /// The status line and whether the dot is lit.
+    /// The status line (empty when the dot says it all: on and working, or off) and whether the dot is lit.
     fn status(&self) -> (SharedString, bool) {
         if !self.settings.enabled {
-            return ("Off. Agents start without project memory.".into(), false);
+            return ("".into(), false);
         }
         if self.busy {
             return ("Applying…".into(), false);
         }
         let builtin = self.settings.builtin();
         match (&self.health, builtin) {
-            (Some(Health::Ready), true) => ("On. The built-in server is running on this computer.".into(), true),
-            (Some(Health::Ready), false) => (format!("On. Connected to {}", self.settings.server_url().unwrap_or_default()).into(), true),
+            (Some(Health::Ready), _) => ("".into(), true),
             (_, true) if self.error.is_none() => match &self.progress {
-                Some(Progress::Ready) => ("On. The built-in server is running on this computer.".into(), true),
+                Some(Progress::Ready) => ("".into(), true),
                 Some(Progress::Downloading { .. } | Progress::Starting { .. }) if self.moved.0.elapsed() > STALL => {
                     ("No progress for 5 minutes. Check the internet connection, then Retry.".into(), false)
                 }
@@ -227,7 +226,13 @@ impl MemoryPage {
             h_flex()
                 .gap(px(10.))
                 .child(div().size(px(9.)).rounded_full().bg(if lit { theme.primary } else { theme.muted_foreground }))
-                .child(v_flex().flex_1().min_w_0().child(div().font_weight(gpui::FontWeight::SEMIBOLD).child("Project Memory")).child(page::note(label, cx)))
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child("Project Memory"))
+                        .when(!label.is_empty(), |column| column.child(page::note(label, cx))),
+                )
                 .child(page::button(
                     "memory-toggle",
                     if enabled { "Turn Off" } else { "Turn On" },
