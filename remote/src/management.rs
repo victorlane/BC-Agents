@@ -1,4 +1,3 @@
-use crate::lang::tr;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -42,7 +41,7 @@ pub(crate) fn apply(action: NetworkAction) -> super::Result<Value> {
     match action {
         NetworkAction::Configure { relay, token } => {
             let token = if token.is_empty() {
-                store.network().map_err(|_| tr("首次设置需要接入凭证", "The first setup needs an access credential"))?.token
+                store.network().map_err(|_| "The first setup needs an access credential")?.token
             } else {
                 token
             };
@@ -99,10 +98,10 @@ pub(crate) fn control(value: Value) -> super::Result<Value> {
             let enabled = value
                 .get("enabled")
                 .and_then(Value::as_bool)
-                .ok_or(tr("需要指定登录启动状态", "Say whether to start at login"))?;
+                .ok_or("Say whether to start at login")?;
             super::lifecycle::set_autostart(enabled)?;
             snapshot()
         }
-        _ => apply(serde_json::from_value(value).map_err(|_| tr("不支持的远程管理操作", "Unsupported remote management action"))?),
+        _ => apply(serde_json::from_value(value).map_err(|_| "Unsupported remote management action")?),
     }
 }

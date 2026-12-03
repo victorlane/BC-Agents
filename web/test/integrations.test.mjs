@@ -68,7 +68,7 @@ const piLike = [
 ];
 
 for (const [label, source, name, extra] of piLike) {
-  test(`${label}：assistant内容不是数组也照常发Stop；/new等不算结束；钩子按顺序`, { skip: windows, timeout: 20000 }, async () => {
+  test(`${label}: Stop is sent even when the assistant content is not an array; /new and the like do not count as an end; hooks run in order`, { skip: windows, timeout: 20000 }, async () => {
     const box = await sandbox();
     process.env.BCA_STEPFUN_BIN = box.bin;
     try {
@@ -97,7 +97,7 @@ for (const [label, source, name, extra] of piLike) {
     } finally { await box.cleanup(); delete process.env.BCA_STEPFUN_BIN; }
   });
 
-  test(`${label}：从Agent里再开的会话不回报状态`, { skip: windows }, async () => {
+  test(`${label}: a session started from inside an agent does not report status`, { skip: windows }, async () => {
     const box = await sandbox();
     process.env.BCA_STEPFUN_BIN = box.bin;
     process.env.BCA_STATUS_OWNER = '1'; // The outer session's process, not this one.
@@ -110,7 +110,7 @@ for (const [label, source, name, extra] of piLike) {
     } finally { await box.cleanup(); delete process.env.BCA_STEPFUN_BIN; delete process.env.BCA_STATUS_OWNER; }
   });
 
-  test(`${label}：钩子不理SIGTERM时到时SIGKILL，后面的钩子照常发出`, { skip: windows, timeout: 10000 }, async () => {
+  test(`${label}: a hook that ignores SIGTERM is SIGKILLed on time, and later hooks still fire`, { skip: windows, timeout: 10000 }, async () => {
     const box = await sandbox();
     process.env.BCA_STEPFUN_BIN = box.bin;
     process.env.BCA_FAKE_HANG = 'UserPromptSubmit';
@@ -132,7 +132,7 @@ async function opencode(box) {
   return { send: (type, properties) => plugin.event({ event: { type, properties } }) };
 }
 
-test('opencode：钩子不理SIGTERM时到时SIGKILL，后面的钩子照常发出', { skip: windows, timeout: 10000 }, async () => {
+test('opencode: a hook that ignores SIGTERM is SIGKILLed on time, and later hooks still fire', { skip: windows, timeout: 10000 }, async () => {
   const box = await sandbox();
   process.env.BCA_FAKE_HANG = 'SessionStart';
   try {
@@ -144,7 +144,7 @@ test('opencode：钩子不理SIGTERM时到时SIGKILL，后面的钩子照常发�
   } finally { await box.cleanup(); delete process.env.BCA_FAKE_HANG; }
 });
 
-test('opencode：不保留用户消息正文，删除的会话被清掉，Stop仍带最后的助手回复', { skip: windows, timeout: 60000 }, async () => {
+test('opencode: user message text is not kept, deleted sessions are cleared, and Stop still carries the last assistant reply', { skip: windows, timeout: 60000 }, async () => {
   v8.setFlagsFromString('--expose-gc');
   const gc = vm.runInNewContext('gc');
   const box = await sandbox();

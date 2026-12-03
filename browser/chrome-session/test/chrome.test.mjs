@@ -20,10 +20,10 @@ const event = () => ({ listeners: [], addListener(fn) { this.listeners.push(fn);
 async function until(check, timeoutMs = 5000) {
   const deadline = Date.now() + timeoutMs;
   do { if (await check()) return; await delay(25); } while (Date.now() < deadline);
-  throw new Error('等待测试条件超时');
+  throw new Error('Timed out waiting for the test condition');
 }
 
-test('native messaging按字节分帧，UTF8不丢失；断线拒绝在途请求且不重发', async () => {
+test('native messaging frames by bytes without losing UTF-8; a disconnect rejects in-flight requests and does not resend', async () => {
   const input = new PassThrough(); const output = new PassThrough();
   const frames = []; output.on('data', chunk => frames.push(chunk));
   const transport = new NativeTransport(input, output, { timeoutMs: 1000 });
@@ -42,7 +42,7 @@ test('native messaging按字节分帧，UTF8不丢失；断线拒绝在途请求
   output.destroy();
 });
 
-test('native messaging拒绝超长帧，不保留连接', () => {
+test('native messaging refuses oversized frames and drops the connection', () => {
   const input = new PassThrough(); const output = new PassThrough();
   const transport = new NativeTransport(input, output);
   const header = Buffer.alloc(4);
@@ -59,7 +59,7 @@ test('native messaging拒绝超长帧，不保留连接', () => {
   }
 });
 
-test('准备的是自含本地组件，无Chrome设置写入、无依赖安装、无覆盖旧候选', async t => {
+test('prepares a self-contained local component: no Chrome settings written, no dependencies installed, no earlier candidate overwritten', async t => {
   const root = await mkdtemp(join(tmpdir(), 'sf-c-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const prepared = await prepareChrome({ output: join(root, "component space's"), home: join(root, 'home') });
@@ -74,7 +74,7 @@ test('准备的是自含本地组件，无Chrome设置写入、无依赖安装�
   assert.equal(code, 0); assert.match(text, /chrome-prepare/);
 });
 
-test('一次接入暂停状态跨扩展重新加载保持，不启动本地进程', async () => {
+test('the paused state of one-time attach survives an extension reload and starts no local process', async () => {
   const original = globalThis.chrome;
   let starts = 0; let title = '';
   globalThis.chrome = {
@@ -85,14 +85,14 @@ test('一次接入暂停状态跨扩展重新加载保持，不启动本地进�
   };
   try {
     await import(new URL('../chrome/background.mjs?paused-state', import.meta.url));
-    await until(() => title.includes('已暂停'));
+    await until(() => title.includes('paused'));
     assert.equal(starts, 0);
   } finally { globalThis.chrome = original; }
 });
 
 const connector = process.env.BCA_TEST_CONNECTOR;
-test('一次开启+独立进程+真实CDP：新任务免点击接入、准确URL、三页和释放复用、保存与停止', {
-  skip: !connector && '需要共享浏览器连接器；未执行浏览器链路', timeout: 45000,
+test('one switch + separate process + real CDP: new tasks attach without clicks, exact URL, three pages and reuse after release, save and stop', {
+  skip: !connector && 'needs the shared browser connector; the browser path was not run', timeout: 45000,
 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'sf-c-'));
   const home = join(root, 'home');

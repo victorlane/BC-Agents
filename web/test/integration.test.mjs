@@ -9,14 +9,13 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { createService, call } from '../service.mjs';
-import { inLanguage } from '../lang.mjs';
 import { MAX_REQUEST } from '../broker.mjs';
 import { fixture } from './fixture.mjs';
 import { machineCapacity, readCapacity } from '../capacity.mjs';
 
 const connector = process.env.BCA_TEST_CONNECTOR;
 const connect = connector ? createRequire(import.meta.url)(connector).connect : null;
-const required = { skip: !connect && '需要BCA_TEST_CONNECTOR指向共用无界面浏览器连接器；未执行真实浏览器测试。', timeout: 30000 };
+const required = { skip: !connect && 'Needs BCA_TEST_CONNECTOR pointing at the shared headless browser connector; the real browser tests were not run.', timeout: 30000 };
 const control = (service, request) => ({ ...request, controlToken: service.controlToken });
 const ok = response => { assert.equal(response.ok, true, JSON.stringify(response)); return response.result; };
 
@@ -33,7 +32,7 @@ async function setup(options = {}) {
   return { home, web, service, request, open, actor, claim, cleanup };
 }
 
-test('真实页：排队、原页和模拟登录交接、旧实例拒绝、重复请求不重复保存、无正文落盘', required, async () => {
+test('Real page: queueing, handover of the page and simulated login, old instance refused, a repeated request saves once, no text written to disk', required, async () => {
   const s = await setup();
   try {
     const opened = await s.open('shared');
@@ -44,10 +43,10 @@ test('真实页：排队、原页和模拟登录交接、旧实例拒绝、重�
     const context = page.context();
     const cookieA = await context.cookies();
     const observation = ok(await s.request({ method: 'observe', task: 'shared', actorId: a, lease: leaseA }));
-    assert.match(observation.snapshot, /姓名/);
-    assert.match(observation.snapshot, /备注/);
+    assert.match(observation.snapshot, /Name/);
+    assert.match(observation.snapshot, /Note/);
     const fillA = { method: 'act', task: 'shared', actorId: a, lease: leaseA, sequence: 1, requestId: 'fill-A', observationId: observation.observationId,
-      operation: { type: 'fill_form', fields: [{ role: 'textbox', name: '姓名', value: 'ALPHA-PRIVATE-FIXTURE' }] } };
+      operation: { type: 'fill_form', fields: [{ role: 'textbox', name: 'Name', value: 'ALPHA-PRIVATE-FIXTURE' }] } };
     assert.equal(ok(await s.request(fillA)).phase, 'completed');
     assert.equal((await s.claim('shared', b)).queued, true);
     assert.equal((await s.request({ ...fillA, actorId: b, requestId: 'B-wrong' })).error.code, 'STALE_LEASE');
@@ -58,10 +57,10 @@ test('真实页：排队、原页和模拟登录交接、旧实例拒绝、重�
     assert.equal((await s.request(fillA)).error.code, 'STALE_LEASE');
     let observed = ok(await s.request({ method: 'observe', task: 'shared', actorId: b, lease: leaseB }));
     ok(await s.request({ method: 'act', task: 'shared', actorId: b, lease: leaseB, sequence: 1, requestId: 'fill-B', observationId: observed.observationId,
-      operation: { type: 'fill_form', fields: [{ role: 'textbox', name: '备注', value: 'BETA-PRIVATE-FIXTURE' }] } }));
+      operation: { type: 'fill_form', fields: [{ role: 'textbox', name: 'Note', value: 'BETA-PRIVATE-FIXTURE' }] } }));
     observed = ok(await s.request({ method: 'observe', task: 'shared', actorId: b, lease: leaseB }));
     const save = { method: 'act', task: 'shared', actorId: b, lease: leaseB, sequence: 2, requestId: 'save-B', observationId: observed.observationId,
-      operation: { type: 'click', target: { role: 'button', name: '保存草稿' } } };
+      operation: { type: 'click', target: { role: 'button', name: 'Save draft' } } };
     ok(await s.request(save));
     await s.web.waitFor(1);
     assert.equal(ok(await s.request(save)).duplicate, true);
@@ -72,7 +71,7 @@ test('真实页：排队、原页和模拟登录交接、旧实例拒绝、重�
     assert(!record.includes('snapshot') && !record.includes('http:'));
     if (process.env.BCA_TEST_ARTIFACT_DIR) {
       await mkdir(process.env.BCA_TEST_ARTIFACT_DIR, { recursive: true });
-      await page.getByText('已保存 1 次', { exact: true }).waitFor();
+      await page.getByText('Save count: 1', { exact: true }).waitFor();
       await page.screenshot({ path: join(process.env.BCA_TEST_ARTIFACT_DIR, 'handoff.png') });
       await writeFile(join(process.env.BCA_TEST_ARTIFACT_DIR, 'handoff.json'), JSON.stringify({ samePage: true, sameSyntheticLogin: true, saveCount: s.web.saves.length, oldActorRejected: true, privateValuesAbsentFromJournal: true }));
     }
@@ -83,15 +82,15 @@ test('真实页：排队、原页和模拟登录交接、旧实例拒绝、重�
   } finally { await s.cleanup(); }
 });
 
-test('原执行者退出后，本人能交给等待者；重复名称用区域范围精确填写', required, async () => {
+test('After the actor leaves, the owner can hand over to a waiter; repeated names are filled exactly within a region scope', required, async () => {
   const s = await setup();
   try {
     ok(await s.request({ method: 'open', task: 'groups', url: s.web.url + 'groups' }));
-    const a = await s.actor('groups', '原执行者'); const b = await s.actor('groups', '接续者');
+    const a = await s.actor('groups', 'First actor'); const b = await s.actor('groups', 'Successor');
     const leaseA = (await s.claim('groups', a)).lease;
     const all = ok(await s.request({ method: 'observe', task: 'groups', actorId: a, lease: leaseA }));
     assert.equal((await s.request({ method: 'act', task: 'groups', actorId: a, lease: leaseA, sequence: 1, requestId: 'ambiguous', observationId: all.observationId,
-      operation: { type: 'fill_form', fields: [{ role: 'textbox', name: '姓名', value: '不能错填' }] } })).error.code, 'TARGET_NOT_OBSERVED');
+      operation: { type: 'fill_form', fields: [{ role: 'textbox', name: 'Name', value: 'must not be filled' }] } })).error.code, 'TARGET_NOT_OBSERVED');
     assert.equal((await s.claim('groups', b)).queued, true);
     const waiting = s.request({ method: 'wait', task: 'groups', actorId: b });
     assert.equal((await s.request({ method: 'handoff', task: 'groups' })).error.code, 'CONTROL_REQUIRED');
@@ -99,20 +98,20 @@ test('原执行者退出后，本人能交给等待者；重复名称用区域�
     const leaseB = ok(await waiting).lease;
     assert(leaseB);
     assert.equal((await s.request({ method: 'observe', task: 'groups', actorId: a, lease: leaseA })).error.code, 'STALE_LEASE');
-    const observed = ok(await s.request({ method: 'observe', task: 'groups', actorId: b, lease: leaseB, scope: { role: 'group', name: '第二组' } }));
+    const observed = ok(await s.request({ method: 'observe', task: 'groups', actorId: b, lease: leaseB, scope: { role: 'group', name: 'Group two' } }));
     ok(await s.request({ method: 'act', task: 'groups', actorId: b, lease: leaseB, sequence: 1, requestId: 'scoped', observationId: observed.observationId,
-      operation: { type: 'fill_form', fields: [{ role: 'textbox', name: '姓名', value: '只填第二组' }] } }));
+      operation: { type: 'fill_form', fields: [{ role: 'textbox', name: 'Name', value: 'only group two' }] } }));
     const page = s.service.broker.tasks.get('groups').resource.page;
-    assert.equal(await page.getByRole('group', { name: '第一组' }).getByRole('textbox').inputValue(), '');
-    assert.equal(await page.getByRole('group', { name: '第二组' }).getByRole('textbox').inputValue(), '只填第二组');
-    const scoped = ok(await s.request({ method: 'observe', task: 'groups', actorId: b, lease: leaseB, scope: { role: 'group', name: '第一组' } }));
+    assert.equal(await page.getByRole('group', { name: 'Group one' }).getByRole('textbox').inputValue(), '');
+    assert.equal(await page.getByRole('group', { name: 'Group two' }).getByRole('textbox').inputValue(), 'only group two');
+    const scoped = ok(await s.request({ method: 'observe', task: 'groups', actorId: b, lease: leaseB, scope: { role: 'group', name: 'Group one' } }));
     // The selected group itself is an observed target, not only its descendants.
     ok(await s.request({ method: 'act', task: 'groups', actorId: b, lease: leaseB, sequence: 2, requestId: 'scope-root', observationId: scoped.observationId,
-      operation: { type: 'click', target: { role: 'group', name: '第一组' } } }));
+      operation: { type: 'click', target: { role: 'group', name: 'Group one' } } }));
   } finally { await s.cleanup(); }
 });
 
-test('原观察绑定文档与控件，重载或更换同名控件会在派发前拒绝', required, async t => {
+test('An observation is bound to its document and controls; a reload or a replaced control of the same name is refused before dispatch', required, async t => {
   for (const change of ['reload', 'replace']) {
     await t.test(change, async () => {
       const s = await setup();
@@ -122,7 +121,7 @@ test('原观察绑定文档与控件，重载或更换同名控件会在派发�
         const actorId = await s.actor(task, 'A');
         const { lease } = await s.claim(task, actorId);
         const page = s.service.broker.tasks.get(task).resource.page;
-        const field = page.getByRole('textbox', { name: '姓名', exact: true });
+        const field = page.getByRole('textbox', { name: 'Name', exact: true });
         const observe = () => s.request({ method: 'observe', task, actorId, lease }).then(ok);
         const observed = await observe();
 
@@ -136,7 +135,7 @@ test('原观察绑定文档与控件，重载或更换同名控件会在派发�
 
         const action = { method: 'act', task, actorId, lease, observationId: observed.observationId,
           requestId: 'stale-target', sequence: 1,
-          operation: { type: 'fill_form', fields: [{ role: 'textbox', name: '姓名', value: '写入原控件' }] } };
+          operation: { type: 'fill_form', fields: [{ role: 'textbox', name: 'Name', value: 'into the original control' }] } };
         const refused = ok(await s.request(action));
         assert.deepEqual([refused.phase, await field.inputValue()], ['not_dispatched', '']);
         assert.equal(refused.code, change === 'reload' ? 'PAGE_CHANGED' : 'TARGET_CHANGED');
@@ -151,13 +150,13 @@ test('原观察绑定文档与控件，重载或更换同名控件会在派发�
         const written = ok(await s.request({ ...action, requestId: 'fresh-target', sequence: 2, observationId: fresh.observationId }));
         assert.equal(written.phase, 'completed');
         assert.equal(written.documentId, fresh.documentId);
-        assert.equal(await field.inputValue(), '写入原控件');
+        assert.equal(await field.inputValue(), 'into the original control');
       } finally { await s.cleanup(); }
     });
   }
 });
 
-test('批量输入开始后第二个控件被替换，保留已有输入并暂停核对', required, async () => {
+test('The second control is replaced after a batch fill starts: input so far is kept and the task pauses for checking', required, async () => {
   const s = await setup();
   try {
     const task = 'partial-fill';
@@ -165,31 +164,31 @@ test('批量输入开始后第二个控件被替换，保留已有输入并暂�
     const actorId = await s.actor(task, 'A');
     const { lease } = await s.claim(task, actorId);
     const page = s.service.broker.tasks.get(task).resource.page;
-    const name = page.getByRole('textbox', { name: '姓名', exact: true });
-    const note = page.getByRole('textbox', { name: '备注', exact: true });
+    const name = page.getByRole('textbox', { name: 'Name', exact: true });
+    const note = page.getByRole('textbox', { name: 'Note', exact: true });
     await name.evaluate(element => element.addEventListener('input', () => {
       const original = element.form.elements.note;
       const replacement = original.cloneNode();
-      replacement.value = '同名新控件';
+      replacement.value = 'new control with the same name';
       original.replaceWith(replacement);
     }, { once: true }));
     const observation = ok(await s.request({ method: 'observe', task, actorId, lease }));
     const action = { method: 'act', task, actorId, lease, observationId: observation.observationId,
       requestId: 'partial-fill', sequence: 1,
       operation: { type: 'fill_form', fields: [
-        { role: 'textbox', name: '姓名', value: '第一项已输入' },
-        { role: 'textbox', name: '备注', value: '第二项尚未输入' },
+        { role: 'textbox', name: 'Name', value: 'first field entered' },
+        { role: 'textbox', name: 'Note', value: 'second field not entered yet' },
       ] } };
     const receipt = ok(await s.request(action));
     assert.deepEqual([receipt.phase, receipt.pageId, receipt.documentId], ['outcome_unknown', pageId, observation.documentId]);
-    assert.deepEqual([await name.inputValue(), await note.inputValue()], ['第一项已输入', '同名新控件']);
+    assert.deepEqual([await name.inputValue(), await note.inputValue()], ['first field entered', 'new control with the same name']);
     assert.equal(ok(await s.request({ method: 'status' })).tasks[0].state, 'paused');
     assert.equal((await s.request(action)).error.code, 'TASK_PAUSED');
     assert.deepEqual(ok(await s.request({ method: 'receipt', task, actorId, requestId: action.requestId })), { known: true, ...receipt });
   } finally { await s.cleanup(); }
 });
 
-test('真实资源：三任务占满，释放一个后第四任务继续，其余页与存储保留，最后环境可关闭', required, async () => {
+test('Real resources: three tasks fill the pool, releasing one lets a fourth continue, other pages and storage are kept, and the environment can close at the end', required, async () => {
   const s = await setup({ capacity: () => ({ limit: 3, basis: { test: true } }) });
   let observer;
   try {
@@ -217,7 +216,7 @@ test('真实资源：三任务占满，释放一个后第四任务继续，其�
   } finally { if (observer) await observer.close(); await s.cleanup(); }
 });
 
-test('真实在途副作用：超时不交接、不重放，核对后同页能继续', required, async () => {
+test('Real in-flight side effect: a timeout neither hands over nor replays, and the same page continues after checking', required, async () => {
   const s = await setup({ providerOptions: { actionTimeout: 600, navigationTimeout: 600 } });
   try {
     await s.open('uncertain');
@@ -225,7 +224,7 @@ test('真实在途副作用：超时不交接、不重放，核对后同页能�
     let lease = (await s.claim('uncertain', a)).lease;
     const observation = ok(await s.request({ method: 'observe', task: 'uncertain', actorId: a, lease }));
     const action = s.request({ method: 'act', task: 'uncertain', actorId: a, lease, requestId: 'slow-save', sequence: 1, observationId: observation.observationId,
-      operation: { type: 'click', target: { role: 'button', name: '缓慢保存' } } });
+      operation: { type: 'click', target: { role: 'button', name: 'Slow save' } } });
     await s.web.waitFor(1);
     assert.equal((await s.claim('uncertain', b)).queued, true);
     assert.equal(ok(await s.request({ method: 'status' })).tasks[0].inFlight, true);
@@ -239,7 +238,7 @@ test('真实在途副作用：超时不交接、不重放，核对后同页能�
     s.web.releaseSlow();
     const page = s.service.broker.tasks.get('uncertain').resource.page;
     await page.waitForURL('**/slow', { waitUntil: 'domcontentloaded' });
-    assert.match(ok(await s.request(control(s.service, { method: 'inspect', task: 'uncertain' }))).snapshot, /已保存 1 次/);
+    assert.match(ok(await s.request(control(s.service, { method: 'inspect', task: 'uncertain' }))).snapshot, /Save count: 1/);
     assert.equal((await s.request({ method: 'resume', task: 'uncertain', outcome: 'checked' })).error.code, 'CONTROL_REQUIRED');
     ok(await s.request(control(s.service, { method: 'resume', task: 'uncertain', outcome: 'checked' })));
     lease = (await s.claim('uncertain', a)).lease;
@@ -247,14 +246,14 @@ test('真实在途副作用：超时不交接、不重放，核对后同页能�
     lease = (await s.claim('uncertain', b)).lease;
     const fresh = ok(await s.request({ method: 'observe', task: 'uncertain', actorId: b, lease }));
     ok(await s.request({ method: 'act', task: 'uncertain', actorId: b, lease, sequence: 1, requestId: 'after-review', observationId: fresh.observationId,
-      operation: { type: 'fill_form', fields: [{ role: 'textbox', name: '备注', value: '核对后继续' }] } }));
-    assert.equal(await page.getByRole('textbox', { name: '备注', exact: true }).inputValue(), '核对后继续');
+      operation: { type: 'fill_form', fields: [{ role: 'textbox', name: 'Note', value: 'continued after checking' }] } }));
+    assert.equal(await page.getByRole('textbox', { name: 'Note', exact: true }).inputValue(), 'continued after checking');
     assert.equal(s.web.saves.length, 1);
     ok(await s.request(control(s.service, { method: 'close', task: 'uncertain', discard: true })));
   } finally { s.web.releaseSlow(); await s.cleanup(); }
 });
 
-test('UTF-8跨数据包保持；同名执行者不共用身份；服务不能重复启动', required, async () => {
+test('UTF-8 survives a split across packets; actors with the same name do not share an identity; the service cannot start twice', required, async () => {
   const s = await setup();
   try {
     await s.open('utf8');
@@ -270,52 +269,52 @@ test('UTF-8跨数据包保持；同名执行者不共用身份；服务不能重
     });
     assert.equal(ok(response).label, '同名');
     assert.notEqual(response.result.actorId, first);
-    await assert.rejects(createService({ home: s.home, connect }), /已运行/);
+    await assert.rejects(createService({ home: s.home, connect }), /already running/);
   } finally { await s.cleanup(); }
 });
 
-test('未命名正文区域可以观察，但不能用空名称点击或填写', required, async () => {
+test('An unnamed main region can be observed, but not clicked or filled with an empty name', required, async () => {
   const s = await setup();
   try {
     await s.open('unnamed');
-    const actorId = await s.actor('unnamed', '正文读取');
+    const actorId = await s.actor('unnamed', 'Text reader');
     const lease = (await s.claim('unnamed', actorId)).lease;
     const observed = ok(await s.request({ method: 'observe', task: 'unnamed', actorId, lease, scope: { role: 'main', name: '' } }));
-    assert.match(observed.snapshot, /姓名/);
+    assert.match(observed.snapshot, /Name/);
     const response = await s.request({ method: 'act', task: 'unnamed', actorId, lease, requestId: 'empty-target', sequence: 1,
       observationId: observed.observationId, operation: { type: 'click', target: { role: 'button', name: '' } } });
     assert.equal(response.error.code, 'INVALID_REQUEST');
     assert.equal(response.error.phase, 'not_dispatched');
     const fill = await s.request({ method: 'act', task: 'unnamed', actorId, lease, requestId: 'empty-field', sequence: 2,
-      observationId: observed.observationId, operation: { type: 'fill_form', fields: [{ role: 'textbox', name: '', value: '不能写入' }] } });
+      observationId: observed.observationId, operation: { type: 'fill_form', fields: [{ role: 'textbox', name: '', value: 'must not be written' }] } });
     assert.equal(fill.error.code, 'INVALID_REQUEST');
     assert.equal(fill.error.phase, 'not_dispatched');
   } finally { await s.cleanup(); }
 });
 
-test('关键词查找：正文、来源、未命中和实时变化；不保存正文或提供动作观察', required, async () => {
+test('Keyword search: text, sources, misses and live changes; no text is stored and no action observation is given', required, async () => {
   const s = await setup();
   try {
     ok(await s.request({ method: 'open', task: 'read', url: s.web.url + 'read' }));
-    const actorId = await s.actor('read', '资料读取');
+    const actorId = await s.actor('read', 'Material reader');
     const lease = (await s.claim('read', actorId)).lease;
-    const request = { method: 'find', task: 'read', actorId, lease, scope: { role: 'main', name: '' }, queries: ['TAB_GONE', '[a+b]?', 'ARTICLE-PRIVATE-FIXTURE', 'SIDEBAR-ONLY', '没有这个词'] };
+    const request = { method: 'find', task: 'read', actorId, lease, scope: { role: 'main', name: '' }, queries: ['TAB_GONE', '[a+b]?', 'ARTICLE-PRIVATE-FIXTURE', 'SIDEBAR-ONLY', 'no such word'] };
     const observed = ok(await s.request({ ...request, method: 'observe' }));
     const state = await readFile(join(s.home, 'state.json'), 'utf8');
     const found = ok(await s.request(request));
     assert.equal(found.url, s.web.url + 'read');
     assert.equal(found.results[0].found, true);
-    assert.match(found.results[0].excerpts.join(''), /不会接管另一页/);
+    assert.match(found.results[0].excerpts.join(''), /never takes over another page/);
     assert.equal(found.results[1].found, true);
     assert.equal(found.results[2].found, true);
     assert.equal(found.results[3].found, false);
     assert.equal(found.results[4].found, false);
     assert.equal(found.observationId, undefined);
     assert.equal((await s.request({ method: 'act', task: 'read', actorId, lease, requestId: 'find-not-action-proof', sequence: 1,
-      observationId: observed.observationId, operation: { type: 'click', target: { role: 'button', name: '保存草稿' } } })).error.code, 'STALE_OBSERVATION');
+      observationId: observed.observationId, operation: { type: 'click', target: { role: 'button', name: 'Save draft' } } })).error.code, 'STALE_OBSERVATION');
     assert.equal(await readFile(join(s.home, 'state.json'), 'utf8'), state);
     const page = s.service.broker.tasks.get('read').resource.page;
-    await page.locator('#live').evaluate(element => { element.textContent = 'ONLY-LIVE-NEW 当前新版本'; });
+    await page.locator('#live').evaluate(element => { element.textContent = 'ONLY-LIVE-NEW current new version'; });
     const fresh = ok(await s.request({ ...request, queries: ['ARTICLE-PRIVATE-FIXTURE', 'ONLY-LIVE-NEW'] }));
     assert.equal(fresh.results[0].found, false);
     assert.equal(fresh.results[1].found, true);
@@ -326,7 +325,7 @@ test('关键词查找：正文、来源、未命中和实时变化；不保存�
   } finally { await s.cleanup(); }
 });
 
-test('关键词查找：交接后旧执行者被拒绝，换页后不返回上一页资料', required, async () => {
+test('Keyword search: the old actor is refused after a handover, and the previous page is not returned after navigating', required, async () => {
   const s = await setup();
   try {
     const opened = ok(await s.request({ method: 'open', task: 'read', url: s.web.url + 'read' }));
@@ -350,40 +349,40 @@ test('关键词查找：交接后旧执行者被拒绝，换页后不返回上�
   } finally { await s.cleanup(); }
 });
 
-test('关键词查找：常见词明确截断，末尾词可读，中文与emoji不损坏', required, async () => {
+test('Keyword search: common words are truncated explicitly, the last word is readable, and Chinese and emoji are not corrupted', required, async () => {
   const s = await setup();
   try {
     ok(await s.request({ method: 'open', task: 'large', url: s.web.url + 'large' }));
-    const actorId = await s.actor('large', '长文');
+    const actorId = await s.actor('large', 'Long text');
     const lease = (await s.claim('large', actorId)).lease;
-    const result = ok(await s.request({ method: 'find', task: 'large', actorId, lease, queries: ['中文测试🙂', '大页面末尾', '不在页面中'] }));
+    const result = ok(await s.request({ method: 'find', task: 'large', actorId, lease, queries: ['中文测试🙂', 'LARGE-PAGE-END', 'not on the page'] }));
     assert.equal(result.results[0].found, true);
     assert.equal(result.results[0].truncated, true);
     assert.equal(result.results[1].found, true);
-    assert.match(result.results[1].excerpts.join(''), /大页面末尾/);
+    assert.match(result.results[1].excerpts.join(''), /LARGE-PAGE-END/);
     assert.equal(result.results[2].found, false);
     const text = result.results.flatMap(item => item.excerpts).join('');
     assert(Buffer.byteLength(text) <= 8192);
     assert(!text.includes('\uFFFD'));
     assert(Array.from(text).every(character => { const point = character.codePointAt(0); return point < 0xd800 || point > 0xdfff; }));
     ok(await s.request({ method: 'act', task: 'large', actorId, lease, sequence: 1, requestId: 'huge', operation: { type: 'navigate', url: s.web.url + 'read-huge' } }));
-    const request = { method: 'find', task: 'large', actorId, lease, queries: ['超限正文'] };
+    const request = { method: 'find', task: 'large', actorId, lease, queries: ['Over-limit text'] };
     assert.equal((await s.request(request)).error.code, 'READ_TOO_LARGE');
-    assert.equal(ok(await s.request({ ...request, scope: { role: 'heading', name: '超限正文' } })).results[0].found, true);
+    assert.equal(ok(await s.request({ ...request, scope: { role: 'heading', name: 'Over-limit text' } })).results[0].found, true);
   } finally { await s.cleanup(); }
 });
 
-test('已有但无归属的socket路径不删除，也不连接浏览器', { timeout: 5000 }, async () => {
+test('An existing socket path with no owner is not deleted, and no browser is connected', { timeout: 5000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), 'sf-owner-'));
   try {
     const sentinel = join(home, 'browser.sock');
-    await writeFile(sentinel, '需要保留的原文件');
-    await assert.rejects(createService({ home, connect: async () => { throw new Error('不应连接'); } }), /未删除原文件/);
-    assert.equal(await readFile(sentinel, 'utf8'), '需要保留的原文件');
+    await writeFile(sentinel, 'original file to keep');
+    await assert.rejects(createService({ home, connect: async () => { throw new Error('should not connect'); } }), /the file was not removed/);
+    assert.equal(await readFile(sentinel, 'utf8'), 'original file to keep');
   } finally { await rm(home, { recursive: true, force: true }); }
 });
 
-test('未连接与已发出后的异常返回区分执行阶段', { timeout: 5000 }, async () => {
+test('Errors before connecting and after sending report different phases', { timeout: 5000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), 'sf-wire-'));
   let server;
   try {
@@ -394,35 +393,35 @@ test('未连接与已发出后的异常返回区分执行阶段', { timeout: 500
   } finally { if (server) await new Promise(resolve => server.close(resolve)); await rm(home, { recursive: true, force: true }); }
 });
 
-test('存储写入失败时不派发动作；修复存储并明确恢复后可继续', required, async () => {
+test('No action is dispatched when storage writes fail; after storage is fixed and resumed explicitly the task continues', required, async () => {
   const s = await setup();
   try {
     await s.open('storage');
-    const actorId = await s.actor('storage', '写入失败测试');
+    const actorId = await s.actor('storage', 'Write failure test');
     let lease = (await s.claim('storage', actorId)).lease;
     const observation = ok(await s.request({ method: 'observe', task: 'storage', actorId, lease }));
     await chmod(s.home, 0o500);
     const reply = await s.request({ method: 'act', task: 'storage', actorId, lease, sequence: 1, requestId: 'not-dispatched', observationId: observation.observationId,
-      operation: { type: 'fill_form', fields: [{ role: 'textbox', name: '姓名', value: '不应填入' }] } });
+      operation: { type: 'fill_form', fields: [{ role: 'textbox', name: 'Name', value: 'must not be filled' }] } });
     assert.equal(reply.error.code, 'STORAGE_ERROR');
     assert.equal(reply.error.phase, 'not_dispatched');
     const page = s.service.broker.tasks.get('storage').resource.page;
-    assert.equal(await page.getByRole('textbox', { name: '姓名' }).inputValue(), '');
+    assert.equal(await page.getByRole('textbox', { name: 'Name' }).inputValue(), '');
     await chmod(s.home, 0o700);
     ok(await s.request(control(s.service, { method: 'resume', task: 'storage', outcome: 'checked' })));
     lease = (await s.claim('storage', actorId)).lease;
     const fresh = ok(await s.request({ method: 'observe', task: 'storage', actorId, lease }));
     ok(await s.request({ method: 'act', task: 'storage', actorId, lease, sequence: 2, requestId: 'after-storage-repair', observationId: fresh.observationId,
-      operation: { type: 'fill_form', fields: [{ role: 'textbox', name: '姓名', value: '修复后继续' }] } }));
-    assert.equal(await page.getByRole('textbox', { name: '姓名' }).inputValue(), '修复后继续');
+      operation: { type: 'fill_form', fields: [{ role: 'textbox', name: 'Name', value: 'continued after the fix' }] } }));
+    assert.equal(await page.getByRole('textbox', { name: 'Name' }).inputValue(), 'continued after the fix');
   } finally { await chmod(s.home, 0o700); await s.cleanup(); }
 });
 
-test('大观察按需分页且UTF-8完整；回执轮转后旧顺序号仍不重新执行', required, async () => {
+test('Large observations page on demand with UTF-8 intact; after receipts rotate, old sequence numbers still do not run again', required, async () => {
   const s = await setup({ maxReceipts: 1 });
   try {
     ok(await s.request({ method: 'open', task: 'large', url: s.web.url + 'large' }));
-    const actorId = await s.actor('large', '分页测试');
+    const actorId = await s.actor('large', 'Paging test');
     const lease = (await s.claim('large', actorId)).lease;
     let part = ok(await s.request({ method: 'observe', task: 'large', actorId, lease }));
     let joined = part.snapshot;
@@ -433,7 +432,7 @@ test('大观察按需分页且UTF-8完整；回执轮转后旧顺序号仍不重
       part = ok(response); joined += part.snapshot;
     }
     assert(!joined.includes('\ufffd'));
-    assert.match(joined, /大页面末尾/);
+    assert.match(joined, /LARGE-PAGE-END/);
     const first = { method: 'act', task: 'large', actorId, lease, sequence: 1, requestId: 'nav-one', operation: { type: 'navigate', url: s.web.url } };
     ok(await s.request(first));
     assert.equal((await s.request({ method: 'observe', task: 'large', actorId, lease, cursor: 0, observationId: part.observationId })).error.code, 'STALE_OBSERVATION');
@@ -442,7 +441,7 @@ test('大观察按需分页且UTF-8完整；回执轮转后旧顺序号仍不重
     const current = ok(await s.request({ method: 'observe', task: 'large', actorId, lease }));
     assert.equal((await s.request({ method: 'act', task: 'large', actorId, lease, sequence: 3, requestId: 'no-js', observationId: current.observationId, operation: { type: 'evaluate', script: '1+1' } })).error.code, 'UNSUPPORTED_OPERATION');
     assert.equal((await s.request({ method: 'act', task: 'large', actorId, lease, sequence: 3, requestId: 'no-target', observationId: current.observationId,
-      operation: { type: 'click', target: { role: 'button', name: '没有这个按钮' } } })).error.code, 'TARGET_NOT_OBSERVED');
+      operation: { type: 'click', target: { role: 'button', name: 'no such button' } } })).error.code, 'TARGET_NOT_OBSERVED');
   } finally { await s.cleanup(); }
 });
 
@@ -454,14 +453,14 @@ async function startWorker(home, allowLocal) {
   child.stderr.on('data', chunk => { stderr += chunk.toString(); });
   await new Promise((resolve, reject) => {
     let text = '';
-    const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error('worker未就绪')); }, 10000);
-    child.on('exit', code => { clearTimeout(timer); if (code !== null) reject(new Error(`worker退出 ${code}: ${stderr.slice(0, 600)}`)); });
+    const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error('worker not ready')); }, 10000);
+    child.on('exit', code => { clearTimeout(timer); if (code !== null) reject(new Error(`worker exited ${code}: ${stderr.slice(0, 600)}`)); });
     child.stdout.on('data', chunk => { text += chunk.toString(); if (text.includes('\n')) { clearTimeout(timer); assert(JSON.parse(text.split('\n')[0]).ready); resolve(); } });
   });
   return child;
 }
 
-test('真实服务崩溃：未决记录保留、临时页丢失不伪造恢复、核对后新任务继续且原保存不重放', required, async () => {
+test('Real service crash: pending records are kept, lost temporary pages are not faked as recovered, and after checking a new task continues without replaying the original save', required, async () => {
   const home = await mkdtemp(join(tmpdir(), 'sf-crash-'));
   const web = await fixture();
   let worker;
@@ -471,11 +470,11 @@ test('真实服务崩溃：未决记录保留、临时页丢失不伪造恢复�
   try {
     worker = await startWorker(home, new URL(web.url).host);
     ok(await request({ method: 'open', task: 'crash', url: web.url }));
-    const actorId = ok(await request({ method: 'join', task: 'crash', label: '崩溃测试A' })).actorId;
+    const actorId = ok(await request({ method: 'join', task: 'crash', label: 'Crash test A' })).actorId;
     const lease = ok(await request({ method: 'claim', task: 'crash', actorId })).lease;
     const observationId = ok(await request({ method: 'observe', task: 'crash', actorId, lease })).observationId;
     const pending = request({ method: 'act', task: 'crash', actorId, lease, observationId, requestId: 'crash-save', sequence: 1,
-      operation: { type: 'click', target: { role: 'button', name: '缓慢保存' } } }).catch(error => ({ connectionError: error.code, phase: error.phase }));
+      operation: { type: 'click', target: { role: 'button', name: 'Slow save' } } }).catch(error => ({ connectionError: error.code, phase: error.phase }));
     await web.waitFor(1);
     const before = JSON.parse(await readFile(join(home, 'state.json'), 'utf8'));
     assert.equal(before.tasks[0].pending.requestId, 'crash-save');
@@ -485,7 +484,7 @@ test('真实服务崩溃：未决记录保留、临时页丢失不伪造恢复�
     assert(info?.browserContextId);
     await inventory.send('Target.setDiscoverTargets', { discover: true });
     const destroyed = new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('崩溃客户端的原页面未关闭')), 5000);
+      const timer = setTimeout(() => reject(new Error('The crashed client\'s original page did not close')), 5000);
       inventory.on('Target.targetDestroyed', event => { if (event.targetId === info.targetId) { clearTimeout(timer); resolve(); } });
     });
     worker.kill('SIGKILL'); await once(worker, 'exit'); assert.equal((await pending).phase, 'outcome_unknown'); await destroyed;
@@ -500,11 +499,11 @@ test('真实服务崩溃：未决记录保留、临时页丢失不伪造恢复�
     ok(await admin({ method: 'resolve_lost', task: 'crash', outcome: 'checked' }));
     ok(await request({ method: 'open', task: 'crash', url: web.url }));
     assert.equal((await request({ method: 'observe', task: 'crash', actorId, lease })).error.code, 'ACTOR_INVALID');
-    const actorB = ok(await request({ method: 'join', task: 'crash', label: '新执行者' })).actorId;
+    const actorB = ok(await request({ method: 'join', task: 'crash', label: 'New actor' })).actorId;
     const leaseB = ok(await request({ method: 'claim', task: 'crash', actorId: actorB })).lease;
     const observed = ok(await request({ method: 'observe', task: 'crash', actorId: actorB, lease: leaseB }));
     ok(await request({ method: 'act', task: 'crash', actorId: actorB, lease: leaseB, sequence: 1, requestId: 'new-after-crash', observationId: observed.observationId,
-      operation: { type: 'click', target: { role: 'button', name: '保存草稿' } } }));
+      operation: { type: 'click', target: { role: 'button', name: 'Save draft' } } }));
     await web.waitFor(2);
     assert.equal(web.saves.length, 2);
     ok(await admin({ method: 'close', task: 'crash', discard: true }));
@@ -518,7 +517,7 @@ test('真实服务崩溃：未决记录保留、临时页丢失不伪造恢复�
   }
 });
 
-test('机器容量：按可用内存和核数算上限，环境变量可覆盖', { timeout: 5000 }, async () => {
+test('Machine capacity: the limit follows available memory and cores, and an environment variable overrides it', { timeout: 5000 }, async () => {
   const GiB = 2 ** 30;
   assert.equal(machineCapacity({ available: 22 * GiB, cpus: 10 }).limit, 10);
   assert.equal(machineCapacity({ available: 3 * GiB, cpus: 10 }).limit, 3);
@@ -527,7 +526,7 @@ test('机器容量：按可用内存和核数算上限，环境变量可覆盖',
   assert.throws(() => readCapacity({ BCA_WEB_MAX_TASKS: 'abc' }));
 });
 
-test('并行查资料：满额时open排队，执行者查完自己释放，排队任务接着打开', required, async () => {
+test('Parallel lookups: at capacity open queues, actors release when done, and the queued task opens next', required, async () => {
   const s = await setup({ capacity: () => ({ limit: 1, basis: { test: true } }) });
   try {
     await s.open('first');
@@ -549,7 +548,7 @@ test('并行查资料：满额时open排队，执行者查完自己释放，排�
   } finally { await s.cleanup(); }
 });
 
-test('慢页：正文先到但页面一直没加载完，打开和跳转仍成功并标明未加载完，可读已到正文', required, async () => {
+test('Slow page: the text arrives but the page never finishes loading; open and navigate still succeed, mark it unfinished, and the arrived text is readable', required, async () => {
   const s = await setup({ providerOptions: { actionTimeout: 1000, navigationTimeout: 3000, settleTimeout: 500 } });
   try {
     const opened = ok(await s.request({ method: 'open', task: 'stalled', url: s.web.url + 'stalled' }));
@@ -567,7 +566,7 @@ test('慢页：正文先到但页面一直没加载完，打开和跳转仍成�
   } finally { s.web.releaseSlow(); await s.cleanup(); }
 });
 
-test('跳转无响应：只读跳转失败不锁任务，执行者可换页继续并自行释放', required, async () => {
+test('Navigation hangs: a failed read-only navigation does not lock the task; the actor can navigate elsewhere and release it', required, async () => {
   const s = await setup({ providerOptions: { actionTimeout: 1000, navigationTimeout: 800, settleTimeout: 300 } });
   try {
     ok(await s.request({ method: 'open', task: 'hang', url: s.web.url + 'read' }));
@@ -585,7 +584,7 @@ test('跳转无响应：只读跳转失败不锁任务，执行者可换页继�
   } finally { s.web.releaseSlow(); await s.cleanup(); }
 });
 
-test('头部资源卡住：页面主体未建成时，查找改读已到的HTML正文；观察返回明确的未就绪', required, async () => {
+test('Head resources stuck: while the body is not built, search reads the HTML that arrived; observe reports not ready explicitly', required, async () => {
   const s = await setup({ providerOptions: { actionTimeout: 800, navigationTimeout: 3000, settleTimeout: 300 } });
   try {
     assert.equal(ok(await s.request({ method: 'open', task: 'head', url: s.web.url + 'blocked-head' })).loaded, false);
@@ -604,13 +603,13 @@ test('头部资源卡住：页面主体未建成时，查找改读已到的HTML�
   } finally { s.web.releaseSlow(); await s.cleanup(); }
 });
 
-test('读取失败是普通失败：范围不存在时不报未知结果，任务继续可用', required, async () => {
+test('A failed read is an ordinary failure: a missing scope does not report an unknown outcome, and the task stays usable', required, async () => {
   const s = await setup({ providerOptions: { actionTimeout: 500 } });
   try {
     ok(await s.request({ method: 'open', task: 'scope', url: s.web.url + 'read-next' }));
     const a = await s.actor('scope', 'A');
     const lease = (await s.claim('scope', a)).lease;
-    const failed = await s.request({ method: 'find', task: 'scope', actorId: a, lease, queries: ['x'], scope: { role: 'region', name: '不存在' } });
+    const failed = await s.request({ method: 'find', task: 'scope', actorId: a, lease, queries: ['x'], scope: { role: 'region', name: 'does not exist' } });
     assert.equal(failed.error.code, 'READ_FAILED');
     assert.equal(failed.error.phase, 'not_dispatched');
     assert.equal(ok(await s.request({ method: 'find', task: 'scope', actorId: a, lease, queries: ['ONLY-NEXT-PAGE'] })).results[0].found, true);
@@ -618,29 +617,14 @@ test('读取失败是普通失败：范围不存在时不报未知结果，任�
   } finally { await s.cleanup(); }
 });
 
-test('同一服务按每个调用方的语言回复，错误码和阶段不变', required, async () => {
-  const s = await setup();
-  try {
-    const missing = { method: 'join', task: 'no-such-task', label: 'A' };
-    const zh = await inLanguage('zh', () => s.request(missing));
-    const en = await inLanguage('en', () => s.request(missing));
-    assert.equal(zh.ok, false);
-    assert.deepEqual([en.error.code, en.error.phase], [zh.error.code, zh.error.phase]);
-    assert.match(zh.error.message, /[一-鿿]/);
-    assert.doesNotMatch(en.error.message, /[一-鿿]/, en.error.message);
-  } finally { await s.cleanup(); }
-});
-
-test('语言字段不占请求上限：正好64 KiB的请求仍送到服务', required, async () => {
+test('A request of exactly 64 KiB still reaches the service', required, async () => {
   const s = await setup();
   try {
     const request = { method: 'join', task: 'no-such-task', label: 'A', note: '' };
     request.note = 'x'.repeat(MAX_REQUEST - Buffer.byteLength(JSON.stringify(request) + '\n'));
     assert.equal(Buffer.byteLength(JSON.stringify(request) + '\n'), MAX_REQUEST);
-    for (const language of ['zh', 'en']) {
-      const reply = await inLanguage(language, () => s.request(request));
-      assert.equal(reply.error.code, 'TASK_NOT_FOUND', JSON.stringify(reply.error));
-    }
+    const reply = await s.request(request);
+    assert.equal(reply.error.code, 'TASK_NOT_FOUND', JSON.stringify(reply.error));
     request.note += 'x';
     await assert.rejects(s.request(request), error => error.code === 'REQUEST_TOO_LARGE');
   } finally { await s.cleanup(); }

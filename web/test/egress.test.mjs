@@ -14,9 +14,9 @@ import { createService, call } from '../service.mjs';
 
 const connector = process.env.BCA_TEST_CONNECTOR;
 const connect = connector ? createRequire(import.meta.url)(connector).connect : null;
-const required = { skip: !connect && '需要BCA_TEST_CONNECTOR指向共用无界面浏览器连接器；未执行真实浏览器测试。', timeout: 30000 };
+const required = { skip: !connect && 'Needs BCA_TEST_CONNECTOR pointing at the shared headless browser connector; the real browser tests were not run.', timeout: 30000 };
 const ok = response => { assert.equal(response.ok, true, JSON.stringify(response)); return response.result; };
-const noBrowser = async () => { throw new Error('不应连接'); };
+const noBrowser = async () => { throw new Error('should not connect'); };
 
 // A server that counts every request it receives: a blocked address must see none.
 async function counter(handler = (_request, response) => response.end('internal secret')) {
@@ -27,7 +27,7 @@ async function counter(handler = (_request, response) => response.end('internal 
     close: async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); } };
 }
 
-test('内网地址判定：回环、私网、链路本地与元数据、IPv6及IPv4映射形式都算内网', () => {
+test('Internal address check: loopback, private, link-local and metadata, IPv6 and IPv4-mapped forms all count as internal', () => {
   for (const ip of ['127.0.0.1', '127.8.9.10', '10.1.2.3', '172.16.0.1', '172.31.255.255', '192.168.1.1', '169.254.169.254',
     '100.64.0.1', '0.0.0.0', '224.0.0.1', '255.255.255.255', '::', '::1', '[::1]', 'fe80::1', 'fe80::1%en0', 'fc00::1',
     'fd00:ec2::254', '::ffff:127.0.0.1', '::ffff:7f00:1', '::ffff:0:127.0.0.1', '::ffff:0:a9fe:a9fe', '::ffff:0:10.0.0.1', '::ffff:169.254.169.254', '::ffff:a9fe:a9fe', '::127.0.0.1',
@@ -39,7 +39,7 @@ test('内网地址判定：回环、私网、链路本地与元数据、IPv6及I
   }
 });
 
-test('本机页面放行须明确：默认为空，主机:端口列表或*，写错即报错', () => {
+test('Allowing local pages must be explicit: empty by default, a host:port list or *, and a typo is an error', () => {
   assert.deepEqual(parseAllowLocal(undefined), []);
   assert.deepEqual(parseAllowLocal(''), []);
   assert.equal(parseAllowLocal('*'), '*');
@@ -49,11 +49,11 @@ test('本机页面放行须明确：默认为空，主机:端口列表或*，写
   assert.throws(() => parseAllowLocal('http://x/'), /BCA_WEB_ALLOW_LOCAL/);
 });
 
-test('打开内网地址在建页前就被拒：字面IP各种写法、localhost、解析到内网的域名', async () => {
+test('Opening an internal address is refused before a page is made: literal IPs in every spelling, localhost, and names resolving inward', async () => {
   const home = await mkdtemp(join(tmpdir(), 'sf-eg-'));
   const lookup = async host => (host === 'intranet.example' ? [{ address: '10.0.0.5', family: 4 }] : [{ address: '203.0.113.9', family: 4 }]);
   let connected = 0;
-  const service = await createService({ home, connect: async () => { connected++; throw new Error('不应连接'); }, lookup, allowLocal: '' });
+  const service = await createService({ home, connect: async () => { connected++; throw new Error('should not connect'); }, lookup, allowLocal: '' });
   try {
     for (const url of ['http://169.254.169.254/latest/meta-data/', 'http://127.0.0.1:9/', 'http://2130706433/', 'http://0x7f.1/',
       'http://[::1]:8080/', 'http://[::ffff:127.0.0.1]/', 'http://[::ffff:a9fe:a9fe]/', 'http://[fd00:ec2::254]/',
@@ -82,7 +82,7 @@ function viaProxy(egress, { method = 'GET', target, auth = true }) {
   });
 }
 
-test('代理每次连接都自己解析并拒绝内网：重新解析到内网的域名、CONNECT隧道、未认证请求', async () => {
+test('The proxy resolves on every connection and refuses internal addresses: names that re-resolve inward, CONNECT tunnels, unauthenticated requests', async () => {
   const internal = await counter();
   // The name looked public when it was first checked but now resolves to the internal server (DNS rebinding).
   const egress = new Egress({ lookup: async () => [{ address: '127.0.0.1', family: 4 }] });
@@ -112,7 +112,7 @@ test('代理每次连接都自己解析并拒绝内网：重新解析到内网�
   } finally { await opted.close(); await allowed.close(); await other.close(); }
 });
 
-test('多条解析结果里有一条未放行的内网地址就整体拒绝，不论顺序；放行地址不替别的名字担保', async () => {
+test('One disallowed internal address among several results refuses the whole name, in any order; an allowed address does not vouch for other names', async () => {
   const allowed = await counter();
   for (const answer of [['169.254.169.254', '127.0.0.1'], ['127.0.0.1', '169.254.169.254'], ['10.0.0.7', '127.0.0.1']]) {
     const egress = new Egress({ allowLocal: allowed.host, lookup: async () => answer.map(address => ({ address, family: 4 })) });
@@ -134,7 +134,7 @@ test('多条解析结果里有一条未放行的内网地址就整体拒绝，�
   } finally { await single.close(); await allowed.close(); }
 });
 
-test('页面自己发出的x-bca-egress头被代理去掉，不会被当成拦截', async () => {
+test('An x-bca-egress header sent by the page itself is stripped by the proxy and not taken for a refusal', async () => {
   const site = await counter((_request, response) => response.writeHead(403, { 'x-bca-egress': 'blocked', 'content-type': 'text/plain' }).end('page'));
   const egress = new Egress({ allowLocal: site.host });
   await egress.start();
@@ -149,7 +149,7 @@ test('页面自己发出的x-bca-egress头被代理去掉，不会被当成拦�
   } finally { await egress.close(); await site.close(); }
 });
 
-test('浏览器在解析期间断开时不再向外连接', async () => {
+test('No outbound connection is made when the browser disconnects during resolution', async () => {
   const target = await counter();
   let release;
   const gate = new Promise(resolve => { release = resolve; });
@@ -176,7 +176,7 @@ test('浏览器在解析期间断开时不再向外连接', async () => {
   } finally { await egress.close(); await target.close(); server.close(); }
 });
 
-test('运行目录收紧为0700，control.json整份写入且为0600（已有宽权限文件也一样）', { skip: process.platform === 'win32' }, async () => {
+test('The runtime directory is tightened to 0700 and control.json is written whole with 0600 (also over an existing permissive file)', { skip: process.platform === 'win32' }, async () => {
   const parent = await mkdtemp(join(tmpdir(), 'sf-perm-'));
   const home = join(parent, 'web');
   await mkdir(home, { mode: 0o755 });
@@ -192,13 +192,13 @@ test('运行目录收紧为0700，control.json整份写入且为0600（已有宽
   } finally { await service.close(); await rm(parent, { recursive: true, force: true }); }
 });
 
-test('BCA_WEB_ALLOW_LOCAL写错时服务不启动', async () => {
+test('The service does not start when BCA_WEB_ALLOW_LOCAL is malformed', async () => {
   const home = await mkdtemp(join(tmpdir(), 'sf-bad-'));
   try { await assert.rejects(createService({ home, connect: noBrowser, allowLocal: 'http://x/' }), /BCA_WEB_ALLOW_LOCAL/); }
   finally { await rm(home, { recursive: true, force: true }); }
 });
 
-test('真实页：重定向和页面资源都到不了内网；换页到内网返回ADDRESS_BLOCKED，任务仍可用', required, async () => {
+test('Real page: redirects and page resources cannot reach internal addresses; navigating inward returns ADDRESS_BLOCKED and the task stays usable', required, async () => {
   const internal = await counter();
   // The allowed page stands in for a public site: it redirects inward and embeds an internal image and frame.
   const site = await counter((request, response) => {
@@ -207,7 +207,7 @@ test('真实页：重定向和页面资源都到不了内网；换页到内网�
     if (request.url === '/redirect-https') { response.writeHead(302, { location: `https://${internal.host}/tls` }).end(); return; }
     if (request.url === '/redirect-meta') { response.writeHead(302, { location: 'http://169.254.169.254/latest/meta-data/' }).end(); return; }
     response.setHeader('content-type', 'text/html; charset=utf-8');
-    response.end(`<main><h1>公开页</h1><img src="http://${internal.host}/pixel"><iframe src="http://${internal.host}/frame"></iframe>
+    response.end(`<main><h1>Public page</h1><img src="http://${internal.host}/pixel"><iframe src="http://${internal.host}/frame"></iframe>
       <script>fetch('http://${internal.host}/fetch').catch(() => {})</script></main>`);
   });
   const home = await mkdtemp(join(tmpdir(), 'sf-egr-'));
@@ -226,7 +226,7 @@ test('真实页：重定向和页面资源都到不了内网；换页到内网�
     ok(await request({ method: 'open', task: 'p', url: `http://${site.host}/` }));
     const actorId = ok(await request({ method: 'join', task: 'p', label: 'A' })).actorId;
     const { lease } = ok(await request({ method: 'claim', task: 'p', actorId }));
-    ok(await request({ method: 'find', task: 'p', actorId, lease, queries: ['公开页'] }));
+    ok(await request({ method: 'find', task: 'p', actorId, lease, queries: ['Public page'] }));
     await new Promise(resolve => setTimeout(resolve, 500)); // Give the image, frame and fetch time to try.
     const act = (sequence, url) => request({ method: 'act', task: 'p', actorId, lease, requestId: `n${sequence}`, sequence, operation: { type: 'navigate', url } });
     const literal = ok(await act(1, `http://${internal.host}/direct`));

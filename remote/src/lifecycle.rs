@@ -1,5 +1,4 @@
 //! One foreground gateway belongs to one user launchd job. Login startup is optional.
-use crate::lang::{tr, trf};
 use std::path::PathBuf;
 
 fn label() -> String {
@@ -43,7 +42,7 @@ fn domain() -> super::Result<String> {
         .output()
         .map_err(|e| e.to_string())?;
     if !out.status.success() {
-        return Err(tr("无法读取当前系统用户", "Cannot read the current system user").into());
+        return Err("Cannot read the current system user".into());
     }
     Ok(format!(
         "gui/{}",
@@ -65,7 +64,7 @@ pub(crate) fn loaded() -> super::Result<bool> {
         if error.contains("Could not find service") {
             return Ok(false);
         }
-        Err(trf!("无法读取远程后台任务：{}", "Cannot read the remote background job: {}", error.trim()))
+        Err(format!("Cannot read the remote background job: {}", error.trim()))
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -118,7 +117,7 @@ fn write_job(path: &std::path::Path) -> super::Result<()> {
         .map_err(|e| e.to_string())?;
     let out = child.wait_with_output().map_err(|e| e.to_string())?;
     if !out.status.success() {
-        return Err(tr("无法生成远程后台任务", "Cannot write the remote background job").into());
+        return Err("Cannot write the remote background job".into());
     }
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -171,9 +170,7 @@ pub(crate) fn start() -> super::Result<()> {
             .output()
             .map_err(|e| e.to_string())?;
         if !out.status.success() {
-            return Err(trf!(
-                "无法启动远程后台任务：{}",
-                "Cannot start the remote background job: {}",
+            return Err(format!("Cannot start the remote background job: {}",
                 String::from_utf8_lossy(&out.stderr).trim()
             ));
         }
@@ -184,18 +181,18 @@ pub(crate) fn start() -> super::Result<()> {
             }
             std::thread::sleep(Duration::from_millis(100));
         }
-        Err(tr("远程服务尚未启动，请查看远程运行日志后重试", "The remote service has not started yet; check the remote log and try again").into())
+        Err("The remote service has not started yet; check the remote log and try again".into())
     }
     #[cfg(not(target_os = "macos"))]
     {
-        Err(tr("桌面远程运行端目前只支持macOS", "The desktop remote host only runs on macOS for now").into())
+        Err("The desktop remote host only runs on macOS for now".into())
     }
 }
 
 pub(crate) fn set_autostart(enabled: bool) -> super::Result<()> {
     if enabled {
         if super::running().is_err() || !loaded()? {
-            return Err(tr("请先在BC Agents中启用远程服务", "Turn on the remote service in BC Agents first").into());
+            return Err("Turn on the remote service in BC Agents first".into());
         }
         #[cfg(target_os = "macos")]
         write_job(&login_file())?;
@@ -208,7 +205,7 @@ fn remove_login() -> super::Result<()> {
     match std::fs::remove_file(login_file()) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(trf!("无法取消远程登录启动：{e}", "Cannot turn off starting the remote at login: {e}")),
+        Err(e) => Err(format!("Cannot turn off starting the remote at login: {e}")),
     }
 }
 
@@ -223,9 +220,7 @@ pub(crate) fn stop(remove_autostart: bool) -> super::Result<()> {
             .output()
             .map_err(|e| e.to_string())?;
         if !out.status.success() {
-            return Err(trf!(
-                "无法停用远程后台任务：{}",
-                "Cannot stop the remote background job: {}",
+            return Err(format!("Cannot stop the remote background job: {}",
                 String::from_utf8_lossy(&out.stderr).trim()
             ));
         }

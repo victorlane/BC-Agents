@@ -11,7 +11,7 @@ pub struct Channel {
 impl Channel {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen(constructor))]
     pub fn new(initiator: bool, key: &[u8], binding: &str) -> Result<Self, String> {
-        let key: &[u8; 32] = key.try_into().map_err(|_| "设备密钥长度无效")?;
+        let key: &[u8; 32] = key.try_into().map_err(|_| "Invalid device key length")?;
         let builder = snow::Builder::new(
             "Noise_NNpsk0_25519_ChaChaPoly_SHA256"
                 .parse()
@@ -37,7 +37,7 @@ impl Channel {
     }
     pub fn write(&mut self, bytes: &[u8]) -> Result<Vec<u8>, String> {
         if bytes.len() > 65519 {
-            return Err("消息过大".into());
+            return Err("Message too large".into());
         }
         let mut out = vec![0; 65535];
         let n = match &mut self.transport {
@@ -45,7 +45,7 @@ impl Channel {
             None => self
                 .handshake
                 .as_mut()
-                .ok_or("通道未初始化")?
+                .ok_or("Channel not initialized")?
                 .write_message(bytes, &mut out),
         }
         .map_err(|e| e.to_string())?;
@@ -55,7 +55,7 @@ impl Channel {
     }
     pub fn read(&mut self, bytes: &[u8]) -> Result<Vec<u8>, String> {
         if bytes.len() > 65535 {
-            return Err("消息过大".into());
+            return Err("Message too large".into());
         }
         let mut out = vec![0; 65535];
         let n = match &mut self.transport {
@@ -63,7 +63,7 @@ impl Channel {
             None => self
                 .handshake
                 .as_mut()
-                .ok_or("通道未初始化")?
+                .ok_or("Channel not initialized")?
                 .read_message(bytes, &mut out),
         }
         .map_err(|e| e.to_string())?;

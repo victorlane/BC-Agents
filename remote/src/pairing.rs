@@ -1,4 +1,3 @@
-use crate::lang::tr;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -20,14 +19,14 @@ pub fn id(value: &str) -> bool {
 /// localhost, [::1]); nothing but scheme, host and port. A prefix check would let `http://localhost.example`
 /// through as local.
 pub fn relay_address(relay: &str) -> super::Result<()> {
-    let invalid = || tr("中继地址无效", "Invalid relay address").to_string();
+    let invalid = || "Invalid relay address".to_string();
     if relay.contains(['@', '#', '?']) || relay.bytes().any(|b| b.is_ascii_whitespace() || b.is_ascii_control()) {
         return Err(invalid());
     }
     let uri: axum::http::Uri = relay.parse().map_err(|_| invalid())?;
     let local = matches!(uri.host(), Some("127.0.0.1" | "localhost" | "[::1]"));
     if uri.scheme_str() != Some("https") && !(local && uri.scheme_str() == Some("http")) {
-        return Err(tr("公网中继必须使用HTTPS", "A public relay must use HTTPS").into());
+        return Err("A public relay must use HTTPS".into());
     }
     if uri.host().is_none_or(str::is_empty) || !matches!(uri.path(), "" | "/") {
         return Err(invalid());
@@ -36,11 +35,11 @@ pub fn relay_address(relay: &str) -> super::Result<()> {
 }
 pub fn key(value: &str) -> super::Result<[u8; 32]> {
     if value.len() != 64 || !value.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(tr("设备密钥无效", "Invalid device key").into());
+        return Err("Invalid device key".into());
     }
     let mut out = [0; 32];
     for (n, b) in out.iter_mut().enumerate() {
-        *b = u8::from_str_radix(&value[n * 2..n * 2 + 2], 16).map_err(|_| tr("设备密钥无效", "Invalid device key"))?;
+        *b = u8::from_str_radix(&value[n * 2..n * 2 + 2], 16).map_err(|_| "Invalid device key")?;
     }
     Ok(out)
 }
@@ -100,7 +99,7 @@ impl Store {
     pub fn configure(&self, relay: &str, token: &str) -> super::Result<Network> {
         relay_address(relay)?;
         if token.len() < 32 || token.bytes().any(|b| b.is_ascii_whitespace()) {
-            return Err(tr("中继地址或接入凭证无效", "Invalid relay address or access credential").into());
+            return Err("Invalid relay address or access credential".into());
         }
         let cfg = Network {
             relay: relay.trim_end_matches('/').to_string(),
@@ -124,10 +123,7 @@ impl Store {
     pub fn pair(&self) -> super::Result<(Pair, String)> {
         let base = match self.network() {
             Ok(cfg) => cfg.relay,
-            Err(_) => super::tailnet::load(&self.path).url().ok_or(tr(
-                "先设置中继或打开 tailnet 访问，再生成配对码。",
-                "Set up a relay or turn on tailnet access before making a pairing code.",
-            ))?,
+            Err(_) => super::tailnet::load(&self.path).url().ok_or("Set up a relay or turn on tailnet access before making a pairing code.")?,
         };
         let host = self.host_id()?;
         let pair = Pair {
@@ -145,7 +141,7 @@ impl Store {
     }
     pub fn credential(&self, credential: &str) -> super::Result<(String, bool)> {
         if !id(credential) {
-            return Err(tr("设备标识无效", "Invalid device ID").into());
+            return Err("Invalid device ID".into());
         }
         if let Ok(device) = self.device(credential)
             && !device.revoked
@@ -159,12 +155,12 @@ impl Store {
         {
             Ok((pair.key, true))
         } else {
-            Err(tr("配对码已过期或已使用", "The pairing code expired or was already used").into())
+            Err("The pairing code expired or was already used".into())
         }
     }
     pub fn device(&self, device: &str) -> super::Result<Device> {
         if !id(device) {
-            return Err(tr("设备标识无效", "Invalid device ID").into());
+            return Err("Invalid device ID".into());
         }
         self.read(&format!("devices/{device}.json"))
     }
@@ -175,11 +171,11 @@ impl Store {
             || device.name.is_empty()
             || device.name.chars().count() > 80
         {
-            return Err(tr("配对申请无效", "Invalid pairing request").into());
+            return Err("Invalid pairing request".into());
         }
         key(&device.key)?;
         if self.device(&device.id).is_ok() {
-            return Err(tr("设备标识已存在，请重新生成配对申请", "This device ID already exists; make a new pairing request").into());
+            return Err("This device ID already exists; make a new pairing request".into());
         }
         let pair: Pair = self.read("pairing.json")?;
         let request = Pending {
@@ -197,12 +193,12 @@ impl Store {
     }
     pub fn approve(&self, request: &str) -> super::Result<()> {
         if !id(request) {
-            return Err(tr("申请标识无效", "Invalid request ID").into());
+            return Err("Invalid request ID".into());
         }
         let pending: Pending = self.read(&format!("pending/{request}.json"))?;
         self.credential(&pending.pairing)?;
         if pending.expires <= now() {
-            return Err(tr("申请已过期", "The request expired").into());
+            return Err("The request expired".into());
         }
         use std::os::unix::fs::OpenOptionsExt;
         fs::OpenOptions::new()
@@ -210,7 +206,7 @@ impl Store {
             .create_new(true)
             .mode(0o600)
             .open(self.path.join(format!("used-{}", pending.pairing)))
-            .map_err(|_| tr("配对码已经使用", "The pairing code was already used"))?;
+            .map_err(|_| "The pairing code was already used")?;
         self.write(
             &format!("devices/{}.json", pending.device.id),
             &pending.device,
@@ -219,11 +215,11 @@ impl Store {
     /// Adds an approved device without a pairing code (`server::fleet_join`, after the tailnet owner check).
     pub fn add_device(&self, device: Device) -> super::Result<()> {
         if !id(&device.id) || device.name.trim().is_empty() || device.name.chars().count() > 80 {
-            return Err(tr("配对申请无效", "Invalid pairing request").into());
+            return Err("Invalid pairing request".into());
         }
         key(&device.key)?;
         if self.device(&device.id).is_ok() {
-            return Err(tr("设备标识已存在，请重新生成配对申请", "This device ID already exists; make a new pairing request").into());
+            return Err("This device ID already exists; make a new pairing request".into());
         }
         self.write(&format!("devices/{}.json", device.id), &device)
     }

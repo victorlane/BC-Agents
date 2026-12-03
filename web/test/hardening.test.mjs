@@ -18,7 +18,7 @@ import { fixture } from './fixture.mjs';
 
 const connector = process.env.BCA_TEST_CONNECTOR;
 const connect = connector ? createRequire(import.meta.url)(connector).connect : null;
-const required = { skip: !connect && '需要BCA_TEST_CONNECTOR指向共用无界面浏览器连接器；未执行真实浏览器测试。', timeout: 30000 };
+const required = { skip: !connect && 'Needs BCA_TEST_CONNECTOR pointing at the shared headless browser connector; the real browser tests were not run.', timeout: 30000 };
 const ok = response => { assert.equal(response.ok, true, JSON.stringify(response)); return response.result; };
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 // Waits for a fake provider to be reached: the broker saves its state first, which can take a while on a slow disk.
@@ -44,7 +44,7 @@ async function broker(provider, limit) {
   return { broker: value, request: request => value.request(request), done: () => rm(home, { recursive: true, force: true }) };
 }
 
-test('并发预留：一次释放唤醒多个等待者时不超额，同名任务不覆盖，不泄漏页面', { timeout: 20000 }, async () => {
+test('Concurrent reservations: one release waking several waiters does not overbook, a same-named task is not overwritten, and no page leaks', { timeout: 20000 }, async () => {
   const provider = fakeProvider();
   const b = await broker(provider, 1);
   try {
@@ -74,7 +74,7 @@ test('并发预留：一次释放唤醒多个等待者时不超额，同名任�
   } finally { await b.done(); }
 });
 
-test('页面卡在脚本里：evaluate与CDP调用按时失败，任务不再一直在途，可释放', { timeout: 10000 }, async () => {
+test('A page stuck in a script: evaluate and CDP calls fail on time, the task stops being in flight and can be released', { timeout: 10000 }, async () => {
   const never = () => new Promise(() => {});
   const frame = { frameTree: { frame: { loaderId: 'L', id: 'F' } } };
   const hungPage = { page: { evaluate: never, url: () => url }, cdp: { send: async () => frame } };
@@ -99,7 +99,7 @@ test('页面卡在脚本里：evaluate与CDP调用按时失败，任务不再一
   } finally { await b.done(); }
 });
 
-test('本人可强制释放仍在途的任务；释放失败时任务回到原状态而不是卡在disposing', { timeout: 10000 }, async () => {
+test('The owner can force-release a task still in flight; when release fails the task returns to its previous state instead of sticking in disposing', { timeout: 10000 }, async () => {
   let failClose = true;
   let finishRead;
   const provider = { ...fakeProvider(),
@@ -126,7 +126,7 @@ test('本人可强制释放仍在途的任务；释放失败时任务回到原�
   } finally { await b.done(); }
 });
 
-test('连接失败或浏览器断开后不复用旧连接，下次重新连接', { timeout: 5000 }, async () => {
+test('After a failed connection or a browser disconnect the old connection is not reused; the next call reconnects', { timeout: 5000 }, async () => {
   let calls = 0;
   const handlers = [];
   const browser = { newBrowserCDPSession: async () => ({ send: async () => ({ userAgent: 'HeadlessChrome/1' }), detach: async () => {} }),
@@ -151,12 +151,12 @@ test('连接失败或浏览器断开后不复用旧连接，下次重新连接',
   assert.equal(await stuck.browser(), browser);
 });
 
-test('任务和排队者很多时status仍能返回：截短并标记，按task可查完整状态', { timeout: 20000 }, async () => {
+test('status still answers with many tasks and waiters: shortened and marked, with the full state available per task', { timeout: 20000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), 'sf-st-'));
-  const service = await createService({ home, connect: async () => { throw new Error('不应连接'); }, capacity: () => ({ limit: 32, basis: { test: true } }) });
+  const service = await createService({ home, connect: async () => { throw new Error('should not connect'); }, capacity: () => ({ limit: 32, basis: { test: true } }) });
   Object.assign(service.provider, fakeProvider());
   try {
-    const label = '很长的执行者名称'.repeat(8);
+    const label = '€'.repeat(64); // 64 characters but 192 bytes, so the full status cannot fit in one answer
     for (let i = 0; i < 8; i++) {
       const task = `t${i}`;
       ok(await call(home, { method: 'open', task, url }));
@@ -188,11 +188,11 @@ async function deadPid(socketPath) {
   return child.pid;
 }
 
-test('运行锁：旧进程留下的锁和socket只被一个新服务接管；空锁文件不再永久阻止启动', { timeout: 20000 }, async () => {
+test('Run lock: a lock and socket left by an old process are taken over by exactly one new service; an empty lock file no longer blocks startup forever', { timeout: 20000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), 'sf-lock-'));
   const lockPath = join(home, 'runtime.lock');
   const socketPath = join(home, 'browser.sock');
-  const options = { home, connect: async () => { throw new Error('不应连接'); } };
+  const options = { home, connect: async () => { throw new Error('should not connect'); } };
   try {
     for (let round = 0; round < 5; round++) {
       const pid = await deadPid(socketPath);
@@ -208,7 +208,7 @@ test('运行锁：旧进程留下的锁和socket只被一个新服务接管；�
 
     // A lock emptied by a crash mid-write: refused while it could still be someone starting, then taken over.
     await writeFile(lockPath, '');
-    await assert.rejects(createService(options), /正在启动|is starting/);
+    await assert.rejects(createService(options), /is starting/);
     const old = new Date(Date.now() - 60000);
     await utimes(lockPath, old, old);
     const service = await createService(options);
@@ -218,9 +218,9 @@ test('运行锁：旧进程留下的锁和socket只被一个新服务接管；�
   } finally { await rm(home, { recursive: true, force: true }); }
 });
 
-test('stop之后不再打开新任务，调用方提前断开也照常停止', { timeout: 10000 }, async () => {
+test('After stop no new task opens, and the service stops even when the caller disconnects early', { timeout: 10000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), 'sf-stop-'));
-  const service = await createService({ home, connect: async () => { throw new Error('不应连接'); } });
+  const service = await createService({ home, connect: async () => { throw new Error('should not connect'); } });
   Object.assign(service.provider, fakeProvider());
   try {
     // The caller sends stop and hangs up at once, before the answer is written.
@@ -235,7 +235,7 @@ test('stop之后不再打开新任务，调用方提前断开也照常停止', {
   } finally { await rm(home, { recursive: true, force: true }); }
 });
 
-test('sysctl缺失或输出异常时回退到空闲内存，不让服务失败', { timeout: 5000 }, async () => {
+test('A missing sysctl or odd output falls back to free memory without failing the service', { timeout: 5000 }, async () => {
   const { availableMemory } = await import('../capacity.mjs');
   assert.equal(typeof availableMemory, 'function');
   assert.equal(availableMemory({ platform: 'darwin', read: () => '50\n' }), os.totalmem() / 2);
@@ -254,7 +254,7 @@ async function realService(options = {}) {
     cleanup: async () => { await service.close(); await web.close(); await rm(home, { recursive: true, force: true }); } };
 }
 
-test('真实页死循环：读取按时失败、任务不再在途，释放后服务可停止', required, async () => {
+test('Real page in an endless loop: reads fail on time, the task stops being in flight, and the service can stop after release', required, async () => {
   const s = await realService({ providerOptions: { actionTimeout: 800, navigationTimeout: 5000 } });
   try {
     ok(await s.request({ method: 'open', task: 'loop', url: s.web.url + 'hang' }));
@@ -263,7 +263,7 @@ test('真实页死循环：读取按时失败、任务不再在途，释放后�
     await sleep(600);
     for (const method of ['observe', 'find']) {
       const started = Date.now();
-      const read = await s.request({ method, task: 'loop', actorId, lease, ...(method === 'find' ? { queries: ['按钮'] } : {}) });
+      const read = await s.request({ method, task: 'loop', actorId, lease, ...(method === 'find' ? { queries: ['Button'] } : {}) });
       assert.equal(read.ok, false);
       assert(['PAGE_UNRESPONSIVE', 'READ_FAILED'].includes(read.error.code), JSON.stringify(read.error));
       assert(Date.now() - started < 5000);
@@ -274,7 +274,7 @@ test('真实页死循环：读取按时失败、任务不再在途，释放后�
   } finally { await s.cleanup(); }
 });
 
-test('真实浏览器连接断开后，下一次open重新连接', required, async () => {
+test('After the real browser connection drops, the next open reconnects', required, async () => {
   const s = await realService();
   try {
     ok(await s.request({ method: 'open', task: 'first', url: s.web.url }));
@@ -290,7 +290,7 @@ test('真实浏览器连接断开后，下一次open重新连接', required, asy
 
 // ---- Review round 2 (#267) ----
 
-test('强制释放失败回滚时不改写已结束调用的在途状态：读取结束后任务不再BUSY', { timeout: 10000 }, async () => {
+test('A rolled-back force release does not rewrite the in-flight state of a finished call: the task is no longer BUSY after the read ends', { timeout: 10000 }, async () => {
   let finishRead;
   let failClose;
   const provider = { ...fakeProvider(),
@@ -327,7 +327,7 @@ function fakeContext({ newPage = async () => ({}), close = async () => {} } = {}
   return context;
 }
 
-test('建页有总时限：迟到的上下文到达后被关闭，关闭前仍占额度', { timeout: 10000 }, async () => {
+test('Page creation has an overall deadline: a late context is closed when it arrives and holds its slot until then', { timeout: 10000 }, async () => {
   const context = fakeContext();
   let arrive;
   const browser = fakeBrowser(() => new Promise(resolve => { arrive = () => resolve(context); }));
@@ -348,7 +348,7 @@ test('建页有总时限：迟到的上下文到达后被关闭，关闭前仍�
   } finally { await b.done(); }
 });
 
-test('建页失败且无法关闭时保留页面归属和额度，本人释放成功后才归还', { timeout: 10000 }, async () => {
+test('When page creation fails and the page cannot be closed, its ownership and slot are kept until the owner releases it', { timeout: 10000 }, async () => {
   let closeWorks = false;
   const context = fakeContext({ newPage: async () => { throw new Error('newPage failed'); },
     close: async () => { if (!closeWorks) throw new Error('close failed'); } });
@@ -367,12 +367,12 @@ test('建页失败且无法关闭时保留页面归属和额度，本人释放�
   } finally { await b.done(); }
 });
 
-test('启动保护由进程持有：再旧也不会被按路径抢走，持有进程退出后自动释放', { timeout: 20000 }, async () => {
+test('The startup guard is held by a process: however old, it is not taken by path, and it is released when the holder exits', { timeout: 20000 }, async () => {
   const service = await import('../service.mjs');
   assert.equal(typeof service.takeoverGuard, 'function');
   const home = await mkdtemp(join(tmpdir(), 'sf-guard-'));
   const lockPath = join(home, 'runtime.lock');
-  const options = { home, connect: async () => { throw new Error('不应连接'); } };
+  const options = { home, connect: async () => { throw new Error('should not connect'); } };
   let holder;
   try {
     const pid = await deadPid(join(home, 'browser.sock'));
@@ -381,7 +381,7 @@ test('启动保护由进程持有：再旧也不会被按路径抢走，持有�
     const release = await service.takeoverGuard(home);
     const old = new Date(Date.now() - 3600000);
     for (const name of ['runtime.lock.guard', 'runtime.lock.takeover']) await utimes(join(home, name), old, old).catch(() => {});
-    await assert.rejects(createService(options), /正在启动或接管|starting or taking over/);
+    await assert.rejects(createService(options), /starting or taking over/);
     assert((await lstat(join(home, 'browser.sock'))).isSocket()); // The stale socket was not touched meanwhile.
     await release();
 
@@ -390,7 +390,7 @@ test('启动保护由进程持有：再旧也不会被按路径抢走，持有�
       `const { takeoverGuard } = await import(${JSON.stringify(new URL('../service.mjs', import.meta.url).href)}); await takeoverGuard(${JSON.stringify(home)}); console.log('held'); setInterval(() => {}, 1000);`],
       { stdio: ['ignore', 'pipe', 'inherit'] });
     await once(holder.stdout, 'data');
-    await assert.rejects(createService(options), /正在启动或接管|starting or taking over/);
+    await assert.rejects(createService(options), /starting or taking over/);
     const exited = once(holder, 'exit');
     holder.kill('SIGKILL');
     await exited;
@@ -401,9 +401,9 @@ test('启动保护由进程持有：再旧也不会被按路径抢走，持有�
   } finally { holder?.kill('SIGKILL'); await rm(home, { recursive: true, force: true }); }
 });
 
-test('自动容量超过32时status仍不超过32 KiB，按cursor分页取到全部任务', { timeout: 30000 }, async () => {
+test('With an automatic capacity above 32, status still stays under 32 KiB, and paging by cursor returns every task', { timeout: 30000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), 'sf-page-'));
-  const service = await createService({ home, connect: async () => { throw new Error('不应连接'); }, capacity: () => ({ limit: 256, basis: { cpus: 128 } }) });
+  const service = await createService({ home, connect: async () => { throw new Error('should not connect'); }, capacity: () => ({ limit: 256, basis: { cpus: 128 } }) });
   Object.assign(service.provider, fakeProvider());
   try {
     const names = Array.from({ length: 200 }, (_, i) => `research-task-${String(i).padStart(3, '0')}-${'x'.repeat(40)}`);
@@ -434,15 +434,15 @@ function readableResource({ bodyBuilt = true, locator, response = null, document
       : method === 'Page.createIsolatedWorld' ? { executionContextId: 1 } : { result: { value: bodyBuilt } } } };
 }
 
-test('读取上限在源头生效：超限正文、观察和HTML不先整体传回再检查', { timeout: 10000 }, async () => {
+test('Read limits apply at the source: over-limit text, observations and HTML are not transferred whole before the check', { timeout: 10000 }, async () => {
   const provider = new PlaywrightProvider(null, { actionTimeout: 500 });
-  const huge = '大'.repeat(100 * 1024); // 300 KiB in UTF-8
+  const huge = 'x'.repeat(300 * 1024);
   const locator = {
     evaluate: async (fn, arg) => fn({ innerText: huge, getElementsByTagName: () => ({ length: 10 }) }, arg),
     innerText: async () => { throw new Error('the whole text was transferred'); },
     ariaSnapshotJSON: async () => { throw new Error('the whole tree was built'); },
   };
-  await assert.rejects(provider.find(readableResource({ locator }), ['大'], null), error => error.code === 'READ_TOO_LARGE');
+  await assert.rejects(provider.find(readableResource({ locator }), ['x'], null), error => error.code === 'READ_TOO_LARGE');
   await assert.rejects(provider.observe(readableResource({ locator }), null), error => error.code === 'OBSERVATION_TOO_LARGE');
   const response = { url: () => url, headers: () => ({}), text: async () => { throw new Error('the whole body was transferred'); } };
   await assert.rejects(provider.find(readableResource({ bodyBuilt: false, response, document: { url, bytes: 5 * 1024 * 1024 } }), ['x'], null),
@@ -451,7 +451,7 @@ test('读取上限在源头生效：超限正文、观察和HTML不先整体传�
     error => error.code === 'PAGE_NOT_READY');
 });
 
-test('真实页：超大正文、观察和未建成主体的分块HTML都在传回前拒绝', required, async () => {
+test('Real page: oversized text, observations and chunked HTML with an unbuilt body are all refused before transfer', required, async () => {
   const s = await realService();
   try {
     for (const [task, path] of [['huge', 'read-huge'], ['huge-html', 'blocked-head-huge']]) {
@@ -471,14 +471,14 @@ test('真实页：超大正文、观察和未建成主体的分块HTML都在传�
     }
     try {
       const a = await lease('huge');
-      assert.equal((await s.request({ method: 'find', task: 'huge', ...a, queries: ['过长'] })).error.code, 'READ_TOO_LARGE');
+      assert.equal((await s.request({ method: 'find', task: 'huge', ...a, queries: ['Overlong'] })).error.code, 'READ_TOO_LARGE');
       assert.equal((await s.request({ method: 'observe', task: 'huge', ...a })).error.code, 'OBSERVATION_TOO_LARGE');
       const html = s.service.broker.tasks.get('huge-html').resource;
       await html.page.waitForTimeout(500);
       const original = html.response.text.bind(html.response);
       html.response.text = () => { calls.text++; return original(); };
       const b = await lease('huge-html');
-      assert.equal((await s.request({ method: 'find', task: 'huge-html', ...b, queries: ['巨大'] })).error.code, 'READ_TOO_LARGE');
+      assert.equal((await s.request({ method: 'find', task: 'huge-html', ...b, queries: ['HUGE'] })).error.code, 'READ_TOO_LARGE');
       assert.deepEqual(calls, { innerText: 0, ariaSnapshotJSON: 0, text: 0 });
     } finally { for (const name of Object.keys(spies)) Locator[name] = spies[name]; }
     for (const task of ['huge', 'huge-html']) ok(await s.request({ method: 'close', task, controlToken: s.service.controlToken, discard: true }));
@@ -487,8 +487,8 @@ test('真实页：超大正文、观察和未建成主体的分块HTML都在传�
 
 // ---- Review round 3 (#267) ----
 
-test('强制释放进行中：未知结果的写入结束也不重新开放任务，第二次释放与inspect都BUSY，回滚保留暂停', { timeout: 10000 }, async () => {
-  const target = { role: 'button', name: '保存' };
+test('Force release in progress: a write with an unknown outcome ending does not reopen the task, a second release and inspect are both BUSY, and rollback keeps the pause', { timeout: 10000 }, async () => {
+  const target = { role: 'button', name: 'Save' };
   let failWrite;
   let finishClose;
   let closes = 0;
@@ -531,7 +531,7 @@ test('强制释放进行中：未知结果的写入结束也不重新开放任�
   } finally { await b.done(); }
 });
 
-test('迟到的页面在关闭确认后立即归还额度；关闭失败时状态可见，重试成功后归还', { timeout: 10000 }, async t => {
+test('A late page returns its slot as soon as closing is confirmed; a failed close is visible in status and the slot returns after a successful retry', { timeout: 10000 }, async t => {
   for (const mode of ['slow-close', 'failed-close']) {
     await t.test(mode, async () => {
       let closeWorks = mode === 'slow-close';
@@ -561,7 +561,7 @@ test('迟到的页面在关闭确认后立即归还额度；关闭失败时状�
   }
 });
 
-test('HTML回退等文档接收完再按最终大小判断，未完成时不读取正文', { timeout: 10000 }, async () => {
+test('The HTML fallback waits for the whole document and judges its final size; the text is not read before it is complete', { timeout: 10000 }, async () => {
   const provider = new PlaywrightProvider(null, { actionTimeout: 300 });
   let reads = 0;
   const response = { url: () => url, headers: () => ({}), text: async () => { reads++; return '<main>x</main>'; } };
@@ -574,7 +574,7 @@ test('HTML回退等文档接收完再按最终大小判断，未完成时不读�
   assert.equal(reads, 0);
 });
 
-test('真实页：名称引用、控件名称和子框架造成的超大观察在构建快照前拒绝；小框架照常观察', required, async () => {
+test('Real page: oversized observations from name references, control names and child frames are refused before the snapshot is built; a small frame is observed as usual', required, async () => {
   const s = await realService();
   try {
     const leaseFor = async task => {
@@ -594,7 +594,7 @@ test('真实页：名称引用、控件名称和子框架造成的超大观察�
       }
       assert.equal(calls, 0);
       const small = ok(await s.request({ method: 'observe', task: 'framed-small', ...await leaseFor('framed-small') }));
-      assert.match(small.snapshot, /框外按钮/);
+      assert.match(small.snapshot, /Button outside the frame/);
       assert.equal(calls, 1);
     } finally { Locator.ariaSnapshotJSON = original; }
     for (const task of ['many-names', 'framed', 'framed-small']) ok(await s.request({ method: 'close', task, controlToken: s.service.controlToken, discard: true }));

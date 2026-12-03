@@ -1,6 +1,5 @@
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
-import { tr } from './lang.mjs';
 
 // 2026-11-18 measured about 180 MiB per task on a documentation page; rounded up for heavier pages.
 export const TASK_MEMORY = 256 * 2 ** 20;
@@ -32,7 +31,7 @@ export function machineCapacity({ available, cpus }) {
 export function readCapacity(env = process.env) {
   if (env.BCA_WEB_MAX_TASKS !== undefined) {
     const limit = Number(env.BCA_WEB_MAX_TASKS);
-    if (!Number.isInteger(limit) || limit < 1 || limit > 32) throw new Error(tr('BCA_WEB_MAX_TASKS须为1到32的整数。', 'BCA_WEB_MAX_TASKS must be an integer from 1 to 32.'));
+    if (!Number.isInteger(limit) || limit < 1 || limit > 32) throw new Error('BCA_WEB_MAX_TASKS must be an integer from 1 to 32.');
     return { limit, basis: { override: true } };
   }
   return machineCapacity({ available: availableMemory(), cpus: os.cpus().length });

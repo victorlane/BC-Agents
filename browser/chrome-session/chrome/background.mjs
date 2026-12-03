@@ -21,8 +21,8 @@ const fail = code => { throw Object.assign(new Error(code), { code }); };
 async function badge() {
   await chrome.action.setBadgeText({ text: autoEnabled ? port ? 'AUTO' : '!' : '' });
   await chrome.action.setTitle({ title: autoEnabled
-    ? port ? 'BC Agents 自动接入已开启；点击暂停全部连接' : 'BC Agents 连接未就绪；点击重试'
-    : 'BC Agents 自动接入已暂停；点击开启' });
+    ? port ? 'BC Agents automatic attach is on; click to pause all connections' : 'BC Agents connection is not ready; click to retry'
+    : 'BC Agents automatic attach is paused; click to turn it on' });
 }
 
 function publish() {

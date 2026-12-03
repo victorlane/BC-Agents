@@ -19,10 +19,10 @@ export class ChromeProvider {
     this.loadFiles = loadFiles;
     this.mode = 'chrome-native-extension';
     this.releaseClosesPage = false;
-    this.coverage = '一次开启自动接入后，按任务的准确tab ID和网址后台连接，最多三页；释放保留页面。限主文档和原生表单。';
+    this.coverage = 'Once automatic attach is on, tasks connect in the background by exact tab ID and URL, up to three pages; releasing keeps the page. Main documents and native forms only.';
     for (const [ref, file] of Object.entries(files)) {
       if (!/^[a-zA-Z0-9_-]{1,80}$/.test(ref) || !approvedFile(file)) {
-        reject('INVALID_FILE', '文件需登记引用、绝对路径和SHA256。');
+        reject('INVALID_FILE', 'A file needs a registered reference, an absolute path and a SHA256.');
       }
       this.files.set(ref, file);
     }
@@ -31,26 +31,26 @@ export class ChromeProvider {
   listBindings() { return [...this.transport.bindings.values()].map(({ grant, ...binding }) => binding); }
   connectionStatus() { return { autoConnectEnabled: this.transport.autoEnabled, extensionConnected: !this.transport.closed }; }
   supports(op) { return ['fill_form', 'select_option', 'upload_file', 'click'].includes(op.type); }
-  async open() { reject('ATTACH_REQUIRED', '使用准确bindingId及expectedUrl接入既有任务页；不自行开浏览器。'); }
+  async open() { reject('ATTACH_REQUIRED', 'Attach to an existing task page with an exact bindingId and expectedUrl; no browser is opened.'); }
 
   async attach(id, expectedUrl) {
-    if (this.used.has(id)) reject('TAB_ALREADY_BOUND', '本页已有任务。');
+    if (this.used.has(id)) reject('TAB_ALREADY_BOUND', 'This page already has a task.');
     // Reserve before transport awaits so concurrent tasks cannot claim one tab.
     this.used.add(id);
     try {
       let binding = this.transport.bindings.get(id);
       if (!binding) {
-        if (!this.transport.autoEnabled) reject('AUTO_DISABLED', '自动接入未开启，请核对全局开关。');
+        if (!this.transport.autoEnabled) reject('AUTO_DISABLED', 'Automatic attach is off; check the global switch.');
         const tabId = /^chrome_([1-9][0-9]*)$/.exec(id)?.[1];
-        if (!tabId || !Number.isSafeInteger(Number(tabId)) || !expectedUrl) reject('EXPECTED_URL_REQUIRED', '自动接入需准确tab ID与本次观察到的网址。');
+        if (!tabId || !Number.isSafeInteger(Number(tabId)) || !expectedUrl) reject('EXPECTED_URL_REQUIRED', 'Automatic attach needs the exact tab ID and the URL observed this time.');
         await this.transport.request(Number(tabId), 'bridge_connect', { expectedUrl });
         binding = this.transport.bindings.get(id);
-        if (!binding) reject('BINDING_NOT_FOUND', 'Chrome未返回已连接的准确任务页。');
+        if (!binding) reject('BINDING_NOT_FOUND', 'Chrome did not return the exact connected task page.');
       }
       const resource = { pageId: randomUUID(), binding: { ...binding }, observation: null,
         target: { browserId: 'chrome', windowId: binding.windowId, tabId: binding.tabId } };
       const info = await this.info(resource);
-      if (expectedUrl !== undefined && info.url !== expectedUrl) reject('PAGE_CHANGED', '任务网址已变化，未接入输入。');
+      if (expectedUrl !== undefined && info.url !== expectedUrl) reject('PAGE_CHANGED', 'The task URL changed; input was not attached.');
       return resource;
     } catch (error) {
       this.used.delete(id);
@@ -61,15 +61,15 @@ export class ChromeProvider {
   async cdp(resource, method, params = {}) {
     const binding = resource.binding;
     if (this.transport.bindings.get(binding.id)?.grant !== binding.grant) {
-      reject('TAB_AUTHORIZATION_CHANGED', '本页授权已撤销或重新建立，旧任务不能继续。');
+      reject('TAB_AUTHORIZATION_CHANGED', "This page's authorization was revoked or re-established; the old task cannot continue.");
     }
     return this.transport.request(binding.tabId, method, params, binding.grant);
   }
 
   async info(resource) {
     const info = await this.cdp(resource, 'tab_info');
-    if (!/^https?:\/\//.test(info.url ?? '')) reject('PAGE_NOT_SUPPORTED', '只支持HTTP/HTTPS页面。');
-    if (info.windowId !== resource.binding.windowId) reject('WINDOW_CHANGED', '标签页已移动窗口，请重新授权绑定。');
+    if (!/^https?:\/\//.test(info.url ?? '')) reject('PAGE_NOT_SUPPORTED', 'Only HTTP/HTTPS pages are supported.');
+    if (info.windowId !== resource.binding.windowId) reject('WINDOW_CHANGED', 'The tab moved to another window; authorize the binding again.');
     return info;
   }
 
@@ -84,11 +84,11 @@ export class ChromeProvider {
     const { nodes } = await this.cdp(resource, 'Accessibility.getFullAXTree', { frameId: document.frameId });
     const after = await this.document(resource);
     const info = await this.info(resource);
-    if (document.documentId !== after.documentId || before.url !== info.url) reject('PAGE_CHANGED', '读取期间页面已变化，请重新观察。');
+    if (document.documentId !== after.documentId || before.url !== info.url) reject('PAGE_CHANGED', 'The page changed while it was read; observe it again.');
     let selected = nodes;
     if (scope) {
       const roots = nodes.filter(node => match(node, scope));
-      if (roots.length !== 1) reject('SCOPE_NOT_UNIQUE', '观察范围不是唯一准确区域。');
+      if (roots.length !== 1) reject('SCOPE_NOT_UNIQUE', 'The observation scope is not one exact region.');
       const byId = new Map(nodes.map(node => [node.nodeId, node]));
       selected = [];
       const visit = node => { selected.push(node); for (const id of node.childIds ?? []) if (byId.has(id)) visit(byId.get(id)); };
@@ -109,14 +109,14 @@ export class ChromeProvider {
     }
     // Omit control values, including password values, from the observation.
     const text = visible.map(node => JSON.stringify({ role: node.role?.value, name: node.name?.value })).join('\n');
-    if (Buffer.byteLength(text) > 256 * 1024) reject('OBSERVATION_TOO_LARGE', '观察超过256 KiB，请缩小scope。');
+    if (Buffer.byteLength(text) > 256 * 1024) reject('OBSERVATION_TOO_LARGE', 'The observation exceeds 256 KiB; narrow the scope.');
     resource.observation = { ...snapshot, id: randomUUID(), scope, targets, text };
     return resource.observation;
   }
 
   node(snapshot, target) {
     const nodes = snapshot.nodes.filter(node => node.backendDOMNodeId && match(node, target));
-    if (nodes.length !== 1) reject('TARGET_NOT_UNIQUE', '目标不是唯一准确控件。');
+    if (nodes.length !== 1) reject('TARGET_NOT_UNIQUE', 'The target is not one exact control.');
     return nodes[0];
   }
 
@@ -126,7 +126,7 @@ export class ChromeProvider {
       const result = await this.cdp(resource, 'Runtime.callFunctionOn', { objectId: object.objectId,
         functionDeclaration: fn.toString(), arguments: args.map(value => ({ value })), returnByValue: true, awaitPromise: true });
       if (result.exceptionDetails || !result.result || result.result.subtype === 'error') {
-        throw new BrowserError('ELEMENT_CALL_FAILED', '页面控件调用失败，请核对结果。', 'outcome_unknown');
+        throw new BrowserError('ELEMENT_CALL_FAILED', 'The page control call failed; check the result.', 'outcome_unknown');
       }
       return result.result.value;
     } finally {
@@ -138,9 +138,9 @@ export class ChromeProvider {
     const snapshot = await this.snapshot(resource, scope);
     const root = scope ? this.node(snapshot, scope) : snapshot.nodes.find(node => node.role?.value === 'RootWebArea');
     const text = await this.element(resource, root, function () { return (this.body ?? this).innerText ?? ''; });
-    if (Buffer.byteLength(text) > 256 * 1024) reject('READ_TOO_LARGE', '正文过大，请缩小scope。');
+    if (Buffer.byteLength(text) > 256 * 1024) reject('READ_TOO_LARGE', 'The text is too large; narrow the scope.');
     if ((await this.info(resource)).url !== snapshot.url || (await this.document(resource)).documentId !== snapshot.documentId) {
-      reject('PAGE_CHANGED', '正文读取期间页面变化，请重新读取。');
+      reject('PAGE_CHANGED', 'The page changed while its text was read; read it again.');
     }
     return { url: snapshot.url, results: findText(text, queries) };
   }
@@ -148,10 +148,10 @@ export class ChromeProvider {
   async act(resource, op) {
     const observed = resource.observation;
     const current = await this.snapshot(resource, observed.scope);
-    if (current.url !== observed.url || current.documentId !== observed.documentId) reject('PAGE_CHANGED', '页面已跳转或重载，旧观察不能用于输入。');
+    if (current.url !== observed.url || current.documentId !== observed.documentId) reject('PAGE_CHANGED', 'The page navigated or reloaded; the old observation cannot be used for input.');
     const locate = target => {
       const node = this.node(observed, target);
-      if (this.node(current, target).backendDOMNodeId !== node.backendDOMNodeId) reject('TARGET_CHANGED', '控件已替换，请重新观察。');
+      if (this.node(current, target).backendDOMNodeId !== node.backendDOMNodeId) reject('TARGET_CHANGED', 'The control was replaced; observe again.');
       return node;
     };
     const nodes = op.type === 'fill_form' ? op.fields.map(locate) : [locate(op.target)];
@@ -162,21 +162,21 @@ export class ChromeProvider {
           return (this.tagName === 'TEXTAREA' || this.tagName === 'INPUT' && ['text', 'email', 'tel', 'url', 'search', 'number'].includes(this.type)) &&
             !this.disabled && !this.readOnly;
         });
-        if (!editable) reject('HUMAN_REQUIRED', '仅填写可编辑普通文本框，凭据和其他控件交本人处理。');
+        if (!editable) reject('HUMAN_REQUIRED', 'Only editable plain text boxes are filled; credentials and other controls are left to you.');
       }
     } else if (op.type === 'select_option') {
       const valid = await this.element(resource, nodes[0], function (label) {
         return this.tagName === 'SELECT' && !this.disabled && !this.multiple &&
           [...this.options].filter(option => option.label === label && !option.disabled && !option.parentElement?.disabled).length === 1;
       }, [op.label]);
-      if (!valid) reject('EXACT_OPTION_REQUIRED', '没有唯一且可选的准确原生选项。');
+      if (!valid) reject('EXACT_OPTION_REQUIRED', 'There is no single selectable exact native option.');
     } else if (op.type === 'upload_file') {
       const valid = await this.element(resource, nodes[0], function () { return this.tagName === 'INPUT' && this.type === 'file' && !this.disabled; });
-      if (!valid) reject('NATIVE_FILE_INPUT_REQUIRED', '首版上传需准确指向原生文件输入，暂不触发自定义文件弹窗。');
+      if (!valid) reject('NATIVE_FILE_INPUT_REQUIRED', 'Uploads must target a native file input exactly; custom file dialogs are not triggered yet.');
       file = this.loadFiles ? (await this.loadFiles())[op.fileRef] : this.files.get(op.fileRef);
-      if (!file) reject('FILE_NOT_APPROVED', '该文件引用尚未登记批准。');
-      if (!approvedFile(file)) reject('INVALID_FILE', '文件登记需要绝对路径和SHA256。');
-      if (createHash('sha256').update(await readFile(file.path)).digest('hex') !== file.sha256) reject('FILE_CHANGED', '文件内容已变化，未上传。');
+      if (!file) reject('FILE_NOT_APPROVED', 'This file reference has not been approved.');
+      if (!approvedFile(file)) reject('INVALID_FILE', 'A file registration needs an absolute path and a SHA256.');
+      if (createHash('sha256').update(await readFile(file.path)).digest('hex') !== file.sha256) reject('FILE_CHANGED', 'The file content changed; nothing was uploaded.');
     }
     // A later error after any mutation is unknown, even if a new call was rejected.
     resource.observation = null;
@@ -226,7 +226,7 @@ export class ChromeProvider {
       } while (Date.now() < deadline);
       throw new Error('POSTCONDITION_NOT_VERIFIED');
     } catch (error) {
-      throw new BrowserError(error.code ?? 'ACTION_NOT_VERIFIED', '操作可能已生效，保留页面核对，不自动重做。', 'outcome_unknown');
+      throw new BrowserError(error.code ?? 'ACTION_NOT_VERIFIED', 'The action may have taken effect; the page is kept for checking and nothing is redone automatically.', 'outcome_unknown');
     }
   }
 

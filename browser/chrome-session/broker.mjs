@@ -12,13 +12,13 @@ const id = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(va
 const roles = new Set(['textbox', 'button', 'link', 'combobox', 'checkbox', 'radio', 'region', 'main', 'group', 'dialog', 'form', 'heading', 'status']);
 
 function target(value, allowUnnamed = false) {
-  if (!object(value) || !roles.has(value.role) || !(string(value.name, 512) || allowUnnamed && value.name === '')) fail('INVALID_REQUEST', '目标需要受支持的role和准确名称。');
+  if (!object(value) || !roles.has(value.role) || !(string(value.name, 512) || allowUnnamed && value.name === '')) fail('INVALID_REQUEST', 'The target needs a supported role and an exact name.');
   return { role: value.role, name: value.name };
 }
 
 function findQueries(value) {
   if (!Array.isArray(value) || value.length < 1 || value.length > 8 || value.some(query => !string(query, 128) || !query.trim())) {
-    fail('INVALID_REQUEST', 'queries需要1至8个非空关键词，每个不超过128字；按字面量查找，不接受正则表达式。');
+    fail('INVALID_REQUEST', 'queries needs 1 to 8 non-empty keywords, each at most 128 characters; they are matched literally, not as regular expressions.');
   }
   return value.map(query => query.trim());
 }
@@ -28,23 +28,23 @@ function url(value) {
     const parsed = new URL(value);
     if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) throw new Error();
     return parsed.href;
-  } catch { fail('INVALID_REQUEST', '只支持不带嵌入账号密码的HTTP/HTTPS网址。'); }
+  } catch { fail('INVALID_REQUEST', 'Only HTTP/HTTPS URLs without embedded usernames or passwords are supported.'); }
 }
 
 function operation(value) {
-  if (!object(value)) fail('INVALID_REQUEST', '缺少operation。');
+  if (!object(value)) fail('INVALID_REQUEST', 'Missing operation.');
   if (value.type === 'navigate') return { type: value.type, url: url(value.url) };
   if (value.type === 'click') {
     const op = { type: value.type, target: target(value.target) };
     if (value.expect !== undefined) {
-      if (!object(value.expect) || !string(value.expect.text, 512)) fail('INVALID_REQUEST', 'expect需要准确目标和非空text。');
+      if (!object(value.expect) || !string(value.expect.text, 512)) fail('INVALID_REQUEST', 'expect needs an exact target and non-empty text.');
       op.expect = { target: target(value.expect.target), text: value.expect.text };
     }
     return op;
   }
   if (value.type === 'select_option' && string(value.label, 512)) {
     const locator = target(value.target);
-    if (locator.role !== 'combobox') fail('INVALID_REQUEST', 'select_option需要combobox目标。');
+    if (locator.role !== 'combobox') fail('INVALID_REQUEST', 'select_option needs a combobox target.');
     return { type: value.type, target: locator, label: value.label };
   }
   if (value.type === 'upload_file' && id(value.fileRef)) return { type: value.type, target: target(value.target), fileRef: value.fileRef };
@@ -52,18 +52,18 @@ function operation(value) {
     return { type: value.type, fields: value.fields.map(field => {
       const locator = target(field);
       if (locator.role !== 'textbox' || typeof field.value !== 'string' || Buffer.byteLength(field.value) > 8192) {
-        fail('INVALID_REQUEST', '最小版批量填写只支持textbox，单字段不超过8 KiB。');
+        fail('INVALID_REQUEST', 'This version only fills textbox fields, at most 8 KiB each.');
       }
       return { ...locator, value: field.value };
     }) };
   }
-  fail('UNSUPPORTED_OPERATION', '不支持这个页面操作，不接受JS/CDP或原生输入。');
+  fail('UNSUPPORTED_OPERATION', 'This page operation is not supported; JS/CDP and native input are not accepted.');
 }
 
 export function snapshotPart(observation, cursor = 0) {
   const bytes = Buffer.from(observation.text);
   if (!Number.isInteger(cursor) || cursor < 0 || cursor > bytes.length || (cursor < bytes.length && (bytes[cursor] & 0xc0) === 0x80)) {
-    fail('INVALID_REQUEST', '无效的观察游标。');
+    fail('INVALID_REQUEST', 'Invalid observation cursor.');
   }
   let end = Math.min(bytes.length, cursor + 8192);
   while (end < bytes.length && (bytes[end] & 0xc0) === 0x80) end--;
@@ -95,7 +95,7 @@ export class Broker {
       this.recovery = [...state.recovery, ...state.tasks.map(task => ({ task: task.id,
         pending: task.pending ? { ...task.pending, phase: task.pending.phase === 'dispatched' ? 'outcome_unknown' : task.pending.phase } : null,
         previousEpoch: state.epoch, state: 'connection_lost' }))];
-      if (this.recovery.length > this.maxTasks) fail('STATE_INVALID', '恢复记录超出任务上限，请保留原记录检查。');
+      if (this.recovery.length > this.maxTasks) fail('STATE_INVALID', 'The recovery records exceed the task limit; keep the original records and check them.');
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
     }
@@ -118,27 +118,27 @@ export class Broker {
   control(request) {
     const supplied = Buffer.from(typeof request.controlToken === 'string' ? request.controlToken : '');
     const actual = Buffer.from(this.controlToken);
-    if (supplied.length !== actual.length || !timingSafeEqual(supplied, actual)) fail('CONTROL_REQUIRED', '需要本人控制入口，Agent不能自行确认释放或未知结果。');
+    if (supplied.length !== actual.length || !timingSafeEqual(supplied, actual)) fail('CONTROL_REQUIRED', 'This needs the owner control entry; an agent cannot confirm a release or an unknown result by itself.');
   }
 
   task(request) {
     const task = this.tasks.get(request.task);
-    if (!task) fail('TASK_NOT_FOUND', '没有这个任务；重启后旧任务只能核对，不能自动续写。');
+    if (!task) fail('TASK_NOT_FOUND', 'No such task; after a restart, old tasks can only be checked, not continued automatically.');
     return task;
   }
 
   actor(task, request) {
     const actor = task.actors.get(request.actorId);
-    if (!actor) fail('ACTOR_INVALID', '执行实例不属于本任务，请重新登记。');
+    if (!actor) fail('ACTOR_INVALID', 'This actor does not belong to the task; register again.');
     return actor;
   }
 
   lease(task, request, active = true) {
     this.actor(task, request);
     if (request.lease?.epoch !== this.epoch || request.lease?.generation !== task.generation || task.owner !== request.actorId) {
-      fail('STALE_LEASE', '操作权已交给其他执行者，旧请求未派发。');
+      fail('STALE_LEASE', 'Control was handed to another actor; the old request was not dispatched.');
     }
-    if (active && task.state !== 'active') fail('TASK_PAUSED', '任务已暂停或正在交接，未派发新动作。');
+    if (active && task.state !== 'active') fail('TASK_PAUSED', 'The task is paused or being handed over; no new action was dispatched.');
   }
 
   summary(task) {
@@ -172,12 +172,12 @@ export class Broker {
 
   async request(request) {
     try {
-      if (!object(request) || !string(request.method, 64)) fail('INVALID_REQUEST', '需要JSON对象和method。');
+      if (!object(request) || !string(request.method, 64)) fail('INVALID_REQUEST', 'Needs a JSON object with a method.');
       return { ok: true, result: await this.dispatch(request) };
     } catch (error) {
       if (error instanceof BrowserError) return { ok: false, error: { code: error.code, message: error.message, phase: error.phase } };
       // Provider errors can contain field contents/URLs. Never forward or persist raw errors.
-      return { ok: false, error: { code: 'RUNTIME_ERROR', message: '运行失败；先查看任务状态，修改动作不要自动重试。', phase: 'outcome_unknown' } };
+      return { ok: false, error: { code: 'RUNTIME_ERROR', message: 'The run failed; check the task status first and do not retry changing actions automatically.', phase: 'outcome_unknown' } };
     }
   }
 
@@ -185,15 +185,15 @@ export class Broker {
     if (request.method === 'status') return { version: 1, epoch: this.epoch, mode: this.provider.mode ?? 'headless-owned-contexts', maxTasks: this.maxTasks,
       tasks: [...this.tasks.values()].map(task => this.summary(task)), recovery: this.recovery,
       ...(this.provider.connectionStatus ? { connection: this.provider.connectionStatus() } : {}),
-      coverage: this.provider.coverage ?? '仅管理本入口创建的独立任务页，不管理本人浏览器或外部工具。' };
+      coverage: this.provider.coverage ?? 'Manages only the separate task pages created through this entry, not your own browser or outside tools.' };
     if (request.method === 'open' || request.method === 'attach') {
-      if (!id(request.task)) fail('INVALID_REQUEST', 'task使用1到80位字母、数字、下划线或短横线。');
+      if (!id(request.task)) fail('INVALID_REQUEST', 'task must be 1 to 80 letters, digits, underscores or hyphens.');
       const attaching = request.method === 'attach';
-      if (attaching && (!id(request.bindingId) || typeof this.provider.attach !== 'function')) fail('UNSUPPORTED_OPERATION', '当前通道没有这个已授权标签页绑定。');
+      if (attaching && (!id(request.bindingId) || typeof this.provider.attach !== 'function')) fail('UNSUPPORTED_OPERATION', 'This channel has no such authorized tab binding.');
       const destination = attaching ? request.bindingId : url(request.url);
       const expectedUrl = attaching && request.expectedUrl !== undefined ? url(request.expectedUrl) : undefined;
-      if (this.tasks.has(request.task) || this.recovery.some(task => task.task === request.task)) fail('TASK_EXISTS', '任务已存在，不能覆盖页面或未核对记录。');
-      if (this.tasks.size + this.recovery.length >= this.maxTasks) fail('CAPACITY_REACHED', '任务环境已满，请复核释放已有任务后再打开。');
+      if (this.tasks.has(request.task) || this.recovery.some(task => task.task === request.task)) fail('TASK_EXISTS', 'The task already exists; its page or unchecked records cannot be overwritten.');
+      if (this.tasks.size + this.recovery.length >= this.maxTasks) fail('CAPACITY_REACHED', 'The task environment is full; check and release an existing task before opening another.');
       const task = { id: request.task, actors: new Map(), owner: null, generation: 0, queue: [], waiters: new Map(), state: 'opening', pending: null, inFlight: true, resource: null };
       this.tasks.set(task.id, task);
       try {
@@ -207,7 +207,7 @@ export class Broker {
         if (task.resource) {
           task.state = 'paused';
           task.inFlight = false;
-          fail('STORAGE_ERROR', '任务页已创建，但状态保存失败；保留该页和额度，修复存储后核对或释放。', 'outcome_unknown');
+          fail('STORAGE_ERROR', 'The task page was created, but saving its state failed; the page and its slot are kept. Fix storage, then check or release it.', 'outcome_unknown');
         }
         this.tasks.delete(task.id);
         await this.persist();
@@ -216,9 +216,9 @@ export class Broker {
     }
     if (request.method === 'resolve_lost') {
       this.control(request);
-      if (!['checked', 'abandon_unknown'].includes(request.outcome)) fail('INVALID_REQUEST', '须明确选择checked或abandon_unknown。');
+      if (!['checked', 'abandon_unknown'].includes(request.outcome)) fail('INVALID_REQUEST', 'Choose checked or abandon_unknown explicitly.');
       const index = this.recovery.findIndex(task => task.task === request.task);
-      if (index < 0) fail('TASK_NOT_FOUND', '没有这个待核对的旧任务。');
+      if (index < 0) fail('TASK_NOT_FOUND', 'No such old task waiting to be checked.');
       this.recovery.splice(index, 1);
       await this.persist();
       return { task: request.task, resolved: true, outcome: request.outcome, replayed: false, pagesRestored: false };
@@ -228,34 +228,34 @@ export class Broker {
       if (request.controlToken) this.control(request);
       else {
         this.actor(this.task(request), request);
-        if (receipt && receipt.actorId !== request.actorId) fail('ACTOR_INVALID', '不能读取另一执行者的动作回执。');
+        if (receipt && receipt.actorId !== request.actorId) fail('ACTOR_INVALID', 'Cannot read another actor\'s action receipt.');
       }
-      return receipt ? { known: true, ...receipt.result } : { known: false, message: '记录不存在或已轮转，不能据此判断原动作未执行。' };
+      return receipt ? { known: true, ...receipt.result } : { known: false, message: 'The record does not exist or was rotated out; this does not mean the original action did not run.' };
     }
 
     const task = this.task(request);
     if (request.method === 'join') {
-      if (!string(request.label, 64)) fail('INVALID_REQUEST', '需要64字以内的执行者名称。');
-      if (task.actors.size >= 32) fail('CAPACITY_REACHED', '本任务登记实例已满。');
+      if (!string(request.label, 64)) fail('INVALID_REQUEST', 'Needs an actor name of at most 64 characters.');
+      if (task.actors.size >= 32) fail('CAPACITY_REACHED', 'This task has no room for more actors.');
       const actorId = randomUUID();
       task.actors.set(actorId, { label: request.label, sequence: 0 });
       return { task: task.id, actorId, label: request.label };
     }
     if (request.method === 'claim') {
       this.actor(task, request);
-      if (!['active', 'draining'].includes(task.state)) fail('TASK_PAUSED', '任务未准备好，先查看状态。');
+      if (!['active', 'draining'].includes(task.state)) fail('TASK_PAUSED', 'The task is not ready; check its status first.');
       if (!task.owner && task.state === 'active') { task.owner = request.actorId; task.generation++; }
       if (task.owner !== request.actorId) {
         if (!task.queue.includes(request.actorId)) task.queue.push(request.actorId);
         return { acquired: false, queued: true, position: task.queue.indexOf(request.actorId) + 1, ...this.summary(task) };
       }
-      if (task.state === 'draining') fail('TASK_PAUSED', '原执行者正在交回操作权，不能重新开始动作。');
+      if (task.state === 'draining') fail('TASK_PAUSED', 'The previous actor is handing back control; actions cannot start again yet.');
       return this.ownership(task, request.actorId);
     }
     if (request.method === 'wait') {
       const claimed = await this.dispatch({ ...request, method: 'claim' });
       if (claimed.acquired) return claimed;
-      if (task.waiters.has(request.actorId)) fail('BUSY', '本执行者已有一个等待请求。');
+      if (task.waiters.has(request.actorId)) fail('BUSY', 'This actor already has a waiting request.');
       return new Promise(resolve => {
         const finish = result => { clearTimeout(timer); task.waiters.delete(request.actorId); resolve(result); };
         const timer = setTimeout(() => finish({ acquired: false, queued: true, ...this.summary(task), reason: 'wait_timeout' }), 30000);
@@ -272,7 +272,7 @@ export class Broker {
     if (request.method === 'yield' || request.method === 'handoff') {
       if (request.method === 'handoff') {
         this.control(request);
-        if (!['active', 'draining'].includes(task.state)) fail('TASK_PAUSED', '先核对暂停任务，再转交操作权。');
+        if (!['active', 'draining'].includes(task.state)) fail('TASK_PAUSED', 'Check the paused task before handing over control.');
       } else this.lease(task, request);
       task.state = 'draining';
       if (!task.inFlight) this.handoff(task);
@@ -288,8 +288,8 @@ export class Broker {
     }
     if (request.method === 'resume') {
       this.control(request);
-      if (task.inFlight) fail('BUSY', '原调用仍在途，不能恢复写入。');
-      if (task.state !== 'paused' || !['checked', 'abandon_unknown'].includes(request.outcome)) fail('INVALID_REQUEST', '只可在暂停且明确核对/处置后恢复。');
+      if (task.inFlight) fail('BUSY', 'The earlier call is still in flight; writing cannot resume.');
+      if (task.state !== 'paused' || !['checked', 'abandon_unknown'].includes(request.outcome)) fail('INVALID_REQUEST', 'Resume only works on a paused task after it is explicitly checked or abandoned.');
       task.pending = null;
       task.state = 'active';
       task.generation++;
@@ -299,9 +299,9 @@ export class Broker {
     }
     if (request.method === 'close') {
       this.control(request);
-      if (this.provider.releaseClosesPage !== false && request.discard !== true) fail('CONFIRM_DISCARD', '释放会关闭本任务全部页面；请明确discard:true。');
-      if (task.inFlight) fail('BUSY', '原调用仍在途，先等待结果。');
-      if (task.pending && !['checked', 'abandon_unknown'].includes(request.outcome)) fail('REVIEW_REQUIRED', '未知结果须先明确核对或处置。');
+      if (this.provider.releaseClosesPage !== false && request.discard !== true) fail('CONFIRM_DISCARD', 'Releasing closes every page of this task; pass discard:true explicitly.');
+      if (task.inFlight) fail('BUSY', 'The previous call is still in flight; wait for its result first.');
+      if (task.pending && !['checked', 'abandon_unknown'].includes(request.outcome)) fail('REVIEW_REQUIRED', 'The unknown result must be explicitly checked or abandoned first.');
       task.state = 'disposing';
       task.inFlight = true;
       try {
@@ -317,18 +317,18 @@ export class Broker {
     if (request.method === 'observe' || request.method === 'inspect' || request.method === 'find') {
       if (request.method === 'inspect') this.control(request);
       else this.lease(task, request);
-      if (task.inFlight) fail('BUSY', '原页面调用未结束，暂不可观察。');
-      if (!task.resource) fail('TASK_NOT_READY', '页面尚未准备好。');
+      if (task.inFlight) fail('BUSY', 'The earlier page call has not finished; observing is not possible yet.');
+      if (!task.resource) fail('TASK_NOT_READY', 'The page is not ready yet.');
       if (request.cursor !== undefined) {
-        if (request.method === 'find') fail('INVALID_REQUEST', '关键词查找不使用观察游标，请缩小scope或细化关键词。');
-        if (task.resource.observation?.id !== request.observationId) fail('STALE_OBSERVATION', '观察版本已失效。');
+        if (request.method === 'find') fail('INVALID_REQUEST', 'Keyword search does not use an observation cursor; narrow the scope or refine the keywords.');
+        if (task.resource.observation?.id !== request.observationId) fail('STALE_OBSERVATION', 'The observation is out of date.');
         return { task: task.id, ...snapshotPart(task.resource.observation, request.cursor) };
       }
       // Landmarks such as <main> commonly have no accessible name. This only
       // relaxes read scope selection; click/fill targets still require names.
       const scope = request.scope === undefined ? null : target(request.scope, true);
       const targets = request.targets === undefined ? undefined : request.targets;
-      if (targets !== undefined && (!Array.isArray(targets) || !targets.length || targets.length > 32)) fail('INVALID_REQUEST', 'targets需要1至32个准确目标。');
+      if (targets !== undefined && (!Array.isArray(targets) || !targets.length || targets.length > 32)) fail('INVALID_REQUEST', 'targets needs 1 to 32 exact targets.');
       const requestedTargets = targets?.map(value => target(value));
       const queries = request.method === 'find' ? findQueries(request.queries) : null;
       task.inFlight = true;
@@ -349,22 +349,22 @@ export class Broker {
       this.lease(task, request);
       const actor = this.actor(task, request);
       const op = operation(request.operation);
-      if (typeof this.provider.supports === 'function' && !this.provider.supports(op)) fail('UNSUPPORTED_OPERATION', '当前通道不支持该操作。');
-      if (!string(request.requestId, 128) || !Number.isSafeInteger(request.sequence) || request.sequence < 1) fail('INVALID_REQUEST', '动作需要requestId与递增的sequence。');
+      if (typeof this.provider.supports === 'function' && !this.provider.supports(op)) fail('UNSUPPORTED_OPERATION', 'This channel does not support that operation.');
+      if (!string(request.requestId, 128) || !Number.isSafeInteger(request.sequence) || request.sequence < 1) fail('INVALID_REQUEST', 'Actions need a requestId and an increasing sequence.');
       const digest = createHash('sha256').update(JSON.stringify(op)).digest('hex');
       const key = `${task.id}/${request.requestId}`;
       const previous = this.receipts.get(key);
       if (previous) {
-        if (previous.actorId !== request.actorId || previous.digest !== digest || previous.sequence !== request.sequence) fail('REQUEST_ID_REUSED', '请求编号已被另一动作使用。');
+        if (previous.actorId !== request.actorId || previous.digest !== digest || previous.sequence !== request.sequence) fail('REQUEST_ID_REUSED', 'This requestId was already used by another action.');
         return { ...previous.result, duplicate: true };
       }
-      if (request.sequence !== actor.sequence + 1) fail('SEQUENCE_REUSED', '顺序号不连续或已执行，旧动作不会重新派发。');
-      if (task.inFlight) fail('BUSY', '本任务正在执行另一调用。');
+      if (request.sequence !== actor.sequence + 1) fail('SEQUENCE_REUSED', 'The sequence is out of order or already ran; old actions are not dispatched again.');
+      if (task.inFlight) fail('BUSY', 'This task is running another call.');
       if (op.type !== 'navigate') {
         const observation = task.resource.observation;
-        if (!observation || request.observationId !== observation.id) fail('STALE_OBSERVATION', '先观察当前页面，再用本次观察填写或点击。');
+        if (!observation || request.observationId !== observation.id) fail('STALE_OBSERVATION', 'Observe the current page first, then fill or click using that observation.');
         for (const locator of op.type === 'fill_form' ? op.fields : [op.target]) {
-          if (observation.targets.get(targetKey(locator)) !== 1) fail('TARGET_NOT_OBSERVED', '目标须在当前观察范围中出现一次；请缩小观察范围或使用准确名称。');
+          if (observation.targets.get(targetKey(locator)) !== 1) fail('TARGET_NOT_OBSERVED', 'The target must appear exactly once in the current observation; narrow the scope or use the exact name.');
         }
       }
       actor.sequence = request.sequence;
@@ -376,7 +376,7 @@ export class Broker {
         task.state = 'paused';
         this.notify(task);
         task.pending.phase = 'not_dispatched';
-        fail('STORAGE_ERROR', '未能保存动作摘要，动作未派发。修复存储后核对再恢复。');
+        fail('STORAGE_ERROR', 'Could not save the action summary; the action was not dispatched. Fix storage, check, then resume.');
       }
       let result;
       try {
@@ -392,7 +392,7 @@ export class Broker {
         task.pending.phase = phase;
         result = { task: task.id, requestId: request.requestId, phase, operation: op.type,
           ...(error instanceof BrowserError ? { code: error.code } : {}),
-          message: phase === 'not_dispatched' ? '操作在输入前被拒绝；核对后恢复，不自动重试。' : '调用未正常结束，操作可能已生效或部分完成。核对后由本人恢复，不自动重试。' };
+          message: phase === 'not_dispatched' ? 'The action was refused before input; check, then resume. Nothing is retried automatically.' : 'The call did not finish normally; the action may have taken effect fully or partly. The owner checks and resumes; nothing is retried automatically.' };
       } finally { task.inFlight = false; }
       this.receipts.set(key, { requestId: request.requestId, actorId: request.actorId, sequence: request.sequence, digest, result });
       while (this.receipts.size > this.maxReceipts) {
@@ -404,6 +404,6 @@ export class Broker {
       await this.persist();
       return result;
     }
-    fail('UNSUPPORTED_METHOD', '不支持这个方法。');
+    fail('UNSUPPORTED_METHOD', 'Unsupported method.');
   }
 }

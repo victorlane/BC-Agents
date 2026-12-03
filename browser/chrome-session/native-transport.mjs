@@ -7,7 +7,7 @@ const readLength = buffer => endianness() === 'LE' ? buffer.readUInt32LE(0) : bu
 
 export function nativeFrame(value) {
   const body = Buffer.from(JSON.stringify(value));
-  if (body.length > MAX_FRAME) throw new BrowserError('MESSAGE_TOO_LARGE', '浏览器消息超过1 MiB。');
+  if (body.length > MAX_FRAME) throw new BrowserError('MESSAGE_TOO_LARGE', 'The browser message exceeds 1 MiB.');
   const header = Buffer.alloc(4);
   if (endianness() === 'LE') header.writeUInt32LE(body.length); else header.writeUInt32BE(body.length);
   return Buffer.concat([header, body]);
@@ -30,7 +30,7 @@ export class NativeTransport {
       this.bindings.clear();
       for (const entry of this.pending.values()) {
         clearTimeout(entry.timer);
-        entry.reject(new BrowserError('CHROME_DISCONNECTED', 'Chrome连接中断，核对后再恢复。', 'outcome_unknown'));
+        entry.reject(new BrowserError('CHROME_DISCONNECTED', 'The Chrome connection dropped; check before resuming.', 'outcome_unknown'));
       }
       this.pending.clear();
       onClose();
@@ -64,7 +64,7 @@ export class NativeTransport {
           if (message.error) {
             const known = ['AUTO_DISABLED', 'INVALID_TAB', 'EXPECTED_URL_REQUIRED', 'PAGE_NOT_SUPPORTED', 'PAGE_CHANGED', 'TAB_STOPPED', 'CAPACITY_REACHED', 'TAB_NOT_AUTHORIZED'];
             entry.reject(new BrowserError(known.includes(message.error.code) ? message.error.code : 'CHROME_COMMAND_FAILED',
-              'Chrome调用被拒绝或失败，先核对目标与连接状态。', message.error.phase === 'not_dispatched' ? 'not_dispatched' : 'outcome_unknown'));
+              'The Chrome call was refused or failed; check the target and the connection first.', message.error.phase === 'not_dispatched' ? 'not_dispatched' : 'outcome_unknown'));
           }
           else entry.resolve(message.result);
         }
@@ -79,12 +79,12 @@ export class NativeTransport {
   send(value) { this.output.write(nativeFrame(value)); }
 
   request(tabId, method, params, grant) {
-    if (this.closed) return Promise.reject(new BrowserError('CHROME_DISCONNECTED', 'Chrome连接已停止。'));
+    if (this.closed) return Promise.reject(new BrowserError('CHROME_DISCONNECTED', 'The Chrome connection has stopped.'));
     const id = randomUUID();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new BrowserError('CHROME_TIMEOUT', 'Chrome调用超时；不自动重发。', 'outcome_unknown'));
+        reject(new BrowserError('CHROME_TIMEOUT', 'The Chrome call timed out; it is not resent automatically.', 'outcome_unknown'));
       }, this.timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
       try { this.send({ kind: 'command', id, tabId, method, params, grant }); }

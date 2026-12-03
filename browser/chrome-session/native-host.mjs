@@ -9,7 +9,7 @@ import { BrowserError } from './playwright.mjs';
 
 // stdout is exclusively Chrome's length-prefixed native messaging protocol.
 async function main() {
-  if (process.argv[2] !== `chrome-extension://${await extensionId()}/`) throw new Error('调用来源与登记扩展不符。');
+  if (process.argv[2] !== `chrome-extension://${await extensionId()}/`) throw new Error('The caller does not match the registered extension.');
   const home = process.env.BCA_BROWSER_HOME || join(homedir(), '.bca/browser-chrome');
   const loadFiles = async () => {
     try {
@@ -18,7 +18,7 @@ async function main() {
       return files;
     } catch (error) {
       if (error.code === 'ENOENT') return {};
-      throw new BrowserError('INVALID_FILE_REGISTRY', '批准文件登记无法读取，请核对后再选择。');
+      throw new BrowserError('INVALID_FILE_REGISTRY', 'The approved-file registry cannot be read; check it, then choose again.');
     }
   };
   let service;
@@ -44,4 +44,4 @@ async function main() {
 }
 
 try { await main(); }
-catch { process.stdin.destroy(); process.stderr.write('BC Agents Chrome本地连接未启动；检查登记路径、扩展身份和私有运行目录。\n'); process.exitCode = 1; }
+catch { process.stdin.destroy(); process.stderr.write('The BC Agents Chrome local connection did not start; check the registered path, the extension identity and the private runtime directory.\n'); process.exitCode = 1; }

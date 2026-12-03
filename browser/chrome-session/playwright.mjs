@@ -31,7 +31,7 @@ export class PlaywrightProvider {
           try {
             const version = await session.send('Browser.getVersion');
             if (!version.userAgent.includes('HeadlessChrome')) {
-              throw new BrowserError('HEADLESS_REQUIRED', '最小版只连接独立无界面 Chromium，不接管本人浏览器。');
+              throw new BrowserError('HEADLESS_REQUIRED', 'This version only connects to a separate headless Chromium; it does not take over your own browser.');
             }
           } finally { await session.detach(); }
           return browser;
@@ -70,7 +70,7 @@ export class PlaywrightProvider {
     const tree = await locator.ariaSnapshotJSON({ timeout: this.actionTimeout });
     const text = JSON.stringify(tree, null, 2);
     if (Buffer.byteLength(text) > 256 * 1024) {
-      throw new BrowserError('OBSERVATION_TOO_LARGE', '观察内容超过256 KiB，请指定正文等区域，例如scope:{role:"main",name:""}。');
+      throw new BrowserError('OBSERVATION_TOO_LARGE', 'The observation exceeds 256 KiB; narrow it to a region such as the main content, e.g. scope:{role:"main",name:""}.');
     }
     const targets = new Map();
     const visit = node => {
@@ -92,10 +92,10 @@ export class PlaywrightProvider {
     const url = resource.page.url();
     const text = await locator.innerText({ timeout: this.actionTimeout });
     if (resource.page.url() !== url) {
-      throw new BrowserError('PAGE_CHANGED', '读取期间页面已跳转，请在当前页重新查找。');
+      throw new BrowserError('PAGE_CHANGED', 'The page navigated while it was being read; search the current page again.');
     }
     if (Buffer.byteLength(text) > 256 * 1024) {
-      throw new BrowserError('READ_TOO_LARGE', '正文超过256 KiB，请缩小scope后查找。');
+      throw new BrowserError('READ_TOO_LARGE', 'The text exceeds 256 KiB; narrow the scope and search again.');
     }
     return { url, results: findText(text, queries) };
   }
@@ -117,7 +117,7 @@ export class PlaywrightProvider {
   async close(resource) {
     await resource.context.close();
     if (!resource.context.pages().every(page => page.isClosed())) {
-      throw new BrowserError('DISPOSE_FAILED', '任务页面仍未关闭，未归还资源额度。', 'outcome_unknown');
+      throw new BrowserError('DISPOSE_FAILED', 'The task page is still open; its resource slot was not returned.', 'outcome_unknown');
     }
     this.owned.delete(resource.context);
   }
