@@ -38,6 +38,8 @@ pub enum PageKind {
     Remote,
     Machines,
     Memory,
+    Mcp,
+    Sources,
     Settings,
     Welcome,
     Checklist,
@@ -53,6 +55,8 @@ impl PageKind {
             PageKind::Remote => "page:remote",
             PageKind::Memory => "page:memory",
             PageKind::Machines => "page:machines",
+            PageKind::Mcp => "page:mcp",
+            PageKind::Sources => "page:sources",
             PageKind::Settings => "page:settings",
             PageKind::Welcome => crate::welcome::KEY,
             PageKind::Checklist => "page:checklist",
@@ -68,6 +72,8 @@ impl PageKind {
             PageKind::Remote => "Remote Access",
             PageKind::Memory => "Memory",
             PageKind::Machines => "Machines",
+            PageKind::Mcp => "MCP Servers",
+            PageKind::Sources => "Task Sources",
             PageKind::Settings => "Settings",
             PageKind::Welcome => "Welcome",
             PageKind::Checklist => "Setup Checklist",
@@ -83,6 +89,8 @@ impl PageKind {
             PageKind::Remote => "monitor-smartphone",
             PageKind::Memory => "brain",
             PageKind::Machines => "server",
+            PageKind::Mcp => "plug",
+            PageKind::Sources => "kanban",
             PageKind::Settings => "settings",
             PageKind::Welcome => "hand",
             PageKind::Checklist => "clipboard-check",
@@ -102,7 +110,7 @@ enum SwitcherCommand {
 }
 
 /// The switcher's Commands group: label, icon, what it does.
-const SWITCHER_COMMANDS: [(&str, &str, SwitcherCommand); 11] = [
+const SWITCHER_COMMANDS: [(&str, &str, SwitcherCommand); 13] = [
     ("New Task…", "plus", SwitcherCommand::NewTask),
     ("Preview File…", "file-search", SwitcherCommand::PreviewFile),
     ("Progress", "list-checks", SwitcherCommand::Page(PageKind::Progress)),
@@ -111,6 +119,8 @@ const SWITCHER_COMMANDS: [(&str, &str, SwitcherCommand); 11] = [
     ("Remote Access", "monitor-smartphone", SwitcherCommand::Page(PageKind::Remote)),
     ("Memory", "brain", SwitcherCommand::Page(PageKind::Memory)),
     ("Machines", "server", SwitcherCommand::Page(PageKind::Machines)),
+    ("MCP Servers", "plug", SwitcherCommand::Page(PageKind::Mcp)),
+    ("Task Sources", "kanban", SwitcherCommand::Page(PageKind::Sources)),
     ("Setup Checklist", "clipboard-check", SwitcherCommand::Page(PageKind::Checklist)),
     ("Find Projects…", "folder-search", SwitcherCommand::Page(PageKind::FindProjects)),
     ("Free Memory…", "memory-stick", SwitcherCommand::Page(PageKind::FreeMemory)),
@@ -648,6 +658,18 @@ impl Workspace {
             PageKind::Memory => cx.new(|cx| crate::memory::MemoryPage::new(core, window, cx)).into(),
             PageKind::Machines => {
                 let page = cx.new(|cx| crate::machines::MachinesPage::new(core, window, cx));
+                cx.subscribe_in(&page, window, |ws, _, e, window, cx| ws.on_page_event(e, window, cx)).detach();
+                page.into()
+            }
+            PageKind::Mcp => {
+                let known = self.all_projects().map(|p| p.path.clone()).collect();
+                let page = cx.new(|cx| crate::mcppage::McpPage::new(core, known, window, cx));
+                cx.subscribe_in(&page, window, |ws, _, e, window, cx| ws.on_page_event(e, window, cx)).detach();
+                page.into()
+            }
+            PageKind::Sources => {
+                let known = self.all_projects().map(|p| p.path.clone()).collect();
+                let page = cx.new(|cx| crate::sourcespage::SourcesPage::new(core, known, agents, window, cx));
                 cx.subscribe_in(&page, window, |ws, _, e, window, cx| ws.on_page_event(e, window, cx)).detach();
                 page.into()
             }
@@ -1218,7 +1240,7 @@ impl Workspace {
         let theme = cx.theme().clone();
         let current = self.active.and_then(|a| self.tabs.get(a)).map(|t| t.agent.clone());
         let mut col = v_flex().px(px(8.)).pb(px(4.)).gap(px(1.));
-        for kind in [PageKind::Progress, PageKind::Bots, PageKind::Remote, PageKind::Machines, PageKind::Memory] {
+        for kind in [PageKind::Progress, PageKind::Bots, PageKind::Remote, PageKind::Machines, PageKind::Memory, PageKind::Mcp, PageKind::Sources] {
             let on = current.as_deref() == Some(kind.key());
             col = col.child(
                 h_flex()

@@ -205,7 +205,7 @@ impl Source {
 
 /// The required arguments of a tool, filled with the placeholder that fits each name; others are left empty for
 /// the user to fill.
-fn suggested_args(schema: &Value) -> Map<String, Value> {
+pub fn suggested_args(schema: &Value) -> Map<String, Value> {
     let mut args = Map::new();
     for name in schema["required"].as_array().into_iter().flatten().filter_map(Value::as_str) {
         let lower = name.to_lowercase();
