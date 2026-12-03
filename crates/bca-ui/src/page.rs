@@ -23,6 +23,10 @@ pub enum PageEvent {
     NewGoal,
     /// Show the Automations page (a built-in bot's schedule is edited there).
     OpenAutomations,
+    /// Open the Start Lead sheet (the Leads page's button).
+    StartLead,
+    /// Show this conversation's Changes tab.
+    OpenChanges(String),
 }
 
 pub const WARNING: u32 = 0xc2410c;

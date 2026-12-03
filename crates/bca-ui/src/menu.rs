@@ -6,7 +6,7 @@
 //! terminal through [`terminal_edit`].
 
 use crate::freememory::FreeMemory;
-use crate::workspace::{JumpWaiting, NewGoal, NewTask, PageKind, PreviewFile, ToggleChanges, ToggleSwitcher, Workspace};
+use crate::workspace::{JumpWaiting, NewGoal, NewTask, PageKind, PreviewFile, StartLead, ToggleChanges, ToggleSwitcher, Workspace};
 use bca_term::TerminalView;
 use gpui::{
     AnyWindowHandle, App, Entity, InteractiveElement, KeyBinding, Menu, MenuItem, OsAction, PromptLevel, WeakEntity,
@@ -68,6 +68,7 @@ fn menus() -> Vec<Menu> {
         Menu::new("File").items([
             MenuItem::action("New Task…", NewTask),
             MenuItem::action("New Goal…", NewGoal),
+            MenuItem::action("Start Lead…", StartLead),
             MenuItem::action("Add Agent to This Project…", AddAgent),
             MenuItem::action("Find Projects…", FindProjects),
             MenuItem::action("Open File…", PreviewFile),

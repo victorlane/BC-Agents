@@ -127,6 +127,10 @@ A real run has not shown these entries yet, so the matcher matches them loosely:
 
 Run one goal that fails on purpose, and one that hits a usage limit, and compare their transcripts with the fixtures in `src/goals/matcher.rs`.
 
+## A Lead's workers
+
+A [Lead](LEAD.md) keeps its workers in a Goals run of its own. That run has no planner and no review: it runs from the start, makes the run branch `bca/lead/<slug>`, and gets its sub-goals one at a time from `bca lead spawn`. It does not finish when every sub-goal is done, because the Lead adds more. Its blocked sub-goals wake the Lead instead of showing under Waiting for You. The Goals page lists it like other runs, and `bca goal status|retry|skip|edit` work on it.
+
 ## Limits
 
 - Worktrees of done sub-goals are kept, so that their conversations can be resumed. Remove them with the branch menu's Discard, or with `git worktree remove`.

@@ -22,7 +22,7 @@ mod branches;
 mod suspend;
 mod taskdetails;
 
-actions!(bca, [ToggleSwitcher, NewTask, NewGoal, JumpWaiting, PreviewFile, ToggleChanges]);
+actions!(bca, [ToggleSwitcher, NewTask, NewGoal, StartLead, JumpWaiting, PreviewFile, ToggleChanges]);
 
 /// What a tab shows: a conversation's terminal, or one of the app's own pages.
 enum TabView {
@@ -35,6 +35,7 @@ enum TabView {
 pub enum PageKind {
     Progress,
     Goals,
+    Leads,
     Bots,
     Automations,
     Remote,
@@ -54,6 +55,7 @@ impl PageKind {
         match self {
             PageKind::Progress => "page:progress",
             PageKind::Goals => crate::goals::KEY,
+            PageKind::Leads => crate::lead::KEY,
             PageKind::Bots => "page:bots",
             PageKind::Automations => "page:automations",
             PageKind::Remote => "page:remote",
@@ -73,6 +75,7 @@ impl PageKind {
         match self {
             PageKind::Progress => "Progress",
             PageKind::Goals => "Goals",
+            PageKind::Leads => "Leads",
             PageKind::Bots => "Bots",
             PageKind::Automations => "Automations",
             PageKind::Remote => "Remote Access",
@@ -92,6 +95,7 @@ impl PageKind {
         match self {
             PageKind::Progress => "list-checks",
             PageKind::Goals => "goal",
+            PageKind::Leads => "milestone",
             PageKind::Bots => "bot",
             PageKind::Automations => "calendar-clock",
             PageKind::Remote => "monitor-smartphone",
@@ -116,15 +120,18 @@ enum SwitcherCommand {
     PreviewFile,
     NewTask,
     NewGoal,
+    StartLead,
 }
 
 /// The switcher's Commands group: label, icon, what it does.
-const SWITCHER_COMMANDS: [(&str, &str, SwitcherCommand); 16] = [
+const SWITCHER_COMMANDS: [(&str, &str, SwitcherCommand); 18] = [
     ("New Task…", "plus", SwitcherCommand::NewTask),
     ("New Goal…", "goal", SwitcherCommand::NewGoal),
     ("Preview File…", "file-search", SwitcherCommand::PreviewFile),
     ("Progress", "list-checks", SwitcherCommand::Page(PageKind::Progress)),
     ("Goals", "goal", SwitcherCommand::Page(PageKind::Goals)),
+    ("Start Lead…", "milestone", SwitcherCommand::StartLead),
+    ("Leads", "milestone", SwitcherCommand::Page(PageKind::Leads)),
     ("Project Manager and Bots", "bot", SwitcherCommand::Page(PageKind::Bots)),
     ("Daily Analysis", "calendar-check", SwitcherCommand::Page(PageKind::Bots)),
     ("Automations", "calendar-clock", SwitcherCommand::Page(PageKind::Automations)),
@@ -204,6 +211,11 @@ pub struct Workspace {
     new_task: Option<Entity<crate::newtask::NewTaskSheet>>,
     /// The New Goal sheet while it is open.
     new_goal: Option<Entity<crate::goals::NewGoalSheet>>,
+    start_lead: Option<Entity<crate::lead::StartLeadSheet>>,
+    /// Leads, read every few seconds: their requests wait for you.
+    leads: Vec<bca_app_core::leads::Lead>,
+    /// Requests already notified (Lead, request).
+    leads_notified: std::collections::BTreeSet<String>,
     /// Goal runs, read every few seconds: their blocked sub-goals wait for you.
     goal_runs: Vec<bca_app_core::goalruns::Run>,
     /// Blocked sub-goals already notified (run, sub-goal, session count).
@@ -364,6 +376,7 @@ impl Workspace {
         .detach();
         Self::watch_branches(core.clone(), cx);
         Self::watch_goals(core.clone(), cx);
+        Self::watch_leads(core.clone(), cx);
         let agents = core.agents_list();
         let (limits, power) = (core.limits_get(), core.power_get().ok());
         Workspace {
@@ -386,6 +399,9 @@ impl Workspace {
             clis: Vec::new(),
             new_task: None,
             new_goal: None,
+            start_lead: None,
+            leads: Vec::new(),
+            leads_notified: Default::default(),
             goal_runs: Vec::new(),
             goals_notified: Default::default(),
             file_opens,
@@ -653,6 +669,11 @@ impl Workspace {
                 cx.notify();
             }
             PageEvent::NewGoal => self.open_new_goal(window, cx),
+            PageEvent::StartLead => self.open_start_lead(window, cx),
+            PageEvent::OpenChanges(agent) => {
+                self.sections = model::build(&self.core);
+                self.show_changes(agent, true, window, cx);
+            }
             PageEvent::Close(key) => {
                 if let Some(i) = self.tabs.iter().position(|t| t.agent == *key) {
                     self.close_tab(i, cx);
@@ -676,6 +697,11 @@ impl Workspace {
             }
             PageKind::Goals => {
                 let page = cx.new(|cx| crate::goals::GoalsPage::new(core, cx));
+                cx.subscribe_in(&page, window, |ws, _, e, window, cx| ws.on_page_event(e, window, cx)).detach();
+                page.into()
+            }
+            PageKind::Leads => {
+                let page = cx.new(|cx| crate::lead::LeadsPage::new(core, window, cx));
                 cx.subscribe_in(&page, window, |ws, _, e, window, cx| ws.on_page_event(e, window, cx)).detach();
                 page.into()
             }
@@ -953,11 +979,30 @@ impl Workspace {
         let waiting: Vec<bca_app_core::agents::AgentView> =
             crate::attention::waiting(&self.agents).into_iter().cloned().collect();
         let goals = crate::goals::waiting(&self.goal_runs);
-        if waiting.is_empty() && goals.is_empty() {
+        let requests = crate::lead::waiting(&self.leads);
+        if waiting.is_empty() && goals.is_empty() && requests.is_empty() {
             return None;
         }
         let theme = cx.theme().clone();
         let mut col = v_flex().gap(px(2.)).child(Self::section_label("Waiting for You", cx));
+        for (i, (lead, text)) in requests.into_iter().enumerate() {
+            col = col.child(
+                h_flex()
+                    .id(("waiting-lead", i))
+                    .px(px(10.))
+                    .py(px(6.))
+                    .gap(px(6.))
+                    .rounded(px(7.))
+                    .bg(rgb(0xff9500).opacity(0.1))
+                    .hover({
+                        let theme = theme.clone();
+                        move |s| s.bg(hover_bg(&theme))
+                    })
+                    .child(crate::page::icon("milestone").size(px(13.)).text_color(rgb(0xff9500)))
+                    .child(div().flex_1().truncate().font_weight(gpui::FontWeight::MEDIUM).child(text))
+                    .on_click(cx.listener(move |ws, _, window, cx| ws.open_lead(&lead, window, cx))),
+            );
+        }
         for (i, (run, text, _)) in goals.into_iter().enumerate() {
             col = col.child(
                 h_flex()
@@ -1054,6 +1099,66 @@ impl Workspace {
         {
             page.update(cx, |p, cx| p.select(id, cx));
         }
+    }
+
+    // ---- Leads ----------------------------------------------------------------------------------------------------
+
+    fn open_start_lead(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let sheet = cx.new(|cx| crate::lead::StartLeadSheet::new(self.core.clone(), window, cx));
+        cx.subscribe_in(&sheet, window, |ws, _, event: &crate::lead::StartLeadEvent, window, cx| {
+            ws.start_lead = None;
+            if let crate::lead::StartLeadEvent::Started(id) = event {
+                ws.open_lead(id, window, cx);
+            }
+            cx.notify();
+        })
+        .detach();
+        // The sheet is not drawn yet: hold focus on the workspace, then hand it to the goal once the sheet is drawn.
+        let root = self.focus.clone();
+        window.focus(&root, cx);
+        let drawn = sheet.clone();
+        window.on_next_frame(move |window, cx| {
+            if root.is_focused(window) {
+                drawn.update(cx, |s, cx| s.focus_goal(window, cx));
+            }
+        });
+        self.start_lead = Some(sheet);
+        cx.notify();
+    }
+
+    /// The Leads page, showing Lead `id`.
+    fn open_lead(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_page(PageKind::Leads, window, cx);
+        if let Some(TabView::Page(view)) = self.tabs.iter().find(|t| t.agent == crate::lead::KEY).map(|t| &t.view)
+            && let Ok(page) = view.clone().downcast::<crate::lead::LeadsPage>()
+        {
+            page.update(cx, |p, cx| p.select(id, cx));
+        }
+    }
+
+    /// Reads the Leads every three seconds off the UI thread; a new request for approval is notified once.
+    fn watch_leads(core: Arc<AppCore>, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            loop {
+                let read = core.clone();
+                let all = cx.background_executor().spawn(async move { bca_app_core::leads::list(&read.cfg) }).await;
+                let Some(this) = this.upgrade() else { return };
+                this.update(cx, |ws, cx| {
+                    for (lead, title, request) in bca_app_core::leads::pending(&all) {
+                        if ws.leads_notified.insert(format!("{lead}/{}", request.id)) {
+                            let session = all.iter().find(|l| l.id == lead).and_then(|l| l.shift.as_ref()).and_then(|s| s.agent.clone()).unwrap_or_default();
+                            let _ = ws.core.notify_send(session, format!("Lead asks: {title}"), request.ask.label());
+                        }
+                    }
+                    if ws.leads != all {
+                        ws.leads = all;
+                        cx.notify();
+                    }
+                });
+                cx.background_executor().timer(Duration::from_secs(3)).await;
+            }
+        })
+        .detach();
     }
 
     /// Reads the goal runs every three seconds off the UI thread; a sub-goal newly blocked is notified once.
@@ -1175,6 +1280,7 @@ impl Workspace {
                         Some(SwitcherCommand::PreviewFile) => ws.preview_file(&PreviewFile, window, cx),
                         Some(SwitcherCommand::NewTask) => ws.open_new_task(None, window, cx),
                         Some(SwitcherCommand::NewGoal) => ws.open_new_goal(window, cx),
+                        Some(SwitcherCommand::StartLead) => ws.open_start_lead(window, cx),
                         None => {}
                     }
                     cx.notify();
@@ -1370,7 +1476,7 @@ impl Workspace {
         let theme = cx.theme().clone();
         let current = self.active.and_then(|a| self.tabs.get(a)).map(|t| t.agent.clone());
         let mut col = v_flex().px(px(8.)).pb(px(4.)).gap(px(1.));
-        for kind in [PageKind::Progress, PageKind::Goals, PageKind::Bots, PageKind::Automations, PageKind::Remote, PageKind::Machines, PageKind::Memory, PageKind::Mcp, PageKind::Sources] {
+        for kind in [PageKind::Progress, PageKind::Goals, PageKind::Leads, PageKind::Bots, PageKind::Automations, PageKind::Remote, PageKind::Machines, PageKind::Memory, PageKind::Mcp, PageKind::Sources] {
             let on = current.as_deref() == Some(kind.key());
             col = col.child(
                 h_flex()
@@ -1842,6 +1948,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::toggle_switcher))
             .on_action(cx.listener(Self::new_task))
             .on_action(cx.listener(|ws, _: &NewGoal, window, cx| ws.open_new_goal(window, cx)))
+            .on_action(cx.listener(|ws, _: &StartLead, window, cx| ws.open_start_lead(window, cx)))
             .on_action(cx.listener(Self::jump_waiting))
             .on_action(cx.listener(Self::preview_file))
             .on_action(cx.listener(Self::toggle_changes))
@@ -1864,6 +1971,7 @@ impl Render for Workspace {
             .children(overlay)
             .children(self.new_task.clone())
             .children(self.new_goal.clone())
+            .children(self.start_lead.clone())
     }
 }
 

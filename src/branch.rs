@@ -517,6 +517,45 @@ pub fn pull_request(cwd: &Path) -> Res<Option<Pr>> {
     pull_request_with(&gh_program(), cwd)
 }
 
+/// A pull request's state in one word, for a Lead watching CI: `merged`, `closed`, or for an open one its checks'
+/// `passing`, `failing`, `pending` or `no checks`. `pr` is its URL, number or branch; `repo` any folder of the repository.
+pub fn pr_state(repo: &Path, pr: &str) -> Res<String> {
+    let gh = gh_program();
+    let view = run(&gh, repo, &["pr", "view", pr, "--json", "state,statusCheckRollup"], QUICK)?;
+    if !view.ok {
+        return Err(format!("gh pr view: {}", view.stderr.trim()));
+    }
+    let v: serde_json::Value = serde_json::from_str(&view.stdout).map_err(|e| format!("gh pr view gave no JSON: {e}"))?;
+    Ok(pr_state_of(&v))
+}
+
+fn pr_state_of(v: &serde_json::Value) -> String {
+    match v["state"].as_str().unwrap_or_default() {
+        "MERGED" => return "merged".into(),
+        "CLOSED" => return "closed".into(),
+        _ => {}
+    }
+    let checks = v["statusCheckRollup"].as_array().cloned().unwrap_or_default();
+    let word = |c: &serde_json::Value, k: &str| c[k].as_str().unwrap_or_default().to_uppercase();
+    let failed = |c: &serde_json::Value| {
+        matches!(word(c, "conclusion").as_str(), "FAILURE" | "CANCELLED" | "TIMED_OUT" | "ACTION_REQUIRED" | "STARTUP_FAILURE")
+            || matches!(word(c, "state").as_str(), "FAILURE" | "ERROR")
+    };
+    let pending = |c: &serde_json::Value| {
+        let status = word(c, "status");
+        (!status.is_empty() && status != "COMPLETED") || word(c, "state") == "PENDING"
+    };
+    if checks.is_empty() {
+        "no checks".into()
+    } else if checks.iter().any(failed) {
+        "failing".into()
+    } else if checks.iter().any(pending) {
+        "pending".into()
+    } else {
+        "passing".into()
+    }
+}
+
 fn pull_request_with(gh: &str, cwd: &Path) -> Res<Option<Pr>> {
     let t = target(cwd)?;
     let view = run(gh, &t.root, &["pr", "view", &t.branch, "--json", "number,url,state,reviews,comments"], QUICK)?;
@@ -681,7 +720,23 @@ pub fn run_cli(args: &[String]) -> Res<()> {
         "rebase" => rebase(&cwd)?,
         "push" => push(&cwd)?,
         "pr" => open_pr(&cwd)?,
-        "merge" => merge(&cwd, &values("--check"))?,
+        "merge" => {
+            // A Lead (or its worker) merging into the main branch needs the user's approval, which counts once.
+            let home = crate::agent::bca_home();
+            let caller = std::env::var("BCA_ID").ok().filter(|n| !n.is_empty());
+            let gate = match info(&cwd).and_then(|i| i.base) {
+                Some(base) => {
+                    let root = PathBuf::from(value(&cwd, &["rev-parse", "--show-toplevel"])?);
+                    crate::lead::driver::merge_gate(&home, caller.as_deref(), &root, &base)?
+                }
+                None => None,
+            };
+            let said = merge(&cwd, &values("--check"))?;
+            if let Some((lead, approval)) = gate {
+                crate::lead::driver::used(&crate::app_session::cli_config(), &lead, &approval)?;
+            }
+            said
+        }
         "discard" => discard(&cwd, flag("--delete-branch"), flag("--force"))?,
         "feedback" => {
             let gh = gh_program();
@@ -707,6 +762,16 @@ pub fn run_cli(args: &[String]) -> Res<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_pull_requests_state_in_one_word() {
+        let v = |j: &str| pr_state_of(&serde_json::from_str(j).unwrap());
+        assert_eq!(v(r#"{"state":"MERGED","statusCheckRollup":[]}"#), "merged");
+        assert_eq!(v(r#"{"state":"OPEN","statusCheckRollup":[]}"#), "no checks");
+        assert_eq!(v(r#"{"state":"OPEN","statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"},{"status":"IN_PROGRESS","conclusion":""}]}"#), "pending");
+        assert_eq!(v(r#"{"state":"OPEN","statusCheckRollup":[{"status":"IN_PROGRESS"},{"status":"COMPLETED","conclusion":"FAILURE"}]}"#), "failing");
+        assert_eq!(v(r#"{"state":"OPEN","statusCheckRollup":[{"state":"SUCCESS"},{"status":"COMPLETED","conclusion":"SKIPPED"}]}"#), "passing");
+    }
+
     use super::*;
 
     fn temp(tag: &str) -> PathBuf {

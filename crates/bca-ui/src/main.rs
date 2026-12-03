@@ -11,6 +11,7 @@ mod changes;
 mod findprojects;
 mod freememory;
 mod goals;
+mod lead;
 mod instance;
 mod keepawake;
 mod machines;

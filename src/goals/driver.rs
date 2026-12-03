@@ -39,6 +39,16 @@ pub struct NewGoal {
 
 /// Records a new run (planning comes next, from the driver). Returns its id.
 pub fn create(home: &Path, new: &NewGoal) -> Res<String> {
+    create_run(home, new, None)
+}
+
+/// Records the run that holds Lead `lead`'s workers: no planner and no review (it starts running and makes its run
+/// branch `bca/lead/<slug>` at once), sub-goals added by the Lead as it goes. Returns its id.
+pub fn create_for_lead(home: &Path, new: &NewGoal, lead: &str) -> Res<String> {
+    create_run(home, new, Some(lead))
+}
+
+fn create_run(home: &Path, new: &NewGoal, lead: Option<&str>) -> Res<String> {
     let goal = new.goal.trim();
     if goal.is_empty() {
         return Err("Describe the goal first.".into());
@@ -64,8 +74,8 @@ pub fn create(home: &Path, new: &NewGoal) -> Res<String> {
         agent: if new.agent.trim().is_empty() { "claude".into() } else { new.agent.trim().to_string() },
         parallel: new.parallel.clamp(1, 8),
         budget_turns: new.budget_turns,
-        review: new.review,
-        state: engine::RunState::Planning,
+        review: new.review && lead.is_none(),
+        state: if lead.is_some() { engine::RunState::Running } else { engine::RunState::Planning },
         pause: None,
         created_at: now,
         planner: None,
@@ -85,6 +95,7 @@ pub fn create(home: &Path, new: &NewGoal) -> Res<String> {
         pr: None,
         error: None,
         resumed: Default::default(),
+        lead: lead.map(str::to_string),
     };
     store::save(home, &run)?;
     store::journal(home, &id, &format!("Goal created in {}: {}", run.project, engine::one_line(goal, 300)));
@@ -193,6 +204,10 @@ pub fn drive(cfg: &Config, id: &str) -> Res<()> {
         // Work that arrived while this driver was finishing would otherwise wait for the next trigger.
         let run = store::load(home, id)?;
         if !has_work(&run, &observe(home, &run, &agent::list().0)) {
+            // A Lead hears about its workers from its own driver.
+            if let Some(lead) = &run.lead {
+                crate::lead::driver::kick(lead);
+            }
             return Ok(());
         }
     }
@@ -219,7 +234,7 @@ pub fn turn_ended(cfg: &Config, agent_name: &str, transcript: Option<&Path>) -> 
 }
 
 /// Where Claude Code keeps a conversation's transcript, when its hook did not say.
-fn claude_transcript(agent_name: &str) -> Option<PathBuf> {
+pub fn claude_transcript(agent_name: &str) -> Option<PathBuf> {
     let record = agent::load(agent_name).ok()??;
     let session = record.session_id?;
     let path = crate::platform::home_dir()
@@ -301,7 +316,7 @@ fn git(cwd: &Path, args: &[&str]) -> Res<String> {
     crate::workspace::value(cwd, args)
 }
 
-/// `bca/goal/<slug>` (or `-2`, …) at the project's current commit; returns it and what it was made from.
+/// `bca/goal/<slug>` (`bca/lead/<slug>` for a Lead's workers; or `-2`, …) at the project's current commit; returns it and what it was made from.
 fn run_branch(run: &Run) -> Res<(String, String)> {
     let project = Path::new(&run.project);
     let not_git = || format!("{} is not in a Git repository with a commit; goals need one.", run.project);
@@ -311,8 +326,9 @@ fn run_branch(run: &Run) -> Res<(String, String)> {
     let current = git(top, &["branch", "--show-current"]).unwrap_or_default();
     let base = if current.is_empty() { head.clone() } else { current };
     let slug = crate::branch::slug(&run.title.chars().take(30).collect::<String>());
+    let prefix = if run.lead.is_some() { "bca/lead" } else { "bca/goal" };
     for n in 1..100 {
-        let branch = if n == 1 { format!("bca/goal/{slug}") } else { format!("bca/goal/{slug}-{n}") };
+        let branch = if n == 1 { format!("{prefix}/{slug}") } else { format!("{prefix}/{slug}-{n}") };
         if git(top, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")]).is_ok() {
             continue;
         }
@@ -347,7 +363,7 @@ fn start(cfg: &Config, run: &Run, sub: &str) -> Event {
 }
 
 /// Sends `text` to conversation `name`: queued for the app when it runs, else pasted into its waiting pane.
-fn deliver(home: &Path, name: &str, text: &str) -> Res<()> {
+pub fn deliver(home: &Path, name: &str, text: &str) -> Res<()> {
     let record = agent::load(name)?.ok_or_else(|| format!("{name} has no record"))?;
     if app_running(home) && matches!(record.kind, Kind::Claude | Kind::Codex) {
         let id = format!("goal-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos());

@@ -42,6 +42,7 @@ usage:
   bca goal help              one goal split into sub-goals, each in its own conversation with /goal; plan review, checks, merges, a pull request
   bca automation help        prompts BC Agents sends on a schedule or when something happens; runs while the app runs
   bca bot help               custom bots: a named agent setup for a recurring job, with its own tools and memory
+  bca lead help              a Lead on a long goal: plans, starts workers, reviews and merges their work for days, in shifts
   bca workspace help         Git workspaces, warnings about parallel collisions, the merge step and the read-only cleanup plan
   bca help                   show this
   bca version                this CLI's source fingerprint, which the desktop app uses to check the two match
@@ -87,9 +88,9 @@ fn wants_help(args: &[String]) -> bool {
 /// Commands that work on the desktop app's conversations and settings. They choose its home before anything else,
 /// in particular before any text is put into a language: `bca::lang` decides once, from the home in effect, so
 /// the app's own language choice counts.
-const APP_COMMANDS: [&str; 20] = [
+const APP_COMMANDS: [&str; 21] = [
     "added", "agents", "status", "tell", "resume", "inbox", "ask", "reply", "read", "remote", "checkpoint", "git", "changes", "review",
-    "turn-snapshot", "mcp", "source", "goal", "automation", "bot",
+    "turn-snapshot", "mcp", "source", "goal", "automation", "bot", "lead",
 ];
 
 /// Picks the home for this run, once, at the real entry point (it sets environment variables, which is only safe
@@ -153,6 +154,7 @@ fn dispatch(args: &[String]) -> Result<(), String> {
         Some("git") => bca::branch::run_cli(&args[1..]),
         Some("checkpoint") => bca::checkpoint::run(&args[1..]),
         Some("goal") => bca::goals::cli::run(&args[1..]),
+        Some("lead") => bca::lead::cli::run(&args[1..]),
         Some("changes") => bca::changes::run_cli(&args[1..]),
         Some("review") => bca::review::run_cli(&args[1..]),
         Some("turn-snapshot") => bca::changes::run_snapshot(&args[1..]),

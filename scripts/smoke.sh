@@ -449,6 +449,78 @@ check "its first message starts with its standing instructions" bash -c "head -1
 check "the conversation is tagged with the bot" grep -q '"bot": "triage"' "$BCA_HOME/automations/agents/$BOT_AGENT.json"
 check "bca bot pause" bash -c "'$BIN' bot pause triage | grep -q 'paused' && grep -q '\"paused\": true' '$BCA_HOME/bots/triage.json'"
 check "bca bot remove" bash -c "'$BIN' bot remove triage | grep -q 'Removed bot triage' && test ! -e '$BCA_HOME/bots/triage.json'"
+echo "== Lead: bca lead start with a fake Lead, a shift handoff, an event wake-up, a refused merge into main"
+# The fake claude now also plays the Lead: its first shift plans and spawns a worker and reports a context above the
+# threshold (so BC Agents asks for a handoff and starts shift 2); the worker's /goal works as above; when the Lead is
+# woken with "Worker one: done" it asks to merge into main and tries to merge without the approval.
+LREPO="$TMP/leadrepo"
+mkdir -p "$LREPO"
+git -C "$LREPO" init -q -b main
+echo hello > "$LREPO/README.md"
+G "$LREPO" add . && G "$LREPO" commit -qm start
+cat > "$TMP/bin/claude" <<SH
+#!/bin/sh
+hook() { printf '%s' "\$2" | '$BIN' hook claude "\$1"; }
+hook SessionStart "{\"session_id\":\"s-\$BCA_ID\",\"source\":\"startup\"}"
+t='$TMP'/"\$BCA_ID.jsonl"
+while IFS= read -r line; do
+  case "\$line" in
+    "You are the Lead"*)
+      n=\$(printf '%s' "\$line" | sed -n 's/.*This is shift \([0-9]*\)\..*/\1/p')
+      hook UserPromptSubmit "{\"session_id\":\"s-\$BCA_ID\"}"
+      tokens=100
+      if [ "\$n" = 1 ]; then
+        '$BIN' lead plan milestone m1 "Files" >> '$TMP/lead-tools.log' 2>&1
+        '$BIN' lead plan item one --title "File one" --milestone m1 >> '$TMP/lead-tools.log' 2>&1
+        '$BIN' lead spawn --item one --goal "create one.txt" --check "test -f one.txt" >> '$TMP/lead-tools.log' 2>&1
+        tokens=5000
+      fi
+      echo "{\"type\":\"assistant\",\"message\":{\"usage\":{\"input_tokens\":\$tokens}}}" >> "\$t"
+      echo "shift \$n \$BCA_ID" >> '$TMP/lead-shifts.log'
+      hook Stop "{\"session_id\":\"s-\$BCA_ID\",\"transcript_path\":\"\$t\"}"
+      ;;
+    "BC Agents is starting a fresh shift"*)
+      hook UserPromptSubmit "{\"session_id\":\"s-\$BCA_ID\"}"
+      '$BIN' lead handoff "Shift notes: item one is with a worker." >> '$TMP/lead-tools.log' 2>&1
+      hook Stop "{\"session_id\":\"s-\$BCA_ID\",\"transcript_path\":\"\$t\"}"
+      ;;
+    *"Worker one: done"*)
+      hook UserPromptSubmit "{\"session_id\":\"s-\$BCA_ID\"}"
+      echo "woken \$BCA_ID" >> '$TMP/lead-woken.log'
+      '$BIN' lead request merge --why "m1 is done" > '$TMP/lead-request.txt' 2>&1
+      '$BIN' lead merge > '$TMP/lead-merge.txt' 2>&1; echo "exit \$?" >> '$TMP/lead-merge.txt'
+      hook Stop "{\"session_id\":\"s-\$BCA_ID\",\"transcript_path\":\"\$t\"}"
+      ;;
+    "/goal create "*)
+      file=\$(printf '%s' "\$line" | sed -n 's/^\/goal create \([a-z.]*\).*/\1/p')
+      hook UserPromptSubmit "{\"session_id\":\"s-\$BCA_ID\"}"
+      echo done > "\$file"
+      echo '{"type":"attachment","attachment":{"type":"goal_status","met":false,"sentinel":true}}' >> "\$t"
+      echo '{"type":"attachment","attachment":{"type":"goal_status","met":true,"reason":"exists"}}' >> "\$t"
+      hook Stop "{\"session_id\":\"s-\$BCA_ID\",\"transcript_path\":\"\$t\"}"
+      ;;
+  esac
+done
+SH
+chmod +x "$TMP/bin/claude"
+LEAD_ID="$(cd "$LREPO" && "$BIN" lead start --context-tokens 1000 --max-workers 1 'Make file one')"
+check "lead start prints the Lead's id" test -n "$LEAD_ID"
+LDIR="$BCA_HOME/leads/$LEAD_ID"
+check "the run folder has state, rules, plan, journal and handoff" bash -c "for f in state.json rules.json plan.md journal.md handoff.md; do test -f '$LDIR'/\$f || exit 1; done"
+for _ in $(seq 1 300); do grep -q '^shift 2 ' "$TMP/lead-shifts.log" 2>/dev/null && grep -q '^woken ' "$TMP/lead-woken.log" 2>/dev/null && [ -s "$TMP/lead-merge.txt" ] && break; sleep 0.2; done
+LBRANCH="$(python3 -c "import json;print(json.load(open('$LDIR/state.json')).get('run_branch',''))")"
+check "the first shift planned and spawned a worker" bash -c "grep -q 'Worker one added to' '$TMP/lead-tools.log' && grep -q 'one — File one' '$LDIR/plan.md'"
+check "near the context limit the Lead handed over" bash -c "grep -q 'Shift 1 hands over: its context reached 5000 tokens' '$LDIR/journal.md' && grep -q 'Shift notes: item one is with a worker.' '$LDIR/handoff.md'"
+check "a fresh shift started after the handoff" grep -q '^shift 2 ' "$TMP/lead-shifts.log"
+check "the worker's work reached the Lead's run branch" bash -c "case '$LBRANCH' in bca/lead/*) git -C '$LREPO' show '$LBRANCH:one.txt' >/dev/null;; *) false;; esac"
+check "the finished worker woke the Lead" grep -q '^woken ' "$TMP/lead-woken.log"
+check "the Lead's request waits for the user" grep -q 'Request a1 (merge bca/lead/.* into main) is waiting for the user' "$TMP/lead-request.txt"
+check "merging into main without approval is refused" bash -c "grep -q 'waits for the user.s approval of request a1' '$TMP/lead-merge.txt' && grep -q 'exit 1' '$TMP/lead-merge.txt' && ! git -C '$LREPO' show main:one.txt >/dev/null 2>&1"
+check "bca lead status shows the request" bash -c "'$BIN' lead status '$LEAD_ID' | grep -q 'a1  merge bca/lead/'"
+check "after the user's approval the merge goes into main" bash -c "'$BIN' lead approve a1 --lead '$LEAD_ID' && '$BIN' lead merge --lead '$LEAD_ID' | grep -q 'into main' && git -C '$LREPO' show main:one.txt >/dev/null"
+check "an approval counts once" bash -c "'$BIN' lead merge --lead '$LEAD_ID' 2>&1 | grep -q 'needs the user.s approval'"
+"$BIN" lead stop "$LEAD_ID" >/dev/null 2>&1
+check "bca lead stop stops it" bash -c "'$BIN' lead status | grep -q \"^$LEAD_ID	stopped\""
 
 if [ "$fail" = 0 ]; then echo "SMOKE PASS"; else echo "SMOKE FAIL"; fi
 exit "$fail"

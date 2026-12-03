@@ -2,6 +2,8 @@
 
 [Back to BC Agents](../README.md)
 
+For an agent that plans, starts workers and merges their work over days, see [Lead](LEAD.md#autopilot); this script stays as it is.
+
 The independent `scripts/autopilot.py` follows up on one or two existing Codex agents within reviewed goals and a deadline. It needs Python 3.9+, BC Agents CLI and a signed-in Codex CLI; no Python packages are required. The preview package also includes the script under scripts/; there is no new desktop button.
 
 ```json

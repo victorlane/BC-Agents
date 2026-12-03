@@ -25,7 +25,7 @@ fn state_path(home: &Path, id: &str) -> PathBuf {
     run_dir(home, id).join("state.json")
 }
 
-fn lock_file(path: &Path) -> Res<File> {
+pub(crate) fn lock_file(path: &Path) -> Res<File> {
     OpenOptions::new().create(true).truncate(false).write(true).open(path).map_err(|e| format!("Could not open {}: {e}", path.display()))
 }
 
@@ -81,7 +81,11 @@ pub fn with_run<R>(home: &Path, id: &str, f: impl FnOnce(&mut Run) -> R) -> Res<
 
 /// Appends a dated line to the run's journal.md.
 pub fn journal(home: &Path, id: &str, line: &str) {
-    let path = run_dir(home, id).join("journal.md");
+    append_journal(&run_dir(home, id).join("journal.md"), line);
+}
+
+/// Appends `- <UTC time> <line>` to the journal file at `path` (append-only; later lines of `line` are indented).
+pub fn append_journal(path: &Path, line: &str) {
     let stamp = crate::agent::now_secs();
     if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
         let _ = writeln!(file, "- {} {}", rfc3339(stamp), line.replace('\n', "\n  "));
@@ -138,10 +142,15 @@ pub fn run_of_agent(home: &Path, agent: &str) -> Option<String> {
 
 /// A new run id from the goal's words and the time: `<slug>-<base36 seconds>`.
 pub fn new_id(home: &Path, slug: &str, now: u64) -> String {
+    new_id_in(&root(home), slug, now)
+}
+
+/// [`new_id`] for runs kept in `root` (Goals' and Leads' folders).
+pub fn new_id_in(root: &Path, slug: &str, now: u64) -> String {
     let mut n = now;
     loop {
         let id = format!("{slug}-{}", base36(n));
-        if !run_dir(home, &id).exists() {
+        if !root.join(&id).exists() {
             return id;
         }
         n += 1;

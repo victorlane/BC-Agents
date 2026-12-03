@@ -28,6 +28,7 @@ pub mod hindsight;
 pub mod hook;
 pub mod inbox;
 pub mod launch;
+pub mod lead;
 pub mod launch_failure;
 pub mod mcp;
 pub mod mcp_client;
