@@ -188,7 +188,8 @@ fn status_bounds_and_names_an_unavailable_terminal_list() {
     assert!(!text.contains("No conversations"), "an unread list is not \"no conversations\": {text}");
     fs::remove_dir_all(terminal.join("agents")).unwrap();
     let (text, _) = status();
-    assert_eq!(text.trim(), "No conversations in BC Agents.");
+    // The Mac's own memory line follows when its memory is tight, which depends on the machine running the test.
+    assert_eq!(text.split("\n\nMac memory").next().unwrap().trim(), "No conversations in BC Agents.");
     fs::remove_dir_all(&root).unwrap();
 }
 
