@@ -10,6 +10,7 @@ pub mod app_session;
 pub mod app_statusline;
 pub mod agent;
 pub mod agents_spec;
+pub mod branch;
 pub mod bridge;
 pub mod checkpoint;
 pub mod clis;

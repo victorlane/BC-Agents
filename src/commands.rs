@@ -17,14 +17,20 @@ pub struct NewArgs {
     pub dir: Option<String>,
     pub focus: bool,
     pub extra: Vec<String>,
+    /// Where it works: a worktree of its own (the default; `--worktree`), or the folder itself (`--here`).
+    pub place: crate::branch::Place,
 }
 
 
-pub const NEW_USAGE: &str = "usage: bca new <agent> [dir] [--focus] [-- extra args...]
-  <agent>   claude, codex or any command name
-  [dir]     defaults to the current directory
-  --focus   switch to it once it is up
-  --        arguments after it go to the agent as they are";
+pub const NEW_USAGE: &str = "usage: bca new <agent> [dir] [--focus] [--here | --worktree] [--task <name>] [-- extra args...]
+  <agent>        claude, codex or any command name
+  [dir]          defaults to the current directory
+  --focus        switch to it once it is up
+  --worktree     in a Git project, work in a worktree and branch of its own (the default):
+                 <repo>-wt/<task>-<agent> on bca/<task>/<agent>, from the project's current commit
+  --here         work in [dir] itself
+  --task <name>  the task its worktree and branch are named after (and the goal of its task note)
+  --             arguments after it go to the agent as they are";
 
 fn new_usage() -> &'static str {
     NEW_USAGE
@@ -35,6 +41,8 @@ pub fn parse_new(args: &[String]) -> Res<Option<NewArgs>> {
     let mut positional: Vec<String> = Vec::new();
     let mut focus = false;
     let mut extra = Vec::new();
+    let mut here = false;
+    let mut task = None;
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
         match arg.as_str() {
@@ -42,6 +50,9 @@ pub fn parse_new(args: &[String]) -> Res<Option<NewArgs>> {
                 extra.extend(iter.by_ref().cloned());
             }
             "--focus" => focus = true,
+            "--here" => here = true,
+            "--worktree" => here = false,
+            "--task" => task = Some(iter.next().filter(|t| !t.trim().is_empty()).ok_or("--task needs a name")?.clone()),
             "-h" | "--help" => return Ok(None),
             // An unknown option is never an agent name or folder, or it would start a session like help-<folder>
             a if a.starts_with('-') && a.len() > 1 => {
@@ -56,7 +67,8 @@ pub fn parse_new(args: &[String]) -> Res<Option<NewArgs>> {
     if let Some(extra_arg) = positional.next() {
         return Err(format!("Extra argument {extra_arg:?}; put extra arguments after --"));
     }
-    Ok(Some(NewArgs { agent, dir, focus, extra }))
+    let place = if here { crate::branch::Place::Here } else { crate::branch::Place::Worktree { task } };
+    Ok(Some(NewArgs { agent, dir, focus, extra, place }))
 }
 
 /// A relative path is resolved against the current folder and `~/` is expanded; a missing one is an error.
@@ -225,7 +237,7 @@ pub fn cmd_new(args: &[String]) -> Res<()> {
         // Run from inside the desktop app (an agent starting another): the conversation gets its own session, as
         // the app makes them, so the app can open it. The workbench layout here left it unopenable.
         let cfg = crate::app_session::cli_config();
-        let name = crate::app_session::create_agent_with(&cfg, &parsed.agent, &dir.to_string_lossy(), None, None, &parsed.extra)?;
+        let name = crate::app_session::create_agent_placed(&cfg, &parsed.agent, &dir.to_string_lossy(), None, None, &parsed.extra, &parsed.place)?;
         println!("Started {name}; open it in the BC Agents window.");
         return Ok(());
     }
@@ -236,7 +248,7 @@ pub fn cmd_new(args: &[String]) -> Res<()> {
     let kind = Kind::of_command(&parsed.agent);
     let settings_path = write_claude_hooks(kind, &bca_str)?;
     let now = now_secs();
-    let (record, launching) = agent::reserve(&[], &parsed.agent, &dir, |name| Agent {
+    let (mut record, launching) = agent::reserve(&[], &parsed.agent, &dir, |name| Agent {
         name,
         kind,
         command: parsed.agent.clone(),
@@ -252,6 +264,12 @@ pub fn cmd_new(args: &[String]) -> Res<()> {
         effort: None,
         label: None, prompted: Some(false), turn_done: false, rev: 0,
     })?;
+    let placed = crate::app_session::place_record(&mut record, &parsed.place)?;
+    let unplace = || {
+        if let Some(placed) = &placed {
+            crate::branch::unplace(placed);
+        }
+    };
     let name = record.name.clone();
     let memory = crate::hindsight::for_dir(&record.cwd);
     let launch = agent_command_with(kind, &parsed.agent, &bca_str, &settings_path, &parsed.extra, perms, Some(&users), memory.as_ref());
@@ -261,6 +279,7 @@ pub fn cmd_new(args: &[String]) -> Res<()> {
         Ok(lock) => lock,
         Err(e) => {
             agent::release(&record)?;
+            unplace();
             return Err(e);
         }
     };
@@ -268,11 +287,15 @@ pub fn cmd_new(args: &[String]) -> Res<()> {
         Ok((window_id, _)) => window_id,
         Err(e) => {
             agent::release(&record)?;
+            unplace();
             return Err(e);
         }
     };
     drop((starting, launching));
-    if let Err(e) = record_recent(&record.cwd) {
+    if let Some(placed) = &placed {
+        println!("{name} works in its own worktree {} on branch {}.", placed.root.display(), placed.branch);
+    }
+    if let Err(e) = record_recent(&dir.to_string_lossy()) {
         eprintln!("bca: could not record the recent directory: {e}");
     }
 
@@ -583,7 +606,16 @@ mod tests {
     #[test]
     fn parse_new_basic() {
         let p = parse_new(&s(&["claude"])).unwrap().unwrap();
-        assert_eq!(p, NewArgs { agent: "claude".into(), dir: None, focus: false, extra: vec![] });
+        assert_eq!(p, NewArgs { agent: "claude".into(), dir: None, focus: false, extra: vec![], place: crate::branch::Place::Worktree { task: None } });
+    }
+
+    #[test]
+    fn parse_new_here_or_own_worktree() {
+        use crate::branch::Place;
+        assert_eq!(parse_new(&s(&["claude", "--here"])).unwrap().unwrap().place, Place::Here);
+        let p = parse_new(&s(&["claude", "--here", "--worktree", "--task", "Fix it"])).unwrap().unwrap();
+        assert_eq!(p.place, Place::Worktree { task: Some("Fix it".into()) });
+        assert!(parse_new(&s(&["claude", "--task"])).is_err());
     }
 
     #[test]
