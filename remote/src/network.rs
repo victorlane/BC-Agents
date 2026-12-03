@@ -105,7 +105,7 @@ async fn connected(
     let spawn: Spawn = Arc::new(move |id, credential, input, output| {
         let (g, network) = (gateway.clone(), network.clone());
         Box::pin(async move {
-            let _ = client(g, &network, id, &credential, input, output).await;
+            let _ = client(g, &network.host, id, &credential, input, output).await;
         })
     });
     // Stops when the service shuts down or the relay settings change.
@@ -364,9 +364,9 @@ async fn valid(credential: &str) -> bool {
         .is_ok()
 }
 
-async fn client(
+pub(crate) async fn client(
     g: Arc<super::server::Gateway>,
-    cfg: &Network,
+    host: &str,
     id: u64,
     credential: &str,
     mut input: mpsc::Receiver<Vec<u8>>,
@@ -379,7 +379,7 @@ async fn client(
     let mut cipher = bca_channel::Channel::new(
         false,
         &super::pairing::key(&key)?,
-        &format!("bca-relay-v1/{}/{}", cfg.host, credential),
+        &format!("bca-relay-v1/{host}/{credential}"),
     )?;
     if !cipher.read(&receive(&mut input).await?)?.is_empty() {
         return Err(tr("握手负载无效", "Invalid handshake payload").into());

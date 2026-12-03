@@ -8,6 +8,7 @@ mod relay;
 mod server;
 mod terminal;
 mod session_creation;
+mod tailnet;
 
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
@@ -23,8 +24,8 @@ type Result<T> = std::result::Result<T, String>;
 const SERVICE_API: u8 = 2;
 fn help() -> &'static str {
     tr(
-        "BC Agents 远程入口\n\nbca remote start [--port 3842] [--web-root 目录]  后台启动\nbca remote serve [--port 3842] [--web-root 目录]  前台运行\nbca remote status                              查看本机入口\nbca remote code                                在本机显示管理访问码\nbca remote stop                                停止入口，保留原会话\nbca remote link https://中继 --key-file 文件      配置内置加密连接\nbca remote pair                                显示一次性配对地址\nbca remote devices                             查看待批准与已配对设备\nbca remote approve 申请ID                       批准配对\nbca remote revoke 设备ID                        撤销设备\nbca remote relay help                          中继服务器用法\n\n本机管理页只监听127.0.0.1；配置中继后，其他设备无需安装Tailscale。",
-        "BC Agents remote gateway\n\nbca remote start [--port 3842] [--web-root DIR]   start in the background\nbca remote serve [--port 3842] [--web-root DIR]   run in the foreground\nbca remote status                                 show this Mac's gateway\nbca remote code                                   show the management access code on this Mac\nbca remote stop                                   stop the gateway; sessions keep running\nbca remote link https://RELAY --key-file FILE     set up the built-in encrypted connection\nbca remote pair                                   show a one-time pairing address\nbca remote devices                                list pending and paired devices\nbca remote approve REQUEST-ID                     approve a pairing\nbca remote revoke DEVICE-ID                       revoke a device\nbca remote relay help                             how to run a relay server\n\nThe management page listens on 127.0.0.1 only; with a relay set up, other devices need no Tailscale.",
+        "BC Agents 远程入口\n\nbca remote start [--port 3842] [--web-root 目录]  后台启动\nbca remote serve [--port 3842] [--web-root 目录]  前台运行\nbca remote status                              查看本机入口\nbca remote code                                在本机显示管理访问码\nbca remote stop                                停止入口，保留原会话\nbca remote link https://中继 --key-file 文件      配置内置加密连接\nbca remote expose [tailnet|lan|off]            谁能访问：你的 tailnet、本地网络或只有本机\nbca remote pair                                显示一次性配对地址\nbca remote devices                             查看待批准与已配对设备\nbca remote approve 申请ID                       批准配对\nbca remote revoke 设备ID                        撤销设备\nbca remote relay help                          中继服务器用法\n\n本机管理页只监听127.0.0.1；配置中继后，其他设备无需安装Tailscale。",
+        "BC Agents remote gateway\n\nbca remote start [--port 3842] [--web-root DIR]   start in the background\nbca remote serve [--port 3842] [--web-root DIR]   run in the foreground\nbca remote status                                 show this Mac's gateway\nbca remote code                                   show the management access code on this Mac\nbca remote stop                                   stop the gateway; sessions keep running\nbca remote link https://RELAY --key-file FILE     set up the built-in encrypted connection\nbca remote expose [tailnet|lan|off]               who can reach it: your tailnet, the local network, or nobody\nbca remote pair                                   show a one-time pairing address\nbca remote devices                                list pending and paired devices\nbca remote approve REQUEST-ID                     approve a pairing\nbca remote revoke DEVICE-ID                       revoke a device\nbca remote relay help                             how to run a relay server\n\nThe management page listens on 127.0.0.1 only; with a relay set up, other devices need no Tailscale.",
     )
 }
 
@@ -281,6 +282,39 @@ fn run() -> Result<()> {
                     "One-time pairing address (valid for 10 minutes; show it on this Mac only):\n{url}\nOnce the phone asks to pair, approve it on the management page or run bca remote approve <REQUEST-ID>."
                 )
             );
+        }
+        "expose" => {
+            let mode = match args.get(1).map(String::as_str) {
+                None => {
+                    let e = tailnet::load(&home());
+                    let where_ = match e.mode {
+                        tailnet::Mode::Tailnet => e.url().unwrap_or_default(),
+                        tailnet::Mode::Lan => tr("本地网络（需要访问码）", "the local network (access code needed)").to_string(),
+                        tailnet::Mode::Off => tr("只有本机", "this computer only").to_string(),
+                    };
+                    println!("{}", trf!("访问方式：{where_}", "Reachable from: {where_}"));
+                    return Ok(());
+                }
+                Some("tailnet") => tailnet::Mode::Tailnet,
+                Some("lan") => tailnet::Mode::Lan,
+                Some("off") => tailnet::Mode::Off,
+                Some(_) => return Err(tr("用法: bca remote expose [tailnet|lan|off]", "Usage: bca remote expose [tailnet|lan|off]").into()),
+            };
+            let was_running = running().is_ok();
+            let e = tailnet::set(&home(), mode)?;
+            if was_running {
+                // The gateway binds by the mode it starts with.
+                lifecycle::stop(true)?;
+                let status = Command::new(std::env::current_exe().map_err(|e| e.to_string())?).arg("start").status().map_err(|e| e.to_string())?;
+                if !status.success() {
+                    return Err(tr("重新启动远程入口失败", "Restarting the remote gateway failed").into());
+                }
+            }
+            match e.url() {
+                Some(url) => println!("{}", trf!("tailnet 地址：{url}\n只有 {} 可以进入。", "Tailnet address: {url}\nOnly {} can come in.", e.owners.join(", "))),
+                None if mode == tailnet::Mode::Lan => println!("{}", tr("已在本地网络开放，需要访问码（bca remote code）。tailnet 访问已关闭。", "Open on the local network with the access code (bca remote code). Tailnet access is off.")),
+                None => println!("{}", tr("只有本机可以访问。", "Only this computer can reach it.")),
+            }
         }
         "devices" => {
             let store = pairing::Store::new(home());

@@ -22,6 +22,8 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 
 pub(crate) struct Gateway {
     code: String,
+    /// How other devices reach this gateway, as it was when it started (`tailnet`).
+    exposure: super::tailnet::Exposure,
     web: PathBuf,
     pub(crate) port: u16,
     sessions: Mutex<HashMap<String, Instant>>,
@@ -373,14 +375,87 @@ fn bracketed(text: &str) -> String {
     format!("\x1b[200~{text}\x1b[201~")
 }
 
+/// Requests that came through Tailscale Serve (the Unix socket, see `tailnet`): only the owners' logins get in, and
+/// they are signed in without the access code, with the same session cookie a code login gives.
+async fn tailnet_gate(State(g): State<Arc<Gateway>>, mut request: Request, next: Next) -> Response {
+    let login = request.headers().get("tailscale-user-login").and_then(|v| v.to_str().ok()).unwrap_or_default();
+    if !g.exposure.admits(login) {
+        return (StatusCode::FORBIDDEN, crate::lang::tr("这个 Tailscale 账号无权访问。", "This Tailscale account may not come in.")).into_response();
+    }
+    if g.session(request.headers()).is_some() {
+        return next.run(request).await;
+    }
+    let Ok(token) = g.grant() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let cookie = format!("bca_remote={token}");
+    let joined = match request.headers().get(header::COOKIE).and_then(|v| v.to_str().ok()) {
+        Some(existing) => format!("{existing}; {cookie}"),
+        None => cookie,
+    };
+    if let Ok(value) = joined.parse() {
+        request.headers_mut().insert(header::COOKIE, value);
+    }
+    let mut response = next.run(request).await;
+    if let Ok(value) = format!("bca_remote={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200; Secure").parse() {
+        response.headers_mut().append(header::SET_COOKIE, value);
+    }
+    response
+}
+
+/// A controller on the tailnet (or this computer) reaching this gateway directly, the way it reaches a remote one
+/// through a relay (`/relay/view/<host>`): a text frame with its credential, then the encrypted channel's frames.
+/// Only this gateway's own host ID is answered.
+async fn direct_view(State(g): State<Arc<Gateway>>, Path(host): Path<String>, upgrade: WebSocketUpgrade) -> Response {
+    let own = tokio::task::spawn_blocking(|| super::pairing::Store::new(super::home()).host_id()).await;
+    match own {
+        Ok(Ok(own)) if own.eq_ignore_ascii_case(&host) => upgrade.on_upgrade(move |socket| direct(g, own, socket)),
+        _ => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+async fn direct(g: Arc<Gateway>, host: String, socket: WebSocket) {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message as Wire;
+    let (mut sink, mut stream) = socket.split();
+    let first = tokio::time::timeout(Duration::from_secs(15), stream.next()).await;
+    let Ok(Some(Ok(Message::Text(text)))) = first else { return };
+    let credential = serde_json::from_str::<serde_json::Value>(&text).ok().and_then(|v| v["credential"].as_str().map(str::to_string)).unwrap_or_default();
+    let (to_client, input) = tokio::sync::mpsc::channel::<Vec<u8>>(128);
+    let (output, mut replies) = tokio::sync::mpsc::channel::<Wire>(64);
+    let work = super::network::client(g, &host, 0, &credential, input, output);
+    tokio::pin!(work);
+    loop {
+        tokio::select! {
+            _ = &mut work => break,
+            reply = replies.recv() => match reply {
+                // The relay's framing puts the viewer's id before each frame; a direct viewer has no id to strip by.
+                Some(Wire::Binary(bytes)) if bytes.len() >= 8 => if sink.send(Message::Binary(bytes.slice(8..))).await.is_err() { break },
+                Some(_) => {}
+                None => break,
+            },
+            incoming = stream.next() => match incoming {
+                Some(Ok(Message::Binary(bytes))) => if to_client.try_send(bytes.to_vec()).is_err() { break },
+                Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
+                _ => break,
+            },
+        }
+    }
+    let _ = sink.close().await;
+}
+
 pub async fn serve(port: u16, web: PathBuf, code: String) -> super::Result<()> {
-    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port))
+    let exposure = super::tailnet::load(&super::home());
+    // Every interface only in local-network mode; with the tailnet on, never (see `tailnet`).
+    let address = if exposure.mode == super::tailnet::Mode::Lan { std::net::Ipv4Addr::UNSPECIFIED } else { std::net::Ipv4Addr::LOCALHOST };
+    let listener = tokio::net::TcpListener::bind((address, port))
         .await
         .map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let (shutdown, mut receiver) = watch::channel(false);
     let g = Arc::new(Gateway {
         code,
+        exposure,
         web,
         port,
         sessions: Mutex::default(),
@@ -388,6 +463,7 @@ pub async fn serve(port: u16, web: PathBuf, code: String) -> super::Result<()> {
         terminals: Arc::new(Semaphore::new(TERMINALS)),
     });
     let app = Router::new()
+        .route("/relay/view/{host}", get(direct_view))
         .route("/", get(index))
         .route("/health", get(health))
         .route("/api/login", post(login))
@@ -399,6 +475,20 @@ pub async fn serve(port: u16, web: PathBuf, code: String) -> super::Result<()> {
         .route("/{*path}", get(static_asset))
         .layer(middleware::from_fn(secure_headers))
         .with_state(g.clone());
+    let tailnet = if g.exposure.mode == super::tailnet::Mode::Tailnet {
+        let socket = super::tailnet::socket_path(&super::home());
+        let _ = std::fs::remove_file(&socket);
+        let unix = tokio::net::UnixListener::bind(&socket).map_err(|e| e.to_string())?;
+        // Only this user may connect; Serve runs as this user (macOS app) or as root (Linux).
+        std::fs::set_permissions(&socket, std::os::unix::fs::PermissionsExt::from_mode(0o600)).map_err(|e| e.to_string())?;
+        let gated = app.clone().layer(middleware::from_fn_with_state(g.clone(), tailnet_gate));
+        let mut stop = shutdown.subscribe();
+        Some(tokio::spawn(async move {
+            let _ = axum::serve(unix, gated).with_graceful_shutdown(async move { let _ = stop.changed().await; }).await;
+        }))
+    } else {
+        None
+    };
     let publisher = tokio::spawn(super::network::run(g, shutdown.subscribe()));
     let service = super::Service {
         pid: std::process::id(),
@@ -414,6 +504,10 @@ pub async fn serve(port: u16, web: PathBuf, code: String) -> super::Result<()> {
     }).await;
     // The relay connection closes first (it sees the same shutdown), then the service stops advertising itself.
     let _ = tokio::time::timeout(Duration::from_secs(3), publisher).await;
+    if let Some(tailnet) = tailnet {
+        let _ = tokio::time::timeout(Duration::from_secs(3), tailnet).await;
+        let _ = std::fs::remove_file(super::tailnet::socket_path(&super::home()));
+    }
     let _ = std::fs::remove_file(super::home().join("service.json"));
     result.map_err(|e| e.to_string())
 }
@@ -467,6 +561,7 @@ mod tests {
         let (shutdown, _) = watch::channel(false);
         let g = Gateway {
             code: String::new(),
+            exposure: Default::default(),
             web: PathBuf::new(),
             port: 0,
             sessions: Mutex::default(),
@@ -477,5 +572,53 @@ mod tests {
         assert!(g.grant().is_err());
         g.revoke_session(&tokens[0]);
         assert!(g.grant().is_ok());
+    }
+
+    /// One request through `tailnet_gate` on a real socket, answered by a route that needs a session.
+    async fn through_gate(login: Option<&str>) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (shutdown, _) = watch::channel(false);
+        let exposure = crate::tailnet::Exposure {
+            mode: crate::tailnet::Mode::Tailnet,
+            owners: vec!["me@example.com".into()],
+            ..Default::default()
+        };
+        let g = Arc::new(Gateway {
+            code: String::new(),
+            exposure,
+            web: PathBuf::new(),
+            port: 0,
+            sessions: Mutex::default(),
+            shutdown,
+            terminals: Arc::new(Semaphore::new(TERMINALS)),
+        });
+        async fn needs_session(State(g): State<Arc<Gateway>>, headers: HeaderMap) -> StatusCode {
+            if g.session(&headers).is_some() { StatusCode::OK } else { StatusCode::UNAUTHORIZED }
+        }
+        let app = Router::new()
+            .route("/x", get(needs_session))
+            .layer(middleware::from_fn_with_state(g.clone(), tailnet_gate))
+            .with_state(g);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+        let identity = login.map(|l| format!("Tailscale-User-Login: {l}\r\n")).unwrap_or_default();
+        stream.write_all(format!("GET /x HTTP/1.1\r\nHost: mac.ts.net\r\n{identity}Connection: close\r\n\r\n").as_bytes()).await.unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).await.unwrap();
+        response
+    }
+
+    #[tokio::test]
+    async fn the_tailnet_lets_in_only_its_owners_without_a_code() {
+        let owner = through_gate(Some("me@example.com")).await;
+        assert!(owner.starts_with("HTTP/1.1 200"), "{owner}");
+        assert!(owner.to_ascii_lowercase().contains("set-cookie: bca_remote="), "{owner}");
+        assert!(owner.contains("Secure"), "{owner}");
+        for stranger in [Some("someone@else.com"), None] {
+            let response = through_gate(stranger).await;
+            assert!(response.starts_with("HTTP/1.1 403"), "{response}");
+        }
     }
 }

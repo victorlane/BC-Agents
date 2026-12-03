@@ -104,18 +104,32 @@ impl Store {
         }
         let cfg = Network {
             relay: relay.trim_end_matches('/').to_string(),
-            host: self
-                .network()
-                .ok()
-                .map(|n| n.host)
-                .unwrap_or(super::random_key()?),
+            host: self.host_id()?,
             token: token.to_string(),
         };
         self.write("network.json", &cfg)?;
         Ok(cfg)
     }
+    /// This gateway's host ID, the same over the relay and the tailnet: the relay's when one was set up before
+    /// the tailnet existed (so paired devices keep working), else one made once and kept in `host.json`.
+    pub fn host_id(&self) -> super::Result<String> {
+        if let Ok(id) = self.read::<String>("host.json") {
+            return Ok(id);
+        }
+        let id = self.network().map(|n| n.host).or_else(|_| super::random_key())?;
+        self.write("host.json", &id)?;
+        Ok(id)
+    }
+    /// A one-time pairing address on the relay, or on the tailnet when no relay is set up.
     pub fn pair(&self) -> super::Result<(Pair, String)> {
-        let cfg = self.network()?;
+        let base = match self.network() {
+            Ok(cfg) => cfg.relay,
+            Err(_) => super::tailnet::load(&self.path).url().ok_or(tr(
+                "先设置中继或打开 tailnet 访问，再生成配对码。",
+                "Set up a relay or turn on tailnet access before making a pairing code.",
+            ))?,
+        };
+        let host = self.host_id()?;
         let pair = Pair {
             id: super::random_key()?,
             key: new_key()?,
@@ -126,7 +140,7 @@ impl Store {
             URL_SAFE_NO_PAD.encode(serde_json::to_vec(&pair).map_err(|e| e.to_string())?);
         Ok((
             pair,
-            format!("{}/h/{}#pair={fragment}", cfg.relay, cfg.host),
+            format!("{base}/h/{host}#pair={fragment}"),
         ))
     }
     pub fn credential(&self, credential: &str) -> super::Result<(String, bool)> {
