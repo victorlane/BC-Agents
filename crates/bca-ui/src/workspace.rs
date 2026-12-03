@@ -19,6 +19,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
 mod branches;
+mod taskdetails;
 
 actions!(bca, [ToggleSwitcher, NewTask, JumpWaiting, PreviewFile]);
 
@@ -478,7 +479,7 @@ impl Workspace {
                         .px(px(8.))
                         .gap(px(8.))
                         .rounded(px(7.))
-                        .when(active, |r| r.bg(selected_bg(&theme)).text_color(theme.primary_foreground))
+                        .when(active, |r| r.bg(selected_bg(&theme)).text_color(selected_fg(&theme)))
                         .hover({
                             let theme = theme.clone();
                             move |s| if active { s } else { s.bg(hover_bg(&theme)) }
@@ -938,8 +939,15 @@ impl Workspace {
                 });
             });
         div()
+            .id("switcher-backdrop")
             .absolute()
             .inset_0()
+            // Modal: clicks never reach the window behind; one beside the palette closes it.
+            .occlude()
+            .on_mouse_down(gpui::MouseButton::Left, cx.listener(|ws, _, _, cx| {
+                ws.switcher = None;
+                cx.notify();
+            }))
             .flex()
             .justify_center()
             .items_start()
@@ -955,6 +963,8 @@ impl Workspace {
                     .border_color(theme.border)
                     .shadow_lg()
                     .overflow_hidden()
+                    // A click on the palette itself stays there.
+                    .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(palette),
             )
             .into_any_element()
@@ -987,8 +997,10 @@ impl Workspace {
         let open_agent = self.active.and_then(|a| self.tabs.get(a)).map(|t| t.agent.clone());
         let selected = open_agent.as_ref().is_some_and(|a| p.conversations.iter().any(|c| &c.agent == a));
         let theme = cx.theme().clone();
+        // The open conversation's row carries the fill; its project (listed perhaps under Frequent and All Projects
+        // both) is only marked by green text, so one selection shows as one filled row.
         let (bg, fg, icon_color) = if selected {
-            (selected_bg(&theme), theme.primary_foreground, theme.primary_foreground)
+            (gpui::transparent_black(), theme.primary, theme.primary)
         } else {
             (gpui::transparent_black(), theme.sidebar_foreground, theme.primary)
         };
@@ -1004,7 +1016,7 @@ impl Workspace {
             .rounded(px(7.))
             .bg(bg)
             .text_color(fg)
-            .hover(move |s| if selected { s } else { s.bg(hover_bg(&hover_theme)) })
+            .hover(move |s| s.bg(hover_bg(&hover_theme)))
             .child(Icon::new(IconName::Folder).size(px(15.)).text_color(icon_color))
             .child(
                 div()
@@ -1090,7 +1102,7 @@ impl Workspace {
                     .px(px(8.))
                     .gap(px(8.))
                     .rounded(px(7.))
-                    .when(active, |r| r.bg(selected_bg(&theme)).text_color(theme.primary_foreground))
+                    .when(active, |r| r.bg(selected_bg(&theme)).text_color(selected_fg(&theme)))
                     .hover({
                         let theme = theme.clone();
                         move |s| if active { s } else { s.bg(hover_bg(&theme)) }
@@ -1101,6 +1113,23 @@ impl Workspace {
                     .child(div().text_size(px(11.)).text_color(theme.muted_foreground).child(conv.kind.clone()))
                     .on_click(cx.listener(move |ws, _, window, cx| ws.open(&conv, window, cx)))
                     .context_menu(move |menu, _window, _cx| {
+                        let (details, delete) = {
+                            let (this, task) = (this.clone(), menu_conv.task.clone());
+                            let (this2, task2) = (this.clone(), task.clone());
+                            (
+                                PopupMenuItem::new("Task Details…").on_click(move |_, window, cx| {
+                                    let _ = this.update(cx, |ws, cx| ws.open_task_details(task.clone(), window, cx));
+                                }),
+                                PopupMenuItem::new("Delete Task…").on_click(move |_, window, cx| {
+                                    let _ = this2.update(cx, |ws, cx| {
+                                        let agents = ws.task_conversations(&task2).into_iter().map(|c| c.agent).collect();
+                                        let name = ws.core.tasks_load().ok().and_then(|f| f.tasks.into_iter().find(|t| t.id == task2)).map(|t| t.name).unwrap_or_default();
+                                        ws.confirm_delete_task(task2.clone(), name, agents, window, cx)
+                                    });
+                                }),
+                            )
+                        };
+                        let menu = menu.item(details).item(delete).separator();
                         branches::menu(menu, this.clone(), &menu_conv, git.as_ref(), gh_problem.as_deref())
                     }),
             );
@@ -1122,12 +1151,12 @@ impl Workspace {
                     .px(px(8.))
                     .gap(px(8.))
                     .rounded(px(7.))
-                    .when(on, |r| r.bg(selected_bg(&theme)).text_color(theme.primary_foreground))
+                    .when(on, |r| r.bg(selected_bg(&theme)).text_color(selected_fg(&theme)))
                     .hover({
                         let theme = theme.clone();
                         move |s| if on { s } else { s.bg(hover_bg(&theme)) }
                     })
-                    .child(crate::page::icon(kind.icon()).size(px(15.)).text_color(if on { theme.primary_foreground } else { theme.primary }))
+                    .child(crate::page::icon(kind.icon()).size(px(15.)).text_color(if on { selected_fg(&theme) } else { theme.primary }))
                     .child(div().flex_1().truncate().child(kind.title()))
                     .on_click(cx.listener(move |ws, _, window, cx| ws.open_page(kind, window, cx))),
             );
@@ -1564,14 +1593,25 @@ impl Render for Workspace {
     }
 }
 
-/// A selected sidebar row: a deeper green than the brand green, with light text, kept while the mouse is over it.
+/// Whether the theme is dark, from its background.
+fn is_dark(theme: &gpui_component::theme::ThemeColor) -> bool {
+    theme.background.l < 0.5
+}
+
+/// A selected sidebar row, kept while the mouse is over it: a deeper green than the brand green in light mode; in
+/// dark mode a green tint, since a solid green block glares on a dark sidebar.
 fn selected_bg(theme: &gpui_component::theme::ThemeColor) -> gpui::Hsla {
-    theme.primary_active
+    if is_dark(theme) { theme.primary.opacity(0.3) } else { theme.primary_active }
+}
+
+/// The text on a selected sidebar row: light on the solid green, the normal text on the dark mode tint.
+fn selected_fg(theme: &gpui_component::theme::ThemeColor) -> gpui::Hsla {
+    if is_dark(theme) { theme.foreground } else { theme.primary_foreground }
 }
 
 /// An unselected sidebar row under the mouse: a light green.
 fn hover_bg(theme: &gpui_component::theme::ThemeColor) -> gpui::Hsla {
-    theme.primary.opacity(0.14)
+    theme.primary.opacity(if is_dark(theme) { 0.12 } else { 0.14 })
 }
 
 /// The macOS title bar strip (see `window_options` in main.rs): the traffic lights on the left, the window title in

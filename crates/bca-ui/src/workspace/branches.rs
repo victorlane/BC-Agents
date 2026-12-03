@@ -72,7 +72,7 @@ impl Workspace {
     /// The line under a conversation's title, and its CI dot.
     pub(super) fn branch_line(&self, agent: &str, active: bool, cx: &Context<Self>) -> (Option<AnyElement>, Option<AnyElement>) {
         let Some(git) = self.git.agents.get(agent) else { return (None, None) };
-        let muted = if active { cx.theme().primary_foreground.opacity(0.8) } else { cx.theme().muted_foreground };
+        let muted = if active { super::selected_fg(cx.theme()).opacity(0.8) } else { cx.theme().muted_foreground };
         let line = div().text_size(px(10.5)).truncate().text_color(muted).child(branch_text(git)).into_any_element();
         let dot = git.pr.as_ref().and_then(ci_color).map(|c| div().size(px(6.)).rounded_full().bg(c).into_any_element());
         (Some(line), dot)
