@@ -81,14 +81,23 @@ fn settings_path(home: &Path) -> PathBuf {
     home.join("settings.json")
 }
 
+/// What an early build of the Memory page saved as `server` when the field was left as it was: Hindsight's usual
+/// address, not a server the user chose. Read as the built-in server; a Hindsight of the user's own on that port is
+/// reached as `http://127.0.0.1:8888`.
+const EARLY_DEFAULT_SERVER: &str = "http://localhost:8888";
+
 /// The saved setting of `home`; the default (off) when it is missing or unreadable.
 pub fn load(home: &Path) -> Settings {
-    std::fs::read_to_string(settings_path(home))
+    let mut settings: Settings = std::fs::read_to_string(settings_path(home))
         .ok()
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
         .and_then(|v| v.get(KEY).cloned())
         .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    if settings.server.as_deref().and_then(|s| normalize_server(s).ok()).as_deref() == Some(EARLY_DEFAULT_SERVER) {
+        settings.server = None;
+    }
+    settings
 }
 
 /// Saves the setting, keeping every other one in the file. An empty `server` means the built-in one.
@@ -488,6 +497,20 @@ mod tests {
         assert_ne!(database_name(Path::new("/u/.bca/app")), database_name(Path::new("/u/.bca")));
         assert_eq!(database_url(Path::new("/u/.bca/app"), 5555), format!("pg0://{}:5555", database_name(Path::new("/u/.bca/app"))));
         assert!(database_name(Path::new("/u/.bca/app")).starts_with("bca-memory-"));
+    }
+
+    #[test]
+    fn the_early_default_server_is_the_builtin_one() {
+        let home = temp_home("early");
+        std::fs::write(home.join("settings.json"), r#"{"memory":{"enabled":false,"server":"http://localhost:8888"}}"#).unwrap();
+        assert_eq!(load(&home), Settings::default());
+        let on = Settings { enabled: true, ..load(&home) };
+        assert!(on.builtin(), "turned on, it runs the built-in server instead of asking whatever is on port 8888");
+        save(&home, &on).unwrap();
+        let saved: Value = serde_json::from_str(&std::fs::read_to_string(home.join("settings.json")).unwrap()).unwrap();
+        assert_eq!(saved[KEY].get("server"), None, "and the next save drops it");
+        save(&home, &Settings { server: Some("http://127.0.0.1:8888".into()), ..on }).unwrap();
+        assert_eq!(load(&home).server.as_deref(), Some("http://127.0.0.1:8888"));
     }
 
     #[test]

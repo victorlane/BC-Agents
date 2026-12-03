@@ -124,7 +124,9 @@ impl MemoryPage {
             (_, true) if self.error.is_none() => {
                 ("Starting the built-in server. The first start downloads about 1 GB and can take a few minutes.".into(), false)
             }
-            (Some(Health::NotReady(code)), false) => (format!("The server answered {code}: it is starting or its database is down.").into(), false),
+            (Some(Health::NotReady(code)), false) => {
+                (format!("{} answered {code}: it is starting, its database is down, or it is not Hindsight.", self.settings.server_url().unwrap_or_default()).into(), false)
+            }
             (Some(Health::Unreachable(e)), false) => (format!("No answer from {}: {e}", self.settings.server_url().unwrap_or_default()).into(), false),
             _ => ("Checking…".into(), false),
         }
