@@ -299,6 +299,8 @@ pub struct GoalsPage {
     journal: String,
     /// The first sub-goal picked for Merge, waiting for the second.
     merging: Option<String>,
+    /// The selected run's whole goal text is shown, not its first lines.
+    goal_open: bool,
     busy: bool,
     notice: Option<SharedString>,
     error: Option<SharedString>,
@@ -324,22 +326,28 @@ impl GoalsPage {
                     .await;
                 let Some(page) = this.upgrade() else { return };
                 page.update(cx, |p, cx| {
-                    if p.selected.is_none() {
-                        p.selected = runs.first().map(|r| r.id.clone());
+                    // Repaint only when something changed: an unconditional repaint every two seconds rebuilt the
+                    // whole page and made it flicker and jump while nothing happened.
+                    let selected = p.selected.clone().or_else(|| runs.first().map(|r| r.id.clone()));
+                    if p.runs != runs || p.journal != journal || p.selected != selected {
+                        p.selected = selected;
+                        p.runs = runs;
+                        p.journal = journal;
+                        cx.notify();
                     }
-                    p.runs = runs;
-                    p.journal = journal;
-                    cx.notify();
                 });
                 cx.background_executor().timer(Duration::from_secs(2)).await;
             }
         })
         .detach();
-        GoalsPage { core, runs: Vec::new(), selected: None, journal: String::new(), merging: None, busy: false, notice: None, error: None }
+        GoalsPage { core, runs: Vec::new(), selected: None, journal: String::new(), merging: None, goal_open: false, busy: false, notice: None, error: None }
     }
 
     /// Shows run `id`.
     pub fn select(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.selected.as_deref() != Some(id) {
+            self.goal_open = false;
+        }
         self.selected = Some(id.to_string());
         self.merging = None;
         cx.notify();
@@ -424,24 +432,47 @@ impl GoalsPage {
         });
     }
 
+    /// A run in the list: its short name and state on top, the goal's first line under it, then progress, agent and
+    /// project. Every line is one line high and truncates, so cards keep one height and nothing jumps as runs move.
     fn run_card(&self, run: &Run, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let on = self.selected.as_deref() == Some(run.id.as_str());
         let id = run.id.clone();
-        h_flex()
+        let (done, total) = progress_of(run);
+        let mut facts = vec![format!("{done}/{total} done"), run.agent.clone(), bca::automation::short_path(&run.project)];
+        if total == 0 {
+            facts.remove(0);
+        }
+        let hover_border = theme.primary.opacity(0.6);
+        v_flex()
             .id(SharedString::from(format!("goal-run-{}", run.id)))
             .w_full()
-            .max_w(px(760.))
-            .px(px(12.))
-            .py(px(8.))
-            .gap(px(10.))
-            .rounded(px(8.))
+            .h(px(CARD_HEIGHT))
+            .flex_none()
+            .overflow_hidden()
+            .px(px(14.))
+            .py(px(10.))
+            .gap(px(4.))
+            .rounded(px(10.))
             .border_1()
             .border_color(if on { theme.primary } else { theme.border })
             .bg(if on { theme.primary.opacity(0.08) } else { theme.muted })
-            .child(page::icon("goal").size(px(15.)).text_color(theme.primary))
-            .child(div().flex_1().truncate().font_weight(gpui::FontWeight::MEDIUM).child(run.title.clone()))
-            .child(div().text_size(px(12.)).text_color(theme.muted_foreground).child(goalruns::summary(run)))
+            .hover(move |s| s.border_color(hover_border))
+            .child(
+                h_flex()
+                    .gap(px(8.))
+                    .child(page::icon("goal").size(px(15.)).text_color(theme.primary).flex_none())
+                    .child(div().flex_1().min_w_0().truncate().font_weight(gpui::FontWeight::SEMIBOLD).child(goalruns::name(run)))
+                    .when(run.lead.is_some(), |r| r.child(tag("Lead", theme.muted_foreground)))
+                    .child(state_chip(run, cx)),
+            )
+            .child(div().w_full().truncate().text_size(px(12.)).text_color(theme.muted_foreground).child(engine_line(&run.goal, 200)))
+            .child(
+                h_flex()
+                    .gap(px(8.))
+                    .child(progress_bar(done, total, cx))
+                    .child(div().flex_1().min_w_0().truncate().text_size(px(11.)).text_color(theme.muted_foreground).child(facts.join(" · "))),
+            )
             .on_click(cx.listener(move |p, _, _, cx| p.select(&id, cx)))
             .into_any_element()
     }
@@ -487,7 +518,7 @@ impl GoalsPage {
             SubState::Working | SubState::Starting | SubState::Checking | SubState::Merging => rgb(0x0a84ff).into(),
             _ => theme.muted_foreground,
         };
-        let mut detail = v_flex().gap(px(2.)).text_size(px(12.)).child(div().text_color(theme.muted_foreground).child(engine_line(&sg.item.condition, 220)));
+        let mut detail = v_flex().gap(px(2.)).text_size(px(12.)).child(div().line_clamp(2).text_color(theme.muted_foreground).child(engine_line(&sg.item.condition, 400)));
         detail = detail.child(div().text_color(theme.muted_foreground).child(match &sg.item.check {
             Some(c) => format!("Check: {c}"),
             None => "No check: trusted evaluator only".to_string(),
@@ -518,7 +549,9 @@ impl GoalsPage {
             detail = detail.child(page::error(engine_line(f, 400)));
         }
         if let Some(r) = sg.check_result.as_ref().filter(|r| !r.ok && !r.tail.is_empty()) {
-            detail = detail.child(div().font_family("Menlo").text_size(px(11.)).text_color(theme.muted_foreground).child(r.tail.clone()));
+            let lines: Vec<&str> = r.tail.lines().collect();
+            let tail = lines[lines.len().saturating_sub(8)..].join("\n");
+            detail = detail.child(div().font_family(mono()).text_size(px(11.)).text_color(theme.muted_foreground).child(tail));
         }
         let mut sessions = h_flex().gap(px(6.)).flex_wrap();
         for (n, name) in sg.sessions.iter().enumerate() {
@@ -584,13 +617,13 @@ impl GoalsPage {
             }
         }
         page::card(cx)
+            .max_w(px(DETAIL_MAX))
             .child(
                 h_flex()
                     .gap(px(8.))
-                    .child(div().px(px(6.)).rounded(px(4.)).text_size(px(11.)).text_color(state_color).border_1().border_color(state_color).child(sg.state.label()))
-                    .child(div().font_weight(gpui::FontWeight::MEDIUM).child(format!("{} · {}", sg.item.id, sg.item.title)))
-                    .child(div().flex_1())
-                    .child(sessions),
+                    .child(tag(sg.state.label(), state_color))
+                    .child(div().flex_1().min_w_0().truncate().font_weight(gpui::FontWeight::MEDIUM).child(format!("{} · {}", sg.item.id, sg.item.title)))
+                    .child(sessions.flex_none()),
             )
             .child(detail)
             .child(buttons)
@@ -602,25 +635,114 @@ fn engine_line(text: &str, max: usize) -> String {
     bca::goals::engine::one_line(text, max)
 }
 
+/// Every run card's height: three one-line rows.
+const CARD_HEIGHT: f32 = 84.;
+/// The run list's width beside the selected run on a wide window.
+const LIST_WIDTH: f32 = 380.;
+/// The widest the selected run's cards get.
+const DETAIL_MAX: f32 = 960.;
+/// From this window width on, the list and the selected run sit side by side (1920x1080 has room for both).
+const TWO_PANES: f32 = 1240.;
+
+/// A monospace font this platform has: Menlo is macOS only, and elsewhere its fallback measured differently from
+/// paint to paint.
+fn mono() -> &'static str {
+    if cfg!(windows) { "Cascadia Mono" } else { "Menlo" }
+}
+
+/// Sub-goals done, and all of them.
+fn progress_of(run: &Run) -> (usize, usize) {
+    (run.subgoals.iter().filter(|s| s.state == SubState::Done).count(), run.subgoals.len())
+}
+
+/// A small outlined label, one line high.
+fn tag(text: impl Into<SharedString>, color: gpui::Hsla) -> gpui::Div {
+    div()
+        .flex_none()
+        .px(px(6.))
+        .h(px(18.))
+        .flex()
+        .items_center()
+        .rounded(px(4.))
+        .text_size(px(11.))
+        .text_color(color)
+        .border_1()
+        .border_color(color)
+        .child(text.into())
+}
+
+/// The run's state as a coloured tag.
+fn state_chip(run: &Run, cx: &gpui::App) -> gpui::Div {
+    let theme = cx.theme();
+    let color: gpui::Hsla = match run.state {
+        RunState::Running => rgb(0x0a84ff).into(),
+        RunState::Finished => theme.primary,
+        RunState::Review => rgb(page::WARNING).into(),
+        RunState::Planning | RunState::Paused | RunState::Stopped => theme.muted_foreground,
+    };
+    tag(bca::goals::cli::state_label(run), color)
+}
+
+/// A thin bar for `done` of `total` (empty while there is no plan).
+fn progress_bar(done: usize, total: usize, cx: &gpui::App) -> gpui::Div {
+    let theme = cx.theme();
+    let fraction = if total == 0 { 0. } else { done as f32 / total as f32 };
+    div()
+        .w(px(72.))
+        .h(px(4.))
+        .flex_none()
+        .rounded(px(2.))
+        .bg(theme.border)
+        .child(div().h_full().rounded(px(2.)).bg(theme.primary).w(gpui::relative(fraction)))
+}
+
 impl Render for GoalsPage {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme().clone();
-        let mut body = page::frame("goals", "Goals", Some("One goal, split into sub-goals that each run in their own conversation with /goal.".into()), cx)
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let wide = window.viewport_size().width >= px(TWO_PANES);
+        let body = page::frame("goals", "Goals", Some("One goal, split into sub-goals that each run in their own conversation with /goal.".into()), cx)
             .child(h_flex().child(page::button("goals-new", "New Goal…", Look::Primary, true, cx, cx.listener(|_, _, _, cx| cx.emit(PageEvent::NewGoal)))));
         if self.runs.is_empty() {
-            body = body.child(page::note("No goals yet. New Goal describes one; a planning conversation splits it into sub-goals for you to review.", cx));
+            return body.child(page::note("No goals yet. New Goal describes one; a planning conversation splits it into sub-goals for you to review.", cx));
         }
-        for run in &self.runs.clone() {
-            body = body.child(self.run_card(run, cx));
+        let runs = self.runs.clone();
+        let list = v_flex().gap(px(8.)).children(runs.iter().map(|run| self.run_card(run, cx)).collect::<Vec<_>>());
+        let selected = self.selected.as_ref().and_then(|id| runs.iter().find(|r| &r.id == id)).cloned();
+        let detail = selected.map(|run| self.detail(&run, cx));
+        if wide {
+            // Side by side: the list in a fixed column, the selected run beside it up to a readable width.
+            body.child(
+                h_flex()
+                    .w_full()
+                    .items_start()
+                    .gap(px(20.))
+                    .child(list.w(px(LIST_WIDTH)).flex_none())
+                    .when_some(detail, |row, d| row.child(d.flex_1().min_w_0().max_w(px(DETAIL_MAX)))),
+            )
+        } else {
+            body.child(list.w_full().max_w(px(DETAIL_MAX))).when_some(detail, |b, d| b.child(d.w_full().max_w(px(DETAIL_MAX))))
         }
-        let Some(run) = self.selected.as_ref().and_then(|id| self.runs.iter().find(|r| &r.id == id)).cloned() else { return body };
-        body = body.child(page::section(run.title.clone(), cx));
+    }
+}
+
+impl GoalsPage {
+    /// The selected run: its name, facts, the goal (first lines, or all of it), actions, sub-goals and journal.
+    fn detail(&self, run: &Run, cx: &mut Context<Self>) -> gpui::Div {
+        let theme = cx.theme().clone();
+        let (done, total) = progress_of(run);
+        let mut col = v_flex().gap(px(12.)).child(
+            h_flex()
+                .gap(px(10.))
+                .child(div().flex_1().min_w_0().truncate().text_size(px(17.)).font_weight(gpui::FontWeight::SEMIBOLD).child(goalruns::name(run)))
+                .child(state_chip(run, cx)),
+        );
+        let budget = if run.budget_turns > 0 { format!(" · {} turns a day ({} today)", run.budget_turns, run.turns_today) } else { String::new() };
         let mut info = page::card(cx)
-            .child(page::field("State", goalruns::summary(&run), cx))
-            .child(page::field("Project", run.project.clone(), cx))
-            .child(page::field("Agent", format!("{} · {} at once{}", run.agent, run.parallel, if run.budget_turns > 0 { format!(" · {} turns a day ({} today)", run.budget_turns, run.turns_today) } else { String::new() }), cx));
+            .max_w(px(DETAIL_MAX))
+            .child(page::field("Progress", h_flex().gap(px(8.)).child(progress_bar(done, total, cx)).child(goalruns::summary(run)), cx))
+            .child(page::field("Project", div().truncate().child(bca::automation::short_path(&run.project)), cx))
+            .child(page::field("Agent", format!("{} · {} at once{budget}", run.agent, run.parallel), cx));
         if let Some(b) = &run.run_branch {
-            info = info.child(page::field("Run branch", format!("{b} (from {})", run.base.as_deref().unwrap_or("?")), cx));
+            info = info.child(page::field("Run branch", div().truncate().child(format!("{b} (from {})", run.base.as_deref().unwrap_or("?"))), cx));
         }
         if let Some(c) = &run.check {
             info = info.child(page::field("Final check", match &run.final_check {
@@ -629,41 +751,67 @@ impl Render for GoalsPage {
             }, cx));
         }
         if let Some(pr) = &run.pr {
-            info = info.child(page::field("Pull request", pr.clone(), cx));
+            info = info.child(page::field("Pull request", div().truncate().child(pr.clone()), cx));
         }
-        info = info.child(div().text_size(px(12.)).text_color(theme.muted_foreground).child(engine_line(&run.goal, 600)));
+        let open = self.goal_open;
+        let text = div().text_size(px(12.)).text_color(theme.muted_foreground);
+        let text = if open { text.child(run.goal.trim().to_string()) } else { text.line_clamp(3).child(engine_line(&run.goal, 600)) };
+        let mut goal = v_flex().gap(px(4.)).child(text);
+        if run.goal.chars().count() > 240 {
+            goal = goal.child(
+                div()
+                    .id("goal-text-toggle")
+                    .text_size(px(12.))
+                    .text_color(theme.primary)
+                    .child(if open { "Show less" } else { "Show the whole goal" })
+                    .on_click(cx.listener(|p, _, _, cx| {
+                        p.goal_open = !p.goal_open;
+                        cx.notify();
+                    })),
+            );
+        }
+        info = info.child(page::field("Goal", goal, cx));
         for problem in [&run.plan_error, &run.error].into_iter().flatten() {
             info = info.child(page::error(problem.clone()));
         }
-        body = body.child(info).child(self.run_actions(&run, cx));
+        col = col.child(info).child(self.run_actions(run, cx));
         if run.state == RunState::Planning {
-            body = body.child(page::note("The planning conversation is writing plan.json; the plan shows here when it is ready.", cx));
+            col = col.child(page::note("The planning conversation is writing plan.json; the plan shows here when it is ready.", cx));
         }
         if run.state == RunState::Review {
-            body = body.child(page::note("Review the plan: nothing runs until you press Run. Sub-goals without a check are trusted to the goal evaluator alone, which can be fooled.", cx));
+            col = col.child(page::note("Review the plan: nothing runs until you press Run. Sub-goals without a check are trusted to the goal evaluator alone, which can be fooled.", cx));
         }
         if let Some(n) = &self.notice {
-            body = body.child(page::note(n.clone(), cx));
+            col = col.child(page::note(n.clone(), cx));
         }
         if let Some(e) = &self.error {
-            body = body.child(page::error(e.clone()));
+            col = col.child(page::error(e.clone()));
+        }
+        if total > 0 {
+            col = col.child(page::section(format!("Sub-goals ({done}/{total} done)"), cx));
         }
         for i in 0..run.subgoals.len() {
-            body = body.child(self.subgoal_row(&run, i, cx));
+            col = col.child(self.subgoal_row(run, i, cx));
         }
         let lines: Vec<&str> = self.journal.lines().collect();
         if !lines.is_empty() {
-            let mut journal = page::card(cx).font_family("Menlo").text_size(px(11.));
+            let mut journal = page::card(cx).max_w(px(DETAIL_MAX)).gap(px(2.)).font_family(mono()).text_size(px(11.));
             for line in &lines[lines.len().saturating_sub(15)..] {
-                journal = journal.child(div().child(line.to_string()));
+                journal = journal.child(div().w_full().truncate().child(line.to_string()));
             }
-            body = body.child(page::section("Journal", cx)).child(journal);
+            col = col.child(page::section("Journal", cx)).child(journal);
         }
-        body
+        col
     }
 }
 
 /// The blocked sub-goals for Waiting for You: (run id, label, the session to open).
 pub fn waiting(runs: &[Run]) -> Vec<(String, String, Option<String>)> {
-    goalruns::blocked(runs).into_iter().map(|(id, title, sg)| (id, format!("{title}: {} is blocked", sg.item.title), sg.agent.or_else(|| sg.sessions.last().cloned()))).collect()
+    goalruns::blocked(runs)
+        .into_iter()
+        .map(|(id, title, sg)| {
+            let name = runs.iter().find(|r| r.id == id).map(goalruns::name).unwrap_or(title);
+            (id, format!("{name}: {} is blocked", sg.item.title), sg.agent.or_else(|| sg.sessions.last().cloned()))
+        })
+        .collect()
 }
