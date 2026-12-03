@@ -325,7 +325,7 @@ fn run() -> Result<()> {
             println!("Device revoked.");
         }
         "help" | "--help" | "-h" => println!("{}\n\n{}", help(), control::help()),
-        command @ ("macs" | "agents" | "read" | "tell" | "new" | "keys" | "wait" | "close" | "mcp" | "attach" | "requests" | "allow" | "refuse" | "checkpoints" | "checkpoint-pull" | "pair-with") => control::run(command, &args[1..])?,
+        command @ ("macs" | "agents" | "read" | "tell" | "new" | "keys" | "wait" | "close" | "mcp" | "attach" | "requests" | "allow" | "refuse" | "checkpoints" | "checkpoint-pull" | "pair-with" | "projects") => control::run(command, &args[1..])?,
         "code" => println!(
             "{}",
             fs::read_to_string(home().join("access-code")).map_err(|_| "The remote gateway has not been started yet.")?

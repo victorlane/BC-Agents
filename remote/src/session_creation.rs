@@ -12,6 +12,17 @@ static CREATION: Mutex<()> = Mutex::new(());
 pub(crate) struct Project {
     path: String,
     name: String,
+    /// Its repository's `origin`, so another machine can find its own checkout of the same project.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    origin: Option<String>,
+}
+
+/// `git remote get-url origin` in `path`, if it is a repository with one.
+fn origin(path: &Path) -> Option<String> {
+    std::process::Command::new("git").args(["remote", "get-url", "origin"]).current_dir(path).output().ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|o| !o.is_empty())
 }
 
 #[derive(Serialize)]
@@ -50,6 +61,7 @@ fn projects(home: &Path, agent_dirs: impl Iterator<Item = String>) -> super::Res
         .collect();
     Ok(paths.into_iter().map(|path| Project {
         name: path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned(),
+        origin: origin(&path),
         path: path.to_string_lossy().into_owned(),
     }).collect())
 }

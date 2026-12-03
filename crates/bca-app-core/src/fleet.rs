@@ -245,6 +245,27 @@ pub fn pair_with(home: &Path, remote: &Path, address: &str, name: &str) -> Resul
     remote_cli(home, remote, &["pair-with", address.trim(), name.trim()])
 }
 
+/// What `mac` can start: its projects (each with its path, name and git origin) and its agents (kind, name, and
+/// whether installed), as `bca remote projects --json` reports them.
+pub fn remote_projects(home: &Path, remote: &Path, mac: &RemoteMac) -> Result<Value, String> {
+    let text = remote_cli(home, remote, &["projects", "--json", "--mac-id", &mac.host])?;
+    serde_json::from_str(&text).map_err(|_| "bca-remote sent an unreadable catalog.".to_string())
+}
+
+/// The path on `mac` of its checkout of the repository `origin`, from `remote_projects`' catalog.
+pub fn machine_project(catalog: &Value, origin: &str) -> Option<String> {
+    let wanted = normalize_origin(origin);
+    catalog["projects"].as_array()?.iter().find_map(|p| {
+        (p["origin"].as_str().map(normalize_origin).as_deref() == Some(wanted.as_str())).then(|| p["path"].as_str().map(str::to_string)).flatten()
+    })
+}
+
+/// Starts a `kind` conversation (claude or codex) in `project` (a path from the catalog) on `mac`; returns its name
+/// there.
+pub fn start_on(home: &Path, remote: &Path, mac: &RemoteMac, project: &str, kind: &str) -> Result<String, String> {
+    remote_cli(home, remote, &["new", "--mac-id", &mac.host, project, kind])
+}
+
 /// Where checkpoints pulled from other machines are kept: `<home>/fleet/checkpoints/<host>/<conversation>/`.
 pub fn checkpoints_dir(home: &Path) -> PathBuf {
     home.join("fleet").join("checkpoints")
@@ -375,6 +396,17 @@ mod tests {
         assert_eq!(normalize_origin("https://github.com/victorlane/BC-Agents"), ssh);
         assert_eq!(normalize_origin("ssh://git@github.com/victorlane/BC-Agents.git/"), ssh);
         assert_ne!(normalize_origin("git@github.com:victorlane/other.git"), ssh);
+    }
+
+    #[test]
+    fn a_machine_s_checkout_is_found_by_origin() {
+        let catalog = serde_json::json!({"projects": [
+            {"path": "/home/v/other", "name": "other", "origin": "git@github.com:v/other.git"},
+            {"path": "C:/dev/BC-Agents", "name": "BC-Agents", "origin": "https://github.com/victorlane/BC-Agents"},
+            {"path": "/tmp/plain", "name": "plain"}
+        ]});
+        assert_eq!(machine_project(&catalog, "git@github.com:victorlane/BC-Agents.git").as_deref(), Some("C:/dev/BC-Agents"));
+        assert_eq!(machine_project(&catalog, "git@github.com:v/missing.git"), None);
     }
 
     #[test]
