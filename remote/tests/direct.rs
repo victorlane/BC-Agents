@@ -1,0 +1,107 @@
+//! A paired controller reaches a gateway directly at `/relay/view/<host>` (how it does over the tailnet), with the
+//! same credential and encrypted channel as through a relay. Runs the real binary in a temporary home on a free
+//! local port with its own tmux socket; nothing touches ~/.bca or the user's sessions.
+
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+use tokio_tungstenite::{connect_async, tungstenite::Message};
+
+const HOST: &str = "0123456789abcdef0123456789abcdef";
+const DEVICE: &str = "fedcba9876543210fedcba9876543210";
+const KEY: &str = "1111111111111111111111111111111111111111111111111111111111111111";
+
+struct Gateway {
+    child: Child,
+    home: PathBuf,
+    port: u16,
+}
+
+impl Drop for Gateway {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = std::fs::remove_dir_all(&self.home);
+    }
+}
+
+fn start(name: &str) -> Gateway {
+    let home = std::env::temp_dir().join(format!("bca-remote-direct-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    let remote = home.join("remote");
+    std::fs::create_dir_all(remote.join("devices")).unwrap();
+    std::fs::create_dir_all(home.join("web")).unwrap();
+    std::fs::write(home.join("web/index.html"), "<!doctype html>").unwrap();
+    std::fs::write(remote.join("host.json"), format!("\"{HOST}\"")).unwrap();
+    let device = json!({"id": DEVICE, "key": KEY, "name": "test controller", "created": 1, "revoked": false});
+    std::fs::write(remote.join(format!("devices/{DEVICE}.json")), device.to_string()).unwrap();
+    let child = Command::new(env!("CARGO_BIN_EXE_bca-remote"))
+        .args(["serve", "--port", "0", "--web-root", home.join("web").to_str().unwrap()])
+        .env("BCA_REMOTE_HOME", &remote)
+        .env("HOME", &home)
+        .env("BCA_APP_SOCKET", format!("bca-direct-{name}-{}", std::process::id()))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let service = remote.join("service.json");
+    let end = Instant::now() + Duration::from_secs(15);
+    while !service.exists() {
+        assert!(Instant::now() < end, "the gateway did not start");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let port = serde_json::from_slice::<Value>(&std::fs::read(&service).unwrap()).unwrap()["port"].as_u64().unwrap() as u16;
+    Gateway { child, home, port }
+}
+
+fn key(hex: &str) -> Vec<u8> {
+    (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect()
+}
+
+async fn binary(socket: &mut (impl StreamExt<Item = Result<Message, tokio_tungstenite::tungstenite::Error>> + Unpin)) -> Option<Vec<u8>> {
+    loop {
+        match tokio::time::timeout(Duration::from_secs(15), socket.next()).await.ok()?? {
+            Ok(Message::Binary(bytes)) => return Some(bytes.to_vec()),
+            Ok(Message::Ping(_) | Message::Pong(_)) => continue,
+            _ => return None,
+        }
+    }
+}
+
+fn path(home: &Path) -> String {
+    home.display().to_string()
+}
+
+#[tokio::test]
+async fn a_paired_controller_connects_directly_and_lists_sessions() {
+    let g = start("list");
+    let url = format!("ws://127.0.0.1:{}/relay/view/{HOST}", g.port);
+    let (mut socket, _) = connect_async(url).await.expect("the direct route answers");
+    let mut cipher = bca_channel::Channel::new(true, &key(KEY), &format!("bca-relay-v1/{HOST}/{DEVICE}")).unwrap();
+    socket.send(Message::Text(json!({"credential": DEVICE}).to_string().into())).await.unwrap();
+    socket.send(Message::Binary(cipher.write(&[]).unwrap().into())).await.unwrap();
+    let reply = binary(&mut socket).await.expect("handshake reply");
+    cipher.read(&reply).unwrap();
+    let hello: Value = serde_json::from_slice(&cipher.read(&binary(&mut socket).await.unwrap()).unwrap()).unwrap();
+    assert_eq!(hello["type"], "authenticated", "in {}", path(&g.home));
+    socket.send(Message::Binary(cipher.write(json!({"op": "list", "id": 1, "parts": true}).to_string().as_bytes()).unwrap().into())).await.unwrap();
+    let list: Value = serde_json::from_slice(&cipher.read(&binary(&mut socket).await.unwrap()).unwrap()).unwrap();
+    assert_eq!((list["type"].as_str(), list["id"].as_u64()), (Some("agents"), Some(1)), "{list}");
+}
+
+#[tokio::test]
+async fn another_host_id_or_an_unknown_device_gets_nothing() {
+    let g = start("refuse");
+    let other = format!("ws://127.0.0.1:{}/relay/view/{}", g.port, "a".repeat(32));
+    assert!(connect_async(other).await.is_err(), "only the gateway's own host ID is answered");
+    let url = format!("ws://127.0.0.1:{}/relay/view/{HOST}", g.port);
+    let (mut socket, _) = connect_async(url).await.unwrap();
+    let stranger = "b".repeat(32);
+    let mut cipher = bca_channel::Channel::new(true, &key(KEY), &format!("bca-relay-v1/{HOST}/{stranger}")).unwrap();
+    socket.send(Message::Text(json!({"credential": stranger}).to_string().into())).await.unwrap();
+    socket.send(Message::Binary(cipher.write(&[]).unwrap().into())).await.unwrap();
+    assert_eq!(binary(&mut socket).await, None, "an unpaired device is closed on");
+}
