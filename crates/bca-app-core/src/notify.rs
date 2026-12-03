@@ -284,13 +284,26 @@ pub fn remove(agents: &[String]) {
     mac::remove(agents)
 }
 
-/// Windows: a toast; a click calls `handlers.on_click`, as on macOS. The installer's Start menu shortcut registers
-/// the app id (the bundle identifier); a copy run from source has no shortcut, so its toast goes out under
+/// Windows: a toast; a click calls `handlers.on_click`, as on macOS. The app id (the bundle identifier) is registered
+/// for this user before the first one (`platform::register_app_id`, with the installed icon beside the exe): Windows
+/// drops a toast under an id it does not know without an error. Should that fail, the toast goes out under
 /// PowerShell's id instead of not at all. Windows withdraws toasts on its own (Action Center keeps a short history),
 /// so `remove` has nothing to take out.
 #[cfg(windows)]
 pub fn send(agent: String, title: String, body: String, handlers: Handlers) -> Result<(), String> {
     use tauri_winrt_notification::Toast;
+    static REGISTERED: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
+    let registered = REGISTERED.get_or_init(|| {
+        let icon = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("icon.ico"))).filter(|i| i.is_file());
+        bca::platform::register_app_id(IDENTIFIER, "BC Agents", icon.as_deref())
+    });
+    let app_id = match registered {
+        Ok(()) => IDENTIFIER,
+        Err(e) => {
+            eprintln!("bca-app: {e}");
+            Toast::POWERSHELL_APP_ID
+        }
+    };
     let toast = |app_id: &str| {
         let (on_click, agent) = (handlers.on_click.clone(), agent.clone());
         Toast::new(app_id).title(&title).text1(&body).on_activated(move |_| {
@@ -298,7 +311,7 @@ pub fn send(agent: String, title: String, body: String, handlers: Handlers) -> R
             Ok(())
         })
     };
-    toast(IDENTIFIER)
+    toast(app_id)
         .show()
         .or_else(|_| toast(Toast::POWERSHELL_APP_ID).show())
         .map_err(|e| format!("notification for {agent} failed: {e}"))

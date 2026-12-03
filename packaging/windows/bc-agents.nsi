@@ -135,6 +135,11 @@ Section "Uninstall"
   ; Agents keep running in psmux; only the app and its CLI go.
   Delete "$SMPROGRAMS\${NAME}.lnk"
   DeleteRegKey HKCU "${UNINST_KEY}"
+  ; The notification app id the app registers for itself (bca::platform::register_app_id).
+  DeleteRegKey HKCU "Software\Classes\AppUserModelId\eu.bmlabs.bcagents"
+  ; The lid-mode recovery task, if lid mode was on (bca_app_core::lid, Windows).
+  nsExec::Exec 'schtasks.exe /Delete /TN "BC Agents lid recovery" /F'
+  Pop $0
   InitPluginsDir
   File "/oname=$PLUGINSDIR\userpath.ps1" "userpath.ps1"
   nsExec::Exec '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\userpath.ps1" -Remove "$INSTDIR\bin"'

@@ -1183,6 +1183,42 @@ pub fn local_utc_offset() -> i64 {
 }
 
 
+/// Windows: registers `id` as an AppUserModelID for the current user (`HKCU\Software\Classes\AppUserModelId\<id>`:
+/// its name and icon). Toasts sent under an id Windows does not know are dropped without an error; registered this
+/// way they show with the app's name and icon. The process keeps its own id: changing it after its window is up would
+/// split its taskbar button from the pinned shortcut. Elsewhere it does nothing.
+pub fn register_app_id(id: &str, name: &str, icon: Option<&Path>) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        #[link(name = "advapi32")]
+        unsafe extern "system" {
+            fn RegSetKeyValueW(key: isize, sub_key: *const u16, value: *const u16, kind: u32, data: *const u16, bytes: u32) -> i32;
+        }
+        const HKEY_CURRENT_USER: isize = 0x8000_0001u32 as i32 as isize;
+        const REG_SZ: u32 = 1;
+        let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+        let key = wide(&format!(r"Software\Classes\AppUserModelId\{id}"));
+        let mut values = vec![("DisplayName", name.to_string())];
+        if let Some(icon) = icon {
+            values.push(("IconUri", icon.to_string_lossy().into_owned()));
+        }
+        for (value, data) in values {
+            let (value, data) = (wide(value), wide(&data));
+            // SAFETY: every string is NUL-terminated and outlives the call; the size counts the NUL, in bytes.
+            let err = unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), value.as_ptr(), REG_SZ, data.as_ptr(), (data.len() * 2) as u32) };
+            if err != 0 {
+                return Err(format!("Could not register {id} for notifications (error {err})"));
+            }
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (id, name, icon);
+        Ok(())
+    }
+}
+
 /// A number naming this user, for per-user folders (Unix uid; Windows has none, so 0).
 pub fn user_id() -> u32 {
     #[cfg(unix)]
@@ -1262,6 +1298,19 @@ pub fn local_midnight(y: i32, m: i32, d: i32) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn an_app_id_is_registered_for_this_user() {
+        let id = format!("eu.bmlabs.bcagents.test{}", std::process::id());
+        register_app_id(&id, "BC Agents test", Some(Path::new(r"C:\x\icon.ico"))).unwrap();
+        let key = format!(r"HKCU\Software\Classes\AppUserModelId\{id}");
+        let out = command("reg.exe").args(["query", &key]).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        let _ = command("reg.exe").args(["delete", &key, "/f"]).output();
+        assert!(text.contains("DisplayName") && text.contains("BC Agents test"), "{text}");
+        assert!(text.contains(r"C:\x\icon.ico"), "{text}");
+    }
 
     #[test]
     fn window_editors_open_at_the_line_and_terminal_editors_are_skipped() {
