@@ -21,5 +21,8 @@ base64 = "0.22"
 vt100 = "0.16"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_System_Console"] }
+
 # Built on its own, outside the root workspace.
 [workspace]

@@ -883,6 +883,7 @@ mod tests {
 }
 
 /// The terminal's size, from the terminal this runs in.
+#[cfg(unix)]
 fn window_size() -> Option<(u16, u16)> {
     let mut size = libc::winsize { ws_row: 0, ws_col: 0, ws_xpixel: 0, ws_ypixel: 0 };
     // SAFETY: TIOCGWINSZ fills `size`, which lives for the call.
@@ -890,9 +891,102 @@ fn window_size() -> Option<(u16, u16)> {
     (ok && size.ws_col > 0 && size.ws_row > 0).then(|| (size.ws_col.min(512), size.ws_row.min(200)))
 }
 
+/// The console window's size (its visible part, not the scroll-back buffer).
+#[cfg(windows)]
+fn window_size() -> Option<(u16, u16)> {
+    use windows::Win32::System::Console::{CONSOLE_SCREEN_BUFFER_INFO, GetConsoleScreenBufferInfo, GetStdHandle, STD_OUTPUT_HANDLE};
+    let mut info = CONSOLE_SCREEN_BUFFER_INFO::default();
+    // SAFETY: the handle is this process's standard output; `info` lives for the call.
+    unsafe { GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE).ok()?, &mut info) }.ok()?;
+    let cols = (info.srWindow.Right - info.srWindow.Left + 1).max(0) as u16;
+    let rows = (info.srWindow.Bottom - info.srWindow.Top + 1).max(0) as u16;
+    (cols > 0 && rows > 0).then(|| (cols.min(512), rows.min(200)))
+}
+
+/// Resolves when this terminal's size changes: SIGWINCH on Unix; Windows has no such signal, so the console's
+/// size is looked at four times a second.
+struct Resizes {
+    #[cfg(unix)]
+    signal: tokio::signal::unix::Signal,
+    #[cfg(windows)]
+    last: Option<(u16, u16)>,
+}
+
+impl Resizes {
+    fn new() -> Result<Self> {
+        #[cfg(unix)]
+        return Ok(Resizes { signal: tokio::signal::unix::signal(tokio::signal::unix::SignalKind::window_change()).map_err(|e| e.to_string())? });
+        #[cfg(windows)]
+        return Ok(Resizes { last: window_size() });
+    }
+
+    async fn recv(&mut self) {
+        #[cfg(unix)]
+        {
+            self.signal.recv().await;
+        }
+        #[cfg(windows)]
+        loop {
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            let now = window_size();
+            if now != self.last {
+                self.last = now;
+                return;
+            }
+        }
+    }
+}
+
 /// Puts the terminal this runs in into raw mode (keys go through as typed, nothing echoed) and back when dropped.
+#[cfg(unix)]
 struct RawMode(Option<String>);
 
+/// Windows: the console's input and output modes as they were. Input goes raw with virtual-terminal sequences
+/// (arrows and the like arrive as the escape codes tmux expects); output interprets them.
+#[cfg(windows)]
+struct RawMode(Option<(u32, u32)>);
+
+#[cfg(windows)]
+impl RawMode {
+    fn enter() -> Self {
+        use windows::Win32::System::Console::{
+            CONSOLE_MODE, DISABLE_NEWLINE_AUTO_RETURN, ENABLE_PROCESSED_OUTPUT, ENABLE_VIRTUAL_TERMINAL_INPUT,
+            ENABLE_VIRTUAL_TERMINAL_PROCESSING, GetConsoleMode, GetStdHandle, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+            SetConsoleMode,
+        };
+        // SAFETY: plain console calls on this process's own standard handles.
+        unsafe {
+            let (Ok(input), Ok(output)) = (GetStdHandle(STD_INPUT_HANDLE), GetStdHandle(STD_OUTPUT_HANDLE)) else { return RawMode(None) };
+            let (mut was_in, mut was_out) = (CONSOLE_MODE::default(), CONSOLE_MODE::default());
+            if GetConsoleMode(input, &mut was_in).is_err() || GetConsoleMode(output, &mut was_out).is_err() {
+                return RawMode(None);
+            }
+            let _ = SetConsoleMode(input, ENABLE_VIRTUAL_TERMINAL_INPUT);
+            let _ = SetConsoleMode(output, ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING | DISABLE_NEWLINE_AUTO_RETURN);
+            RawMode(Some((was_in.0, was_out.0)))
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for RawMode {
+    fn drop(&mut self) {
+        use windows::Win32::System::Console::{CONSOLE_MODE, GetStdHandle, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetConsoleMode};
+        if let Some((was_in, was_out)) = self.0 {
+            // SAFETY: as in `enter`.
+            unsafe {
+                if let Ok(input) = GetStdHandle(STD_INPUT_HANDLE) {
+                    let _ = SetConsoleMode(input, CONSOLE_MODE(was_in));
+                }
+                if let Ok(output) = GetStdHandle(STD_OUTPUT_HANDLE) {
+                    let _ = SetConsoleMode(output, CONSOLE_MODE(was_out));
+                }
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
 impl RawMode {
     fn enter() -> Self {
         let stty = |args: &[&str]| std::process::Command::new("stty").args(args).stdin(std::process::Stdio::inherit()).output().ok();
@@ -904,6 +998,7 @@ impl RawMode {
     }
 }
 
+#[cfg(unix)]
 impl Drop for RawMode {
     fn drop(&mut self) {
         if let Some(saved) = &self.0 {
@@ -921,7 +1016,7 @@ async fn attach(mut link: Link, name: &str) -> Result<()> {
     link.send(json!({"op": "open", "name": name})).await?;
     let mut stdin = tokio::io::stdin();
     let mut stdout = tokio::io::stdout();
-    let mut resized = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::window_change()).map_err(|e| e.to_string())?;
+    let mut resized = Resizes::new()?;
     let mut keys = vec![0u8; 8192];
     let resize = |cols: u16, rows: u16| json!({"op": "input", "data": json!({"type": "resize", "cols": cols, "rows": rows}).to_string()});
     loop {

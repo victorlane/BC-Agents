@@ -8,6 +8,7 @@
 //!   bound to 127.0.0.1 and never trusts Tailscale's headers: a local program could set them there, not on the socket.
 //! - **Local network:** the port is bound to every interface and the access code is needed, as before.
 //! - **Off:** loopback only.
+#![cfg_attr(windows, allow(dead_code))] // Windows serves no tailnet socket (server::serve_tailnet).
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -144,6 +145,9 @@ pub fn set(home: &Path, mode: Mode) -> crate::Result<Exposure> {
         withdraw(&old, &socket)?;
     }
     let exposure = match mode {
+        Mode::Tailnet if cfg!(windows) => {
+            return Err("Tailnet exposure is not available on Windows: Tailscale Serve proxies to a Unix socket. Use bca remote expose lan, or the relay.".into());
+        }
         Mode::Tailnet => {
             let tailscale = tailscale().ok_or("The tailscale command was not found: install Tailscale first.")?;
             let me = parse_status(&run(&tailscale, &["status", "--json"])?)?;

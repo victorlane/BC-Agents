@@ -104,7 +104,12 @@ fn link_names_the_running_gateway_s_port() {
     };
     assert_ne!(port, 3842);
     let running = link(&app);
-    let _ = Command::new("kill").args(["-TERM", &serve.id().to_string()]).status();
+    // Windows has no SIGTERM to send; the test only needs it gone.
+    if cfg!(unix) {
+        let _ = Command::new("kill").args(["-TERM", &serve.id().to_string()]).status();
+    } else {
+        let _ = serve.kill();
+    }
     let _ = serve.wait();
     assert!(stdout(&running).contains(&format!("Management page on this Mac: http://127.0.0.1:{port}")), "{}", stdout(&running));
     let _ = std::fs::remove_dir_all(&base);

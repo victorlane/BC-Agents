@@ -186,8 +186,9 @@ pub fn join_state(request: &JoinRequest) -> Result<JoinOutcome, String> {
 /// installs it, else the PATH.
 pub fn remote_bin() -> Option<PathBuf> {
     let beside = Some(crate::remote::runtime().0);
-    let installed = bca::platform::home_dir().join(".bca/remote/bin/bca-remote");
-    let on_path = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).map(|d| d.join("bca-remote")).collect::<Vec<_>>()).unwrap_or_default();
+    let file = format!("bca-remote{}", std::env::consts::EXE_SUFFIX);
+    let installed = bca::platform::home_dir().join(".bca/remote/bin").join(&file);
+    let on_path = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).map(|d| d.join(&file)).collect::<Vec<_>>()).unwrap_or_default();
     beside.into_iter().chain([installed]).chain(on_path).find(|p| p.is_file())
 }
 

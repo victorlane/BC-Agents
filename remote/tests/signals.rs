@@ -1,5 +1,7 @@
 //! `serve` and `relay` stop cleanly on SIGTERM (how launchd and Docker stop them), not only on Ctrl-C.
 //! Each run uses its own temporary home and a free local port; nothing touches ~/.bca.
+//! Unix only: Windows has no SIGTERM.
+#![cfg(unix)]
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};

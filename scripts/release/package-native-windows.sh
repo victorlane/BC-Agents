@@ -14,9 +14,16 @@ stage="$dist/windows-stage"
 
 cargo build --locked --release --manifest-path "$root/Cargo.toml" -p bca-ui --bin bc-agents
 cargo build --locked --release --manifest-path "$root/Cargo.toml" --bin bca
+# The remote gateway (Machines, phone access) is its own crate with its own lock file and target folder, as on macOS.
+remote_target=${BCA_REMOTE_TARGET_DIR:-"$root/remote/target"}
+cargo build --locked --release --manifest-path "$root/remote/Cargo.toml" --target-dir "$remote_target"
+if [ ! -d "$root/remote/client/node_modules" ]; then npm --prefix "$root/remote/client" ci; fi
+npm --prefix "$root/remote/client" run build
 
-rm -rf "$stage"; mkdir -p "$stage"
+rm -rf "$stage"; mkdir -p "$stage/remote"
 cp "$target/release/bc-agents.exe" "$target/release/bca.exe" "$root/packaging/icons/icon.ico" "$stage/"
+cp "$remote_target/release/bca-remote.exe" "$stage/remote/"
+cp -R "$root/remote/web-dist" "$stage/remote/web"
 
 makensis=${MAKENSIS:-}
 if [ -z "$makensis" ]; then

@@ -58,12 +58,15 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 Var Update
 
 ; Put a file in place even while the old one runs: move the old one aside, then copy.
-!macro Replace NAME
+!macro ReplaceFrom FROM NAME
   Delete "$OUTDIR\${NAME}.old"
   ${If} ${FileExists} "$OUTDIR\${NAME}"
     Rename "$OUTDIR\${NAME}" "$OUTDIR\${NAME}.old"
   ${EndIf}
-  File "${SRC}\${NAME}"
+  File "${FROM}\${NAME}"
+!macroend
+!macro Replace NAME
+  !insertmacro ReplaceFrom "${SRC}" "${NAME}"
 !macroend
 
 Function .onInit
@@ -91,6 +94,13 @@ Section "Install"
   File "${SRC}\icon.ico"
   SetOutPath "$INSTDIR\bin"
   !insertmacro Replace "bca.exe"
+  ; The remote gateway (Machines, phone access): <install dir>\remote\bca-remote.exe and its web pages beside it,
+  ; where bca_app_core::remote::runtime and `bca remote` look. The old pages go, so none outlive their gateway.
+  SetOutPath "$INSTDIR\remote"
+  !insertmacro ReplaceFrom "${SRC}\remote" "bca-remote.exe"
+  RMDir /r "$INSTDIR\remote\web"
+  SetOutPath "$INSTDIR\remote\web"
+  File /r "${SRC}\remote\web\*.*"
   SetOutPath "$INSTDIR"
 
   WriteUninstaller "$INSTDIR\uninstall.exe"
