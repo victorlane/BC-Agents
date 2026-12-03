@@ -37,6 +37,23 @@ pub fn save(home: &Path, settings: &UiSettings) -> Result<(), String> {
     bca::app_session::write_atomic(&home.join(FILE), &text)
 }
 
+/// Saves `appearance` and repaints the window in it.
+pub fn apply_appearance(home: &Path, appearance: Appearance, window: &mut gpui::Window, cx: &mut gpui::App) -> Result<(), String> {
+    let mut settings = load(home);
+    settings.appearance = appearance;
+    let saved = save(home, &settings);
+    crate::theme::install(theme_mode(appearance), cx);
+    window.refresh();
+    saved
+}
+
+pub fn theme_mode(appearance: Appearance) -> gpui_component::ThemeMode {
+    match appearance {
+        Appearance::Light => gpui_component::ThemeMode::Light,
+        Appearance::Dark => gpui_component::ThemeMode::Dark,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

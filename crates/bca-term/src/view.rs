@@ -288,6 +288,17 @@ impl TerminalView {
         }
     }
 
+    /// Selects everything: the scrollback and the screen (Edit > Select All).
+    pub fn select_all(&mut self, cx: &mut Context<Self>) {
+        let mut term = self.session.term().lock();
+        let (top, bottom, last) = (term.topmost_line(), term.bottommost_line(), term.last_column());
+        let mut selection = Selection::new(SelectionType::Simple, GridPoint::new(top, Column(0)), Side::Left);
+        selection.update(GridPoint::new(bottom, last), Side::Right);
+        term.selection = Some(selection);
+        drop(term);
+        cx.notify();
+    }
+
     pub fn clear_selection(&mut self, cx: &mut Context<Self>) {
         if self.session.term().lock().selection.take().is_some() {
             cx.notify();

@@ -17,6 +17,8 @@ pub enum PageEvent {
     Refresh,
     /// Something to tell the user in the workspace's error line.
     Error(String),
+    /// Close the page with this key (it is done: the first-run guide after Start or Skip).
+    Close(&'static str),
 }
 
 pub const WARNING: u32 = 0xc2410c;

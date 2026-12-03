@@ -3,7 +3,9 @@
 # package BC-Agents_<version>_aarch64.app.tar.gz + .sig (bca_app_core::update).
 #   bash scripts/release/package-native-mac.sh
 # Signing: BCA_RELEASE_IDENTITY ("-" or unset = ad-hoc); with a Developer ID identity and
-# BCA_NOTARY_KEY / BCA_NOTARY_KEY_ID / BCA_NOTARY_ISSUER the app is notarized and stapled.
+# BCA_NOTARY_KEY / BCA_NOTARY_KEY_ID / BCA_NOTARY_ISSUER the Computer Use helper and the app are notarized and stapled.
+# The app carries the Computer Use helper (Contents/Resources/helpers): `bca computer install` copies it to
+# ~/Applications, and the app replaces an installed older copy after an update (bca_app_core::update::sync_computer_helper).
 set -euo pipefail
 [ "$(uname -s)" = Darwin ] || { echo 'Build on a Mac.' >&2; exit 1; }
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -13,6 +15,17 @@ target=${CARGO_TARGET_DIR:-"$root/target"}
 dist="$root/dist"
 app="$dist/BC Agents.app"
 identity=${BCA_RELEASE_IDENTITY:--}
+helper_name="BC Agents Computer Use.app"
+# A Developer ID identity names its team: the app is built knowing it (the helper sync may move an installed helper
+# from the old BC Agents Release Signing certificate to this team's signature, and only to this team's), and the
+# signatures get Apple's secure timestamp.
+team=""
+if [[ $identity =~ ^Developer\ ID\ Application:.*\(([A-Z0-9]{10})\)$ ]]; then team=${BASH_REMATCH[1]}; fi
+if [ -n "$team" ]; then export BCA_APPLE_TEAM_ID="$team" BCA_SIGN_TIMESTAMP=1; else unset BCA_APPLE_TEAM_ID BCA_SIGN_TIMESTAMP; fi
+
+notarize() { # <zip>: submit and wait
+  xcrun notarytool submit "$1" --key "$BCA_NOTARY_KEY" --key-id "$BCA_NOTARY_KEY_ID" --issuer "$BCA_NOTARY_ISSUER" --wait
+}
 
 cargo build --locked --release --manifest-path "$root/Cargo.toml" -p bca-ui --bin bc-agents
 cargo build --locked --release --manifest-path "$root/Cargo.toml" --bin bca
@@ -21,7 +34,20 @@ cargo build --locked --release --manifest-path "$root/remote/Cargo.toml" --targe
 npm --prefix "$root/remote/client" ci --no-audit --no-fund
 npm --prefix "$root/remote/client" run build
 
-rm -rf "$app"; mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/bin"
+# The Computer Use helper, signed with the same identity (a notarized one stapled before it is copied, so the copy in
+# the app and an installed one are the same bytes).
+helper="$root/target/computer-use.noindex/$helper_name"
+BCA_SIGNING_IDENTITY="$identity" bash "$root/native/computer-use-macos/build-app.sh" >/dev/null
+if [ -n "${BCA_NOTARY_KEY:-}" ]; then
+  mkdir -p "$dist"
+  helper_zip="$dist/notarize-helper.zip"
+  ditto -c -k --keepParent --norsrc "$helper" "$helper_zip"
+  notarize "$helper_zip"
+  rm -f "$helper_zip"
+  xcrun stapler staple "$helper"
+fi
+
+rm -rf "$app"; mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/bin" "$app/Contents/Resources/helpers"
 cp "$target/release/bc-agents" "$app/Contents/MacOS/bc-agents"
 cp "$target/release/bca" "$app/Contents/Resources/bin/bca"
 # The gateway and its web panel where the app looks for them (bca_app_core::remote::runtime): Remote Access,
@@ -30,6 +56,8 @@ mkdir -p "$app/Contents/Resources/remote"
 cp "$root/remote/target/release/bca-remote" "$app/Contents/Resources/remote/bca-remote"
 cp -R "$root/remote/web-dist" "$app/Contents/Resources/remote/web"
 cp "$root/packaging/icons/icon.icns" "$app/Contents/Resources/icon.icns"
+ditto "$helper" "$app/Contents/Resources/helpers/$helper_name"
+[ -x "$app/Contents/Resources/helpers/$helper_name/Contents/MacOS/bca-computer-use-macos" ]
 # A self-contained tmux (bca finds it at Resources/bin/tmux), on Apple Silicon.
 if [ "$arch" = aarch64 ]; then
   tmux=$(bash "$root/scripts/build-tmux.sh" | tail -1)
@@ -54,20 +82,23 @@ cat > "$app/Contents/Info.plist" <<PLIST
 PLIST
 
 timestamp=--timestamp=none
-[[ $identity =~ ^Developer\ ID\ Application: ]] && timestamp=--timestamp
+[ -n "$team" ] && timestamp=--timestamp
+# Inside out, and never --deep: the helper keeps its own (stapled) signature.
+for f in "$app/Contents/Resources/bin/"* "$app/Contents/Resources/remote/bca-remote"; do
+  /usr/bin/codesign --force --sign "$identity" --options runtime "$timestamp" "$f"
+done
 if [ "$identity" != - ]; then
-  for f in "$app/Contents/Resources/bin/"* "$app/Contents/Resources/remote/bca-remote"; do /usr/bin/codesign --force --sign "$identity" --options runtime "$timestamp" "$f"; done
   /usr/bin/codesign --force --sign "$identity" --options runtime "$timestamp" \
     --entitlements "$root/packaging/macos/BCAgents.entitlements" "$app"
 else
-  /usr/bin/codesign --force --deep --sign - "$app"
+  /usr/bin/codesign --force --sign - "$app"
 fi
 /usr/bin/codesign --verify --deep --strict "$app"
 
 if [ -n "${BCA_NOTARY_KEY:-}" ]; then
   zip="$dist/notarize.zip"
   ditto -c -k --keepParent --norsrc "$app" "$zip"
-  xcrun notarytool submit "$zip" --key "$BCA_NOTARY_KEY" --key-id "$BCA_NOTARY_KEY_ID" --issuer "$BCA_NOTARY_ISSUER" --wait
+  notarize "$zip"
   rm -f "$zip"
   xcrun stapler staple "$app"
 fi

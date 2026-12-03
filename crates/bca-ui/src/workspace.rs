@@ -34,6 +34,10 @@ pub enum PageKind {
     Remote,
     Machines,
     Memory,
+    Settings,
+    Welcome,
+    Checklist,
+    FindProjects,
 }
 
 impl PageKind {
@@ -44,6 +48,10 @@ impl PageKind {
             PageKind::Remote => "page:remote",
             PageKind::Memory => "page:memory",
             PageKind::Machines => "page:machines",
+            PageKind::Settings => "page:settings",
+            PageKind::Welcome => crate::welcome::KEY,
+            PageKind::Checklist => "page:checklist",
+            PageKind::FindProjects => crate::findprojects::KEY,
         }
     }
 
@@ -54,6 +62,10 @@ impl PageKind {
             PageKind::Remote => "Remote Access",
             PageKind::Memory => "Memory",
             PageKind::Machines => "Machines",
+            PageKind::Settings => "Settings",
+            PageKind::Welcome => "Welcome",
+            PageKind::Checklist => "Setup Checklist",
+            PageKind::FindProjects => "Find Projects",
         }
     }
 
@@ -64,6 +76,10 @@ impl PageKind {
             PageKind::Remote => "monitor-smartphone",
             PageKind::Memory => "brain",
             PageKind::Machines => "server",
+            PageKind::Settings => "settings",
+            PageKind::Welcome => "hand",
+            PageKind::Checklist => "clipboard-check",
+            PageKind::FindProjects => "folder-search",
         }
     }
 }
@@ -78,7 +94,7 @@ enum SwitcherCommand {
 }
 
 /// The switcher's Commands group: label, icon, what it does.
-const SWITCHER_COMMANDS: [(&str, &str, SwitcherCommand); 8] = [
+const SWITCHER_COMMANDS: [(&str, &str, SwitcherCommand); 10] = [
     ("New Task…", "plus", SwitcherCommand::NewTask),
     ("Preview File…", "file-search", SwitcherCommand::PreviewFile),
     ("Progress", "list-checks", SwitcherCommand::Page(PageKind::Progress)),
@@ -87,6 +103,8 @@ const SWITCHER_COMMANDS: [(&str, &str, SwitcherCommand); 8] = [
     ("Remote Access", "monitor-smartphone", SwitcherCommand::Page(PageKind::Remote)),
     ("Memory", "brain", SwitcherCommand::Page(PageKind::Memory)),
     ("Machines", "server", SwitcherCommand::Page(PageKind::Machines)),
+    ("Setup Checklist", "clipboard-check", SwitcherCommand::Page(PageKind::Checklist)),
+    ("Find Projects…", "folder-search", SwitcherCommand::Page(PageKind::FindProjects)),
 ];
 
 struct OpenTab {
@@ -370,6 +388,11 @@ impl Workspace {
                 self.error = Some(e.clone().into());
                 cx.notify();
             }
+            PageEvent::Close(key) => {
+                if let Some(i) = self.tabs.iter().position(|t| t.agent == *key) {
+                    self.close_tab(i, cx);
+                }
+            }
         }
     }
 
@@ -398,6 +421,27 @@ impl Workspace {
             PageKind::Memory => cx.new(|cx| crate::memory::MemoryPage::new(core, window, cx)).into(),
             PageKind::Machines => {
                 let page = cx.new(|cx| crate::machines::MachinesPage::new(core, window, cx));
+                cx.subscribe_in(&page, window, |ws, _, e, window, cx| ws.on_page_event(e, window, cx)).detach();
+                page.into()
+            }
+            PageKind::Settings => {
+                let page = cx.new(|cx| crate::preferences::SettingsPage::new(core, self.updater.clone(), cx));
+                cx.subscribe_in(&page, window, |ws, _, e, window, cx| ws.on_page_event(e, window, cx)).detach();
+                page.into()
+            }
+            PageKind::Welcome => {
+                let page = cx.new(|cx| crate::welcome::WelcomePage::new(core, cx));
+                cx.subscribe_in(&page, window, |ws, _, e, window, cx| ws.on_page_event(e, window, cx)).detach();
+                page.into()
+            }
+            PageKind::Checklist => {
+                let page = cx.new(|cx| crate::setupcheck::ChecklistPage::new(core, cx));
+                cx.subscribe_in(&page, window, |ws, _, e, window, cx| ws.on_page_event(e, window, cx)).detach();
+                page.into()
+            }
+            PageKind::FindProjects => {
+                let known = self.all_projects().map(|p| p.path.clone()).collect();
+                let page = cx.new(|cx| crate::findprojects::FindProjectsPage::new(core, known, cx));
                 cx.subscribe_in(&page, window, |ws, _, e, window, cx| ws.on_page_event(e, window, cx)).detach();
                 page.into()
             }
@@ -487,6 +531,26 @@ impl Workspace {
             other => other,
         };
         cx.notify();
+    }
+
+    /// ⌘W / Ctrl+Shift+W: closes the tab in front; its agent keeps running.
+    pub fn close_active_tab(&mut self, cx: &mut Context<Self>) {
+        if let Some(i) = self.active {
+            self.close_tab(i, cx);
+        }
+    }
+
+    /// ⌘T / Ctrl+Shift+T: the New Task sheet for the project of the conversation in front.
+    pub fn add_agent_here(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let agent = self.active.and_then(|a| self.tabs.get(a)).map(|t| t.agent.clone());
+        let project = agent.and_then(|agent| {
+            self.all_projects().find(|p| p.conversations.iter().any(|c| c.agent == agent)).map(|p| p.path.clone())
+        });
+        self.open_new_task(project, window, cx);
+    }
+
+    pub fn check_for_updates(&mut self, cx: &mut Context<Self>) {
+        self.updater.update(cx, |u, cx| u.check_now(cx));
     }
 
     // ---- Projects ------------------------------------------------------------------------------------------------
@@ -899,6 +963,14 @@ impl Workspace {
             list = list.child(
                 div().p(px(12.)).text_color(theme.muted_foreground).child("No projects yet. Start a task to add one."),
             );
+            list = list.child(
+                div()
+                    .id("find-projects")
+                    .px(px(12.))
+                    .text_color(theme.primary)
+                    .child("Find Projects…")
+                    .on_click(cx.listener(|ws, _, window, cx| ws.open_page(PageKind::FindProjects, window, cx))),
+            );
         }
         if let Some(waiting) = self.waiting_section(cx) {
             list = list.child(waiting);
@@ -965,17 +1037,9 @@ impl Workspace {
     }
 
     fn set_appearance(&mut self, appearance: crate::settings::Appearance, window: &mut Window, cx: &mut Context<Self>) {
-        let mut settings = crate::settings::load(&self.core.cfg.home);
-        settings.appearance = appearance;
-        if let Err(e) = crate::settings::save(&self.core.cfg.home, &settings) {
+        if let Err(e) = crate::settings::apply_appearance(&self.core.cfg.home, appearance, window, cx) {
             self.error = Some(e.into());
         }
-        let mode = match appearance {
-            crate::settings::Appearance::Light => gpui_component::ThemeMode::Light,
-            crate::settings::Appearance::Dark => gpui_component::ThemeMode::Dark,
-        };
-        crate::theme::install(mode, cx);
-        window.refresh();
         cx.notify();
     }
 
@@ -1015,7 +1079,22 @@ impl Workspace {
                         let _ = this.update(cx, |ws, cx| ws.set_permissions(p, cx));
                     })
                 };
-                menu.item(PopupMenuItem::label("Appearance"))
+                let settings = {
+                    let this = this.clone();
+                    PopupMenuItem::new("Settings…").on_click(move |_, window, cx| {
+                        let _ = this.update(cx, |ws, cx| ws.open_page(PageKind::Settings, window, cx));
+                    })
+                };
+                let checklist = {
+                    let this = this.clone();
+                    PopupMenuItem::new("Setup Checklist…").on_click(move |_, window, cx| {
+                        let _ = this.update(cx, |ws, cx| ws.open_page(PageKind::Checklist, window, cx));
+                    })
+                };
+                menu.item(settings)
+                    .item(checklist)
+                    .item(PopupMenuItem::separator())
+                    .item(PopupMenuItem::label("Appearance"))
                     .item(look("Light", Appearance::Light))
                     .item(look("Dark", Appearance::Dark))
                     .item(PopupMenuItem::separator())
@@ -1105,7 +1184,15 @@ impl Workspace {
                             .text_color(theme.muted_foreground)
                             .child("Pick a conversation in the sidebar, or start a task with the + button. Agents found on this computer:"),
                     )
-                    .child(rows),
+                    .child(rows)
+                    .child(h_flex().child(crate::page::button(
+                        "open-checklist",
+                        "Setup Checklist…",
+                        crate::page::Look::Plain,
+                        true,
+                        cx,
+                        cx.listener(|ws, _, window, cx| ws.open_page(PageKind::Checklist, window, cx)),
+                    ))),
             )
             .into_any_element()
     }
@@ -1153,7 +1240,7 @@ impl Workspace {
         }
         let body: AnyElement = match self.active.and_then(|i| self.tabs.get(i)) {
             Some(OpenTab { view: TabView::Terminal(view), .. }) => {
-                div().flex_1().m(px(10.)).rounded(px(10.)).overflow_hidden().child(view.clone()).into_any_element()
+                crate::menu::terminal_edit(div().flex_1().m(px(10.)).rounded(px(10.)).overflow_hidden(), view).child(view.clone()).into_any_element()
             }
             Some(OpenTab { view: TabView::Page(view), .. }) => div().flex_1().min_h_0().child(view.clone()).into_any_element(),
             None => self.get_started(cx),
@@ -1222,7 +1309,14 @@ impl Workspace {
                     .item(timer("For 1 Hour", Some(60)))
                     .item(timer("For 2 Hours", Some(120)))
                     .item(timer("For 4 Hours", Some(240)))
+                    .item(timer("For 8 Hours", Some(480)))
                     .item(timer("Indefinitely", None))
+                    .when(cfg!(target_os = "macos"), |menu| {
+                        let this = this.clone();
+                        menu.item(PopupMenuItem::separator()).item(PopupMenuItem::new("Run with the Lid Closed…").on_click(move |_, window, cx| {
+                            let _ = this.update(cx, |ws, cx| ws.open_page(PageKind::Settings, window, cx));
+                        }))
+                    })
             });
         h_flex()
             .h(px(28.))

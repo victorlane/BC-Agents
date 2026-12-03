@@ -12,10 +12,14 @@
 //!
 //! Every package is checked against the release key (the same minisign key the Tauri app's updater uses) before
 //! it runs or replaces anything. Installing restarts the app; agents keep running in tmux/psmux meanwhile.
+//!
+//! On macOS the app carries the Computer Use helper; after an update it replaces an installed older copy
+//! ([`sync_computer_helper`]).
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::time::Duration;
 
 /// The release feed the native app reads; `BCA_UPDATE_ENDPOINT` replaces it (tests).
@@ -225,11 +229,25 @@ pub fn install(package: &Path) -> Result<(), String> {
 const BACKGROUND_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 
 fn stamp(home: &Path) -> PathBuf {
-    home.join("app").join("update-checked")
+    home.join("update-checked")
 }
 
-/// True when the quiet launch check is due (once a day), and records that it ran.
+/// `"update_check": false` in the app's `settings.json` turns the quiet launch check off; Check for Updates… still
+/// asks the feed.
+fn background_enabled(home: &Path) -> bool {
+    std::fs::read_to_string(home.join("settings.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|settings| settings["update_check"].as_bool())
+        .unwrap_or(true)
+}
+
+/// True when the quiet launch check is due (once a day, unless turned off), and records that it ran. `home` is the
+/// app's home (`~/.bca/app`).
 pub fn background_due(home: &Path) -> bool {
+    if !background_enabled(home) {
+        return false;
+    }
     let path = stamp(home);
     let fresh = std::fs::metadata(&path)
         .and_then(|m| m.modified())
@@ -246,9 +264,262 @@ pub fn background_due(home: &Path) -> bool {
     true
 }
 
+// ---- Computer Use helper ----------------------------------------------------------------------------------------
+
+const HELPER: &str = "BC Agents Computer Use.app";
+const HELPER_ID: &str = "eu.bmlabs.bcagents.computer-use";
+/// Helpers from the releases signed with BC Agents' own "BC Agents Release Signing" certificate (0.4.1 to the last
+/// release before notarization) are tied to this certificate.
+const OLD_RELEASE_LEAF: &str = "656f84a16146cebd29c641a87c361defa0c45e53";
+/// The Apple Developer team whose Developer ID signs this build (package-native-mac.sh exports it when it signs with
+/// one). Only then may an installed helper move from the old certificate to this team's signature.
+const APPLE_TEAM: Option<&str> = option_env!("BCA_APPLE_TEAM_ID");
+
+/// The `.app` an executable at `X.app/Contents/MacOS/<name>` belongs to.
+fn bundle_of(exe: &Path) -> Option<PathBuf> {
+    let macos = exe.parent()?;
+    let contents = macos.parent()?;
+    let app = contents.parent()?;
+    (macos.file_name()? == "MacOS" && contents.file_name()? == "Contents" && app.extension()? == "app").then(|| app.to_path_buf())
+}
+
+/// A packaged BC Agents.app carries the Computer Use helper built with it (`Contents/Resources/helpers`). When the
+/// person installed the helper (`~/Applications/BC Agents Computer Use.app`) and it differs from the one inside this
+/// app, it is replaced, so an update brings the helper along; the previous copy is kept in
+/// `~/.bca/computer/backups/app-update-*`. Only a helper with the same designated requirement (same certificate and
+/// identifier) is replaced: macOS then keeps its Accessibility and Screen Recording permissions. The one exception
+/// is the move to Apple's Developer ID: a helper signed with the old BC Agents Release Signing certificate is replaced
+/// by one signed by this build's own team, once. Answers what to tell the person: after that move (macOS asks for
+/// both permissions again), and when the helper should have been updated and could not be. `cli` is the `bca` that
+/// stops the running helper first. Blocking (codesign, `bca computer stop`); run it off the UI thread at start.
+pub fn sync_computer_helper(cli: &str) -> Option<String> {
+    let exe = std::env::current_exe().ok()?;
+    let bundled = bundle_of(&exe)?.join("Contents/Resources/helpers").join(HELPER);
+    let installed = installed_helper();
+    match sync_helper(&bundled, &installed, &computer_home(), cli) {
+        Ok(Some(Replaced { backup, new_signature: false })) => {
+            eprintln!("bc-agents: updated {} (previous copy in {})", installed.display(), backup.display());
+            None
+        }
+        Ok(Some(Replaced { backup, new_signature: true })) => {
+            eprintln!("bc-agents: moved {} to the Developer ID signature (previous copy in {})", installed.display(), backup.display());
+            Some("The Computer Use helper now carries Apple's notarized signature, so macOS treats it as a new app: the next time you use Computer Use, turn Accessibility and Screen Recording back on for BC Agents Computer Use in System Settings > Privacy & Security (remove the old entry with the minus button first). This happens once; later updates keep them.".into())
+        }
+        Ok(None) => None,
+        Err(e) => {
+            eprintln!("bc-agents: Computer Use helper not updated: {e}");
+            Some(format!(
+                "The Computer Use helper was not updated with BC Agents ({e}). Replace {} with the one from the same version's download, or run bca computer install after removing it.",
+                installed.display()
+            ))
+        }
+    }
+}
+
+/// Where `bca computer` looks for the helper (`BCA_COMPUTER_HELPER` is its executable).
+fn installed_helper() -> PathBuf {
+    if let Some(exe) = std::env::var_os("BCA_COMPUTER_HELPER").map(PathBuf::from)
+        && let Some(app) = exe.parent().and_then(Path::parent).and_then(Path::parent)
+    {
+        return app.to_path_buf();
+    }
+    PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Applications").join(HELPER)
+}
+
+fn computer_home() -> PathBuf {
+    std::env::var_os("BCA_COMPUTER_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".bca/computer"))
+}
+
+#[derive(Debug, PartialEq)]
+struct Replaced {
+    /// The folder holding the previous copy.
+    backup: PathBuf,
+    /// The helper moved from the old certificate to the Developer ID one: macOS asks for its permissions again.
+    new_signature: bool,
+}
+
+/// `Ok(Some(_))` after a replacement; `Ok(None)` when there is nothing to do.
+fn sync_helper(bundled: &Path, installed: &Path, computer_home: &Path, cli: &str) -> Result<Option<Replaced>, String> {
+    if !bundled.is_dir() || !installed.is_dir() || same_helper(bundled, installed) {
+        return Ok(None);
+    }
+    let new_signature = match (designated(bundled), designated(installed)) {
+        (Ok(a), Ok(b)) if a == b => false,
+        _ if moves_to_developer_id(bundled, installed, APPLE_TEAM) => true,
+        // Another signature (a local build, an old ad-hoc copy): replacing it would cost the person their
+        // permissions, so it is left to them.
+        _ => return Ok(None),
+    };
+    let parent = installed.parent().ok_or("no folder")?;
+    let stage = parent.join(format!(".bca-computer-update.{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&stage);
+    std::fs::create_dir_all(&stage).map_err(|e| e.to_string())?;
+    let result = (|| {
+        let staged = stage.join(HELPER);
+        run(bca::platform::command("/usr/bin/ditto").arg(bundled).arg(&staged))?;
+        run(bca::platform::command("/usr/bin/codesign").args(["--verify", "--deep", "--strict"]).arg(&staged))?;
+        // The copy that is about to be installed, checked again (the bundled one could change in between).
+        if new_signature && !APPLE_TEAM.and_then(developer_id_requirement).is_some_and(|r| satisfies(&staged, &r)) {
+            return Err("the new helper is not signed by this build's Apple team".into());
+        }
+        // The bridge runs the old helper until stopped; the next `bca computer` starts the new one.
+        run(bca::platform::command(cli).args(["computer", "stop"]))?;
+        let backups = computer_home.join("backups");
+        std::fs::create_dir_all(&backups).map_err(|e| e.to_string())?;
+        // One previous copy is kept; older ones this app made are removed.
+        for old in std::fs::read_dir(&backups).map_err(|e| e.to_string())?.flatten() {
+            if old.file_name().to_string_lossy().starts_with("app-update-") {
+                let _ = std::fs::remove_dir_all(old.path());
+            }
+        }
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let backup = backups.join(format!("app-update-{now}"));
+        std::fs::create_dir_all(&backup).map_err(|e| e.to_string())?;
+        let kept = backup.join(HELPER);
+        std::fs::rename(installed, &kept).map_err(|e| e.to_string())?;
+        if let Err(e) = std::fs::rename(&staged, installed) {
+            let _ = std::fs::rename(&kept, installed);
+            return Err(e.to_string());
+        }
+        Ok(backup)
+    })();
+    let _ = std::fs::remove_dir_all(&stage);
+    result.map(|backup| Some(Replaced { backup, new_signature }))
+}
+
+/// The one change of signature that is allowed: the installed helper is the old BC Agents Release Signing build and
+/// the bundled one is signed with Apple's Developer ID by `team`, the team this app was built for. Both are checked
+/// by codesign against pinned requirements, not taken from what the helpers say about themselves.
+fn moves_to_developer_id(bundled: &Path, installed: &Path, team: Option<&str>) -> bool {
+    let Some(new) = team.and_then(developer_id_requirement) else { return false };
+    satisfies(installed, &old_release_requirement()) && satisfies(bundled, &new)
+}
+
+fn old_release_requirement() -> String {
+    format!("identifier \"{HELPER_ID}\" and certificate leaf = H\"{OLD_RELEASE_LEAF}\"")
+}
+
+/// A Developer ID Application signature of `team` (Apple's anchor, Apple's Developer ID intermediate and leaf
+/// markers); `None` for anything that is not a ten-character team id.
+fn developer_id_requirement(team: &str) -> Option<String> {
+    (team.len() == 10 && team.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())).then(|| {
+        format!(
+            "identifier \"{HELPER_ID}\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists \
+             and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"{team}\""
+        )
+    })
+}
+
+/// Whether `app` has a valid signature that meets `requirement`.
+fn satisfies(app: &Path, requirement: &str) -> bool {
+    bca::platform::command("/usr/bin/codesign")
+        .args(["--verify", "--strict"])
+        .arg(format!("-R={requirement}"))
+        .arg(app)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+fn run(command: &mut Command) -> Result<(), String> {
+    let out = command.stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
+    if out.status.success() {
+        return Ok(());
+    }
+    Err(format!("{:?}: {}", command.get_program(), String::from_utf8_lossy(&out.stderr).trim()))
+}
+
+/// Same executable, Info.plist and signature seal: the same build.
+fn same_helper(a: &Path, b: &Path) -> bool {
+    ["Contents/MacOS/bca-computer-use-macos", "Contents/Info.plist", "Contents/_CodeSignature/CodeResources"].iter().all(|rel| {
+        matches!((std::fs::read(a.join(rel)), std::fs::read(b.join(rel))), (Ok(x), Ok(y)) if x == y)
+    })
+}
+
+/// The designated requirement macOS ties the helper's permissions to.
+fn designated(app: &Path) -> Result<String, String> {
+    let out = bca::platform::command("/usr/bin/codesign").args(["-d", "-r-"]).arg(app).output().map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err("unsigned".into());
+    }
+    let text = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+    parse_designated(&text).ok_or_else(|| "no designated requirement".into())
+}
+
+fn parse_designated(text: &str) -> Option<String> {
+    text.lines()
+        .find_map(|l| l.strip_prefix("designated => "))
+        .map(|r| r.trim().to_string())
+        // An ad-hoc signature's requirement is its own hash: no other build can match it.
+        .filter(|r| !r.starts_with("cdhash "))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_executable_inside_an_app_bundle_has_one() {
+        let exe = Path::new("/Users/a/Applications/BC Agents.app/Contents/MacOS/bc-agents");
+        assert_eq!(bundle_of(exe), Some(PathBuf::from("/Users/a/Applications/BC Agents.app")));
+        assert_eq!(bundle_of(Path::new("/repo/target/release/bc-agents")), None);
+        assert_eq!(bundle_of(Path::new("/x/BC Agents.app/Contents/Resources/bin/bca")), None);
+    }
+
+    #[test]
+    fn ad_hoc_helpers_never_match() {
+        let signed = "Executable=/x\ndesignated => identifier \"eu.bmlabs.bcagents.computer-use\" and certificate leaf = H\"ab\"\n";
+        assert_eq!(parse_designated(signed).as_deref(), Some("identifier \"eu.bmlabs.bcagents.computer-use\" and certificate leaf = H\"ab\""));
+        assert_eq!(parse_designated("designated => cdhash H\"0123\""), None);
+        assert_eq!(parse_designated("nothing"), None);
+    }
+
+    #[test]
+    fn only_a_developer_id_team_may_take_over_the_old_certificate() {
+        assert_eq!(
+            developer_id_requirement("AB12CD34EF").as_deref(),
+            Some("identifier \"eu.bmlabs.bcagents.computer-use\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"AB12CD34EF\"")
+        );
+        for bad in ["", "ab12cd34ef", "AB12CD34E", "AB12CD34EF1", "AB12\" or 1"] {
+            assert_eq!(developer_id_requirement(bad), None, "{bad}");
+        }
+        assert!(old_release_requirement().ends_with("certificate leaf = H\"656f84a16146cebd29c641a87c361defa0c45e53\""));
+        let dir = std::env::temp_dir().join(format!("bca-helper-move-test-{}", std::process::id()));
+        assert!(!moves_to_developer_id(&dir.join("a.app"), &dir.join("b.app"), None), "no team built in: never");
+        assert!(!moves_to_developer_id(&dir.join("a.app"), &dir.join("b.app"), Some("AB12CD34EF")), "unsigned: never");
+    }
+
+    #[test]
+    fn nothing_happens_without_an_installed_or_bundled_helper() {
+        let dir = std::env::temp_dir().join(format!("bca-helper-test-{}", std::process::id()));
+        assert_eq!(sync_helper(&dir.join("bundled.app"), &dir.join("installed.app"), &dir, "/bin/false"), Ok(None));
+    }
+
+    #[test]
+    fn the_same_build_is_left_alone() {
+        let dir = std::env::temp_dir().join(format!("bca-helper-same-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for app in ["bundled.app", "installed.app"] {
+            for (rel, text) in [("Contents/MacOS/bca-computer-use-macos", "bin"), ("Contents/Info.plist", "plist"), ("Contents/_CodeSignature/CodeResources", "seal")] {
+                let path = dir.join(app).join(rel);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, text).unwrap();
+            }
+        }
+        assert!(same_helper(&dir.join("bundled.app"), &dir.join("installed.app")));
+        // `/bin/false` as the CLI: had it tried to replace anything, stopping the helper would have failed.
+        assert_eq!(sync_helper(&dir.join("bundled.app"), &dir.join("installed.app"), &dir, "/bin/false"), Ok(None));
+        std::fs::write(dir.join("bundled.app/Contents/Info.plist"), "newer").unwrap();
+        assert!(!same_helper(&dir.join("bundled.app"), &dir.join("installed.app")));
+        // Unsigned copies: another signature, left to the person.
+        assert_eq!(sync_helper(&dir.join("bundled.app"), &dir.join("installed.app"), &dir, "/bin/false"), Ok(None));
+        assert!(dir.join("installed.app/Contents/Info.plist").is_file());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn versions_compare_numerically() {
@@ -308,6 +579,23 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
         assert!(background_due(&home));
         assert!(!background_due(&home));
+        assert!(home.join("update-checked").is_file(), "the stamp sits in the app's home");
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn update_check_false_turns_the_background_check_off() {
+        let home = std::env::temp_dir().join(format!("bca-update-optout-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        assert!(background_enabled(&home), "on when there is no settings.json");
+        std::fs::write(home.join("settings.json"), r#"{"agent_permissions":"own","update_check":true}"#).unwrap();
+        assert!(background_enabled(&home));
+        std::fs::write(home.join("settings.json"), "not json").unwrap();
+        assert!(background_enabled(&home), "an unreadable file does not turn it off");
+        std::fs::write(home.join("settings.json"), r#"{"agent_permissions":"own","update_check":false}"#).unwrap();
+        assert!(!background_due(&home));
+        assert!(!home.join("update-checked").exists(), "a check that is off records nothing");
+        std::fs::remove_dir_all(&home).unwrap();
     }
 }

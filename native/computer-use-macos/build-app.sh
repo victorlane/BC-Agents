@@ -36,7 +36,7 @@ else
   timestamp=--timestamp=none
   [ "${BCA_SIGN_TIMESTAMP:-}" = 1 ] && timestamp=--timestamp
   /usr/bin/codesign --force --sign "$signing_identity" --options runtime "$timestamp" \
-    --entitlements "$package_dir/BcaComputerUse.entitlements" "$app_dir"
+    --entitlements "$package_dir/BCAgentsComputerUse.entitlements" "$app_dir"
 fi
 /usr/bin/codesign --verify --deep --strict "$app_dir"
 printf '%s\n' "$app_dir"

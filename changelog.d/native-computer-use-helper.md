@@ -1,0 +1,2 @@
+- The macOS package carries the Computer Use helper again (`BC Agents.app/Contents/Resources/helpers`), so Setup Checklist and Settings can set up Computer Use without the source repository, and `bca computer install` finds it. After an update the app replaces an installed older helper with the one it carries when both have the same signature (keeping the previous copy in `~/.bca/computer/backups/app-update-*`), as the Tauri app did.
+- `native/computer-use-macos/build-app.sh` signed with a certificate failed: it named the entitlements file by its name before the rename.

@@ -1,0 +1,1 @@
+- Find Projects (File menu, ⌘P switcher, empty sidebar): looks through the usual code folders, and on request Desktop, Documents and Downloads, for projects the sidebar does not list yet, and opens the ticked ones with the chosen agent.

@@ -51,7 +51,7 @@ impl Focusable for NewTaskSheet {
     }
 }
 
-const KIND_KEY: &str = "last-agent-kind";
+pub(crate) const KIND_KEY: &str = "last-agent-kind";
 
 impl NewTaskSheet {
     pub fn new(core: Arc<AppCore>, preselect: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
