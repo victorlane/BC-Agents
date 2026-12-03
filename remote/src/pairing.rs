@@ -216,6 +216,17 @@ impl Store {
             &pending.device,
         )
     }
+    /// Adds an approved device without a pairing code (`server::fleet_join`, after the tailnet owner check).
+    pub fn add_device(&self, device: Device) -> super::Result<()> {
+        if !id(&device.id) || device.name.trim().is_empty() || device.name.chars().count() > 80 {
+            return Err(tr("配对申请无效", "Invalid pairing request").into());
+        }
+        key(&device.key)?;
+        if self.device(&device.id).is_ok() {
+            return Err(tr("设备标识已存在，请重新生成配对申请", "This device ID already exists; make a new pairing request").into());
+        }
+        self.write(&format!("devices/{}.json", device.id), &device)
+    }
     pub fn revoke(&self, device: &str) -> super::Result<()> {
         let mut d = self.device(device)?;
         d.revoked = true;

@@ -28,6 +28,11 @@ impl Drop for Gateway {
 }
 
 fn start(name: &str) -> Gateway {
+    start_with(name, None)
+}
+
+/// `exposure`: an `exposure.json` to start with (tailnet mode binds the Unix socket Serve would proxy to).
+fn start_with(name: &str, exposure: Option<Value>) -> Gateway {
     let home = std::env::temp_dir().join(format!("bca-remote-direct-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
     let remote = home.join("remote");
@@ -37,6 +42,9 @@ fn start(name: &str) -> Gateway {
     std::fs::write(remote.join("host.json"), format!("\"{HOST}\"")).unwrap();
     let device = json!({"id": DEVICE, "key": KEY, "name": "test controller", "created": 1, "revoked": false});
     std::fs::write(remote.join(format!("devices/{DEVICE}.json")), device.to_string()).unwrap();
+    if let Some(exposure) = exposure {
+        std::fs::write(remote.join("exposure.json"), exposure.to_string()).unwrap();
+    }
     let child = Command::new(env!("CARGO_BIN_EXE_bca-remote"))
         .args(["serve", "--port", "0", "--web-root", home.join("web").to_str().unwrap()])
         .env("BCA_REMOTE_HOME", &remote)
@@ -104,4 +112,52 @@ async fn another_host_id_or_an_unknown_device_gets_nothing() {
     socket.send(Message::Text(json!({"credential": stranger}).to_string().into())).await.unwrap();
     socket.send(Message::Binary(cipher.write(&[]).unwrap().into())).await.unwrap();
     assert_eq!(binary(&mut socket).await, None, "an unpaired device is closed on");
+}
+
+/// One HTTP request over the tailnet socket, as Tailscale Serve would send it.
+fn through_serve(socket: &Path, login: &str, body: &Value) -> (u16, String) {
+    use std::io::{Read, Write};
+    let mut stream = std::os::unix::net::UnixStream::connect(socket).unwrap();
+    let body = body.to_string();
+    write!(
+        stream,
+        "POST /api/fleet/join HTTP/1.1\r\nHost: mac.ts.net\r\nTailscale-User-Login: {login}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    let status = response[9..12].parse().unwrap();
+    (status, response.split_once("\r\n\r\n").map(|(_, b)| b.to_string()).unwrap_or_default())
+}
+
+#[tokio::test]
+async fn an_owner_joins_over_the_tailnet_without_a_code_then_connects() {
+    let exposure = json!({"mode": "tailnet", "owners": ["me@example.com"], "dns_name": "mac.ts.net", "https_port": 443});
+    let g = start_with("join", Some(exposure));
+    let socket = g.home.join("remote/tailnet.sock");
+    let end = Instant::now() + Duration::from_secs(10);
+    while !socket.exists() {
+        assert!(Instant::now() < end, "no tailnet socket");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let joiner = "c".repeat(32);
+    let key_hex = "2".repeat(64);
+    let request = json!({"id": joiner, "key": key_hex, "name": "Mac mini"});
+    assert_eq!(through_serve(&socket, "someone@else.com", &request).0, 403, "only the owner may join");
+    let (status, body) = through_serve(&socket, "me@example.com", &request);
+    assert_eq!(status, 200, "{body}");
+    let joined: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(joined["host"], HOST);
+    assert!(!joined["name"].as_str().unwrap().is_empty());
+    assert_eq!(through_serve(&socket, "me@example.com", &request).0, 400, "a device joins once");
+
+    let url = format!("ws://127.0.0.1:{}/relay/view/{HOST}", g.port);
+    let (mut ws, _) = connect_async(url).await.unwrap();
+    let mut cipher = bca_channel::Channel::new(true, &key(&key_hex), &format!("bca-relay-v1/{HOST}/{joiner}")).unwrap();
+    ws.send(Message::Text(json!({"credential": joiner}).to_string().into())).await.unwrap();
+    ws.send(Message::Binary(cipher.write(&[]).unwrap().into())).await.unwrap();
+    cipher.read(&binary(&mut ws).await.unwrap()).unwrap();
+    let hello: Value = serde_json::from_slice(&cipher.read(&binary(&mut ws).await.unwrap()).unwrap()).unwrap();
+    assert_eq!(hello["type"], "authenticated");
 }

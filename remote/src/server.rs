@@ -403,6 +403,55 @@ async fn tailnet_gate(State(g): State<Arc<Gateway>>, mut request: Request, next:
     response
 }
 
+/// What the tailnet listener serves: everything the loopback port does, plus joining the fleet, behind
+/// `tailnet_gate`.
+fn tailnet_routes(routes: Router<Arc<Gateway>>, g: Arc<Gateway>) -> Router {
+    routes
+        .route("/api/fleet/join", post(fleet_join))
+        .layer(middleware::from_fn_with_state(g.clone(), tailnet_gate))
+        .layer(middleware::from_fn(secure_headers))
+        .with_state(g)
+}
+
+#[derive(Deserialize)]
+struct Join {
+    id: String,
+    key: String,
+    name: String,
+}
+
+/// Another BC Agents of the same Tailscale owner adds this computer to its machines: `tailnet_gate` has checked
+/// the owner's login, so the device is approved at once (no pairing code). Only a native client may ask: a browser
+/// page cannot send JSON without an `Origin` header, and sending JSON across sites needs a preflight this gateway
+/// never answers.
+async fn fleet_join(headers: HeaderMap, Json(join): Json<Join>) -> Response {
+    if headers.contains_key(header::ORIGIN) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let added = tokio::task::spawn_blocking(move || {
+        let store = super::pairing::Store::new(super::home());
+        store.add_device(super::pairing::Device { id: join.id, key: join.key, name: join.name, created: super::pairing::now(), revoked: false })?;
+        store.host_id()
+    })
+    .await;
+    match added {
+        Ok(Ok(host)) => Json(json!({"host": host, "name": machine_name(), "os": std::env::consts::OS})).into_response(),
+        Ok(Err(message)) => (StatusCode::BAD_REQUEST, message).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// This computer's name as people know it (`scutil --get ComputerName` on macOS, the host name elsewhere).
+fn machine_name() -> String {
+    let run = |program: &str, args: &[&str]| {
+        std::process::Command::new(program).args(args).output().ok().filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|n| !n.is_empty())
+    };
+    (if cfg!(target_os = "macos") { run("scutil", &["--get", "ComputerName"]) } else { None })
+        .or_else(|| run("hostname", &[]))
+        .unwrap_or_else(|| "BC Agents".into())
+}
+
 /// A controller on the tailnet (or this computer) reaching this gateway directly, the way it reaches a remote one
 /// through a relay (`/relay/view/<host>`): a text frame with its credential, then the encrypted channel's frames.
 /// Only this gateway's own host ID is answered.
@@ -462,7 +511,7 @@ pub async fn serve(port: u16, web: PathBuf, code: String) -> super::Result<()> {
         shutdown: shutdown.clone(),
         terminals: Arc::new(Semaphore::new(TERMINALS)),
     });
-    let app = Router::new()
+    let routes = Router::new()
         .route("/relay/view/{host}", get(direct_view))
         .route("/", get(index))
         .route("/health", get(health))
@@ -472,16 +521,15 @@ pub async fn serve(port: u16, web: PathBuf, code: String) -> super::Result<()> {
         .route("/api/agents", get(agents))
         .route("/api/terminal/{name}", get(terminal))
         .route("/internal/stop", post(stop))
-        .route("/{*path}", get(static_asset))
-        .layer(middleware::from_fn(secure_headers))
-        .with_state(g.clone());
+        .route("/{*path}", get(static_asset));
+    let app = routes.clone().layer(middleware::from_fn(secure_headers)).with_state(g.clone());
     let tailnet = if g.exposure.mode == super::tailnet::Mode::Tailnet {
         let socket = super::tailnet::socket_path(&super::home());
         let _ = std::fs::remove_file(&socket);
         let unix = tokio::net::UnixListener::bind(&socket).map_err(|e| e.to_string())?;
         // Only this user may connect; Serve runs as this user (macOS app) or as root (Linux).
         std::fs::set_permissions(&socket, std::os::unix::fs::PermissionsExt::from_mode(0o600)).map_err(|e| e.to_string())?;
-        let gated = app.clone().layer(middleware::from_fn_with_state(g.clone(), tailnet_gate));
+        let gated = tailnet_routes(routes, g.clone());
         let mut stop = shutdown.subscribe();
         Some(tokio::spawn(async move {
             let _ = axum::serve(unix, gated).with_graceful_shutdown(async move { let _ = stop.changed().await; }).await;
@@ -608,6 +656,16 @@ mod tests {
         let mut response = String::new();
         stream.read_to_string(&mut response).await.unwrap();
         response
+    }
+
+    #[test]
+    fn a_join_from_a_browser_page_is_refused() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(header::ORIGIN, "https://evil.example".parse().unwrap());
+        let join = Join { id: "0".repeat(32), key: "1".repeat(64), name: "x".into() };
+        let response = runtime.block_on(fleet_join(headers, Json(join)));
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
     }
 
     #[tokio::test]
