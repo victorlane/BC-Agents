@@ -69,8 +69,9 @@ fn scenario(name: &str) {
             if name == "cli-cold-start" {
                 cli.args(["new", "sh", project.to_str().unwrap()]);
             } else {
-                // Exercise the workbench startup without attaching a foreground tmux client.
-                cli.env("TMUX", "/tmp/isolated-test,1,0");
+                // Exercise the workbench startup without attaching a foreground tmux client. Named: plain `bca`
+                // opens the desktop app when one is installed (`cmd_app`), which a test must never do.
+                cli.arg("workbench").env("TMUX", "/tmp/isolated-test,1,0");
             }
             let out = cli.output().unwrap();
             assert!(out.status.success(), "{out:?}");

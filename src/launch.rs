@@ -666,7 +666,10 @@ mod tests {
         let last = codex.rsplit(" -c ").next().unwrap();
         assert!(last.starts_with(r#"'mcp_servers.hindsight.url="http://localhost:8888/mcp/bca-p-1/"' --dangerously-bypass"#), "{codex}");
         let opencode = agent_command_with(Kind::OpenCode, "opencode", "/s", "/p.js", &[], own, None, m);
-        assert!(opencode.contains(r#""mcp":{"hindsight":{"enabled":true,"type":"remote","url":"http://localhost:8888/mcp/bca-p-1/"}}"#), "{opencode}");
+        // Compared as JSON: key order depends on serde_json's preserve_order, which other workspace crates turn on.
+        let content = opencode.strip_prefix("OPENCODE_CONFIG_CONTENT='").and_then(|r| r.split_once("' ")).map(|(c, _)| c).unwrap();
+        let config: Value = serde_json::from_str(content).unwrap();
+        assert_eq!(config["mcp"], json!({"hindsight": {"type": "remote", "url": "http://localhost:8888/mcp/bca-p-1/", "enabled": true}}), "{opencode}");
         // CodeBuddy shares Claude's hook style but gets no memory; Kimi has no way in.
         assert_eq!(agent_command_with(Kind::CodeBuddy, "codebuddy", "/s", "/c.json", &[], own, None, m), "'codebuddy' --settings '/c.json'");
         assert_eq!(agent_command_with(Kind::Kimi, "kimi", "/s", "", &[], own, None, m), "'kimi'");
