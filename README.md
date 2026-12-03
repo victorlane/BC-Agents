@@ -57,6 +57,8 @@ It asks quietly once a day at launch. To turn that off, add `"update_check": fal
 | Press ⌘J, or click a waiting conversation | Opens its task and activates the original terminal |
 | Drag a tab to the side or bottom of another panel | Puts terminals side by side or above each other, each keeping its own controls |
 | Click a file path in a terminal | Opens it in BC Agents, the default app or Finder; URI-encoded names, Markdown and terminal file labels, quoted names with spaces or brackets and wrapped paths all work |
+| Right-click a conversation and choose Suspend Task… | Ends the task's agents but keeps the task, its transcripts and worktrees; its conversations show greyed until you open one, which continues where it left off |
+| Right-click a project and choose Remove Project… | Suspends all its tasks and takes it off the sidebar without touching its files; a new task in that folder brings it back |
 | Quit BC Agents and reopen it | Finds the agents still running and restores tasks and split layouts |
 
 The CLI works on its own too: `bca` opens the workbench, `bca new claude ~/proj` starts an agent, `bca ls` lists sessions and `bca jump` goes to the one that is waiting. Design notes in [Architecture](docs/ARCHITECTURE.md).

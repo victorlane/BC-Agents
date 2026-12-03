@@ -1,11 +1,10 @@
-//! A task's details, from a conversation's context menu: its name, project, conversations with their status and
-//! branch, and Delete Task (which ends its conversations, optionally removing their own worktrees too).
+//! A task's details, from a conversation's context menu: its name, project, whether it is suspended, its
+//! conversations with their status and branch, and Suspend Task or Resume Task (`suspend`).
 
 use super::Workspace;
 use crate::model::Conversation;
 use bca::status::Status;
-use bca_app_core::gitflow::Action;
-use gpui::{AnyElement, App, Context, Hsla, IntoElement, ParentElement, PromptLevel, SharedString, Styled, Window, div, px};
+use gpui::{AnyElement, App, Context, Hsla, IntoElement, ParentElement, SharedString, Styled, Window, div, px};
 use gpui_component::dialog::DialogButtonProps;
 use gpui_component::{ActiveTheme, WindowExt, h_flex, v_flex};
 
@@ -93,6 +92,7 @@ impl Workspace {
             ("Project", project),
             ("Created", age(task.created_at)),
             ("Own worktrees", if task.worktree { "Yes" } else { "No" }.to_string()),
+            ("State", if task.suspended { "Suspended" } else { "Active" }.to_string()),
         ];
         let lines: Vec<(gpui::Hsla, String, String)> = conversations
             .iter()
@@ -107,76 +107,25 @@ impl Workspace {
         let title: SharedString = task.name.clone().into();
         let this = cx.entity().downgrade();
         let (fields, lines) = (fields.to_vec(), lines);
-        let agents: Vec<String> = conversations.iter().map(|c| c.agent.clone()).collect();
+        let suspended = task.suspended;
         window.open_dialog(cx, move |dialog, _, cx| {
-            let (this, id, title, agents) = (this.clone(), id.clone(), title.clone(), agents.clone());
+            let (this, id) = (this.clone(), id.clone());
             dialog
                 .title(title.clone())
                 .width(px(520.))
                 .child(details(&fields, &lines, cx))
-                .button_props(DialogButtonProps::default().ok_text("Delete Task…").cancel_text("Close").show_cancel(true))
+                .button_props(
+                    DialogButtonProps::default()
+                        .ok_text(if suspended { "Resume Task" } else { "Suspend Task…" })
+                        .cancel_text("Close")
+                        .show_cancel(true),
+                )
                 .on_ok(move |_, window, cx| {
-                    let _ = this.update(cx, |ws, cx| ws.confirm_delete_task(id.clone(), title.to_string(), agents.clone(), window, cx));
+                    let _ = this.update(cx, |ws, cx| {
+                        if suspended { ws.resume_task(&id, cx) } else { ws.confirm_suspend_task(id.clone(), window, cx) }
+                    });
                     true
                 })
         });
-    }
-
-    /// Asks, then deletes the task: ends its conversations and, if chosen, removes their own worktrees first.
-    pub(super) fn confirm_delete_task(&mut self, id: String, name: String, agents: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
-        let own: Vec<String> = agents.iter().filter(|a| self.git.agents.get(*a).is_some_and(|g| g.info.own)).cloned().collect();
-        let count = agents.len();
-        let mut detail = format!(
-            "Ends its {count} conversation{} and removes the task from the sidebar.",
-            if count == 1 { "" } else { "s" }
-        );
-        let mut buttons = vec!["Delete Task"];
-        if !own.is_empty() {
-            detail.push_str(" Its worktrees stay on disk unless you remove them too; their branches are kept either way.");
-            buttons.insert(0, "Delete Task and Worktrees");
-        }
-        buttons.push("Cancel");
-        let answer = window.prompt(PromptLevel::Warning, &format!("Delete “{name}”?"), Some(&detail), &buttons, cx);
-        cx.spawn(async move |this, cx| {
-            let Ok(picked) = answer.await else { return };
-            let remove_worktrees = match buttons.get(picked) {
-                Some(&"Delete Task and Worktrees") => true,
-                Some(&"Delete Task") => false,
-                _ => return,
-            };
-            let Some(this) = this.upgrade() else { return };
-            this.update(cx, |ws, cx| ws.delete_task(id, if remove_worktrees { own } else { Vec::new() }, cx));
-        })
-        .detach();
-    }
-
-    fn delete_task(&mut self, id: String, worktrees: Vec<String>, cx: &mut Context<Self>) {
-        self.notice = Some("Deleting the task…".into());
-        self.error = None;
-        cx.notify();
-        let core = self.core.clone();
-        cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move {
-                    for agent in &worktrees {
-                        core.git_act(agent, &Action::Discard { delete_branch: false })?;
-                    }
-                    core.task_delete(&id).map(|_| ())
-                })
-                .await;
-            let Some(this) = this.upgrade() else { return };
-            this.update(cx, |ws, cx| {
-                match result {
-                    Ok(()) => ws.notice = Some("Task deleted.".into()),
-                    Err(e) => {
-                        ws.notice = None;
-                        ws.error = Some(e.into());
-                    }
-                }
-                ws.refresh(cx);
-            });
-        })
-        .detach();
     }
 }

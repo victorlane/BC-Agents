@@ -331,3 +331,50 @@ fn closing_stops_when_the_conversation_or_its_process_changes() {
     wait_for("the agent did not end", || !alive(older_pid));
     end_group(older_pid);
 }
+
+/// Suspend Task ends a conversation whatever it is doing, even mid-turn, on screen, or ignoring SIGHUP, and leaves it
+/// to be resumed: its pane stays, dead, and its record stays with its session id, saved Exited. One without a saved
+/// session ends too. A pane that is not positively its own is left alone, and one with nothing running is a no-op.
+#[test]
+fn suspending_ends_a_working_conversation_and_leaves_it_resumable() {
+    if in_private_tmux("suspending_ends_a_working_conversation_and_leaves_it_resumable") {
+        return;
+    }
+    let home = agent::bca_home();
+    let socket = std::env::var("BCA_SOCKET").unwrap();
+    server(&socket);
+    let (working, working_pid) = conversation_with(&socket, &home, "claude-mid-turn", Status::Running, Some("saved-t"), true);
+    let (fresh, fresh_pid) = conversation(&socket, &home, "claude-no-session", Status::NeedsReply, None);
+    let children = memory::Procs::snapshot().tree(working_pid);
+    app_session::set_on_screen(vec![working.name.clone()]);
+
+    assert!(app_session::end_resumable(&working.name).unwrap());
+    app_session::set_on_screen(Vec::new());
+    wait_for("the agent and its children did not end", || !alive(working_pid) && children.iter().all(|p| !alive(*p)));
+    let pane = working.pane_id.as_deref().unwrap();
+    assert_eq!(tmux(&socket, &["display-message", "-p", "-t", pane, "#{pane_dead}"]), "1", "the pane stays, dead, to resume in");
+    let ended = agent::load(&working.name).unwrap().unwrap();
+    assert_eq!((ended.status, ended.turn_done), (Status::Exited, false));
+    assert_eq!(ended.launch_intent(false), agent::LaunchIntent::ResumeById("saved-t".into()), "it reopens exactly that one");
+    assert_eq!((ended.pane_id.as_deref(), &ended.last_message), (Some(pane), &working.last_message));
+    assert_eq!(ended.effective_status(&Tmux::from_env().panes()), Status::Exited);
+    assert!(alive(fresh_pid), "only the conversation asked for ends");
+
+    // Nothing left to end: no change.
+    assert!(!app_session::end_resumable(&working.name).unwrap());
+    assert_eq!(agent::load(&working.name).unwrap().unwrap(), ended);
+
+    // No saved session: it ends all the same, and is not one that reopens by id.
+    assert!(!app_session::resumable_later(&fresh));
+    assert!(app_session::end_resumable(&fresh.name).unwrap());
+    wait_for("the agent without a session did not end", || !alive(fresh_pid));
+    assert_eq!(agent::load(&fresh.name).unwrap().unwrap().status, Status::Exited);
+
+    // A pane that is not positively its own is left alone.
+    let keep_pane = tmux(&socket, &["display-message", "-p", "-t", "=keep:", "#{pane_id}"]);
+    let keep_pid: i32 = tmux(&socket, &["display-message", "-p", "-t", &keep_pane, "#{pane_pid}"]).parse().unwrap();
+    agent::save(&Agent { name: "claude-impostor".into(), pane_id: Some(keep_pane), rev: 0, ..working.clone() }).unwrap();
+    assert!(app_session::end_resumable("claude-impostor").unwrap_err().contains("not confirmed"));
+    assert!(alive(keep_pid));
+    agent::remove("claude-impostor").unwrap();
+}

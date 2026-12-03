@@ -1,10 +1,10 @@
 //! The Setup Checklist (the Tauri app's `setupcheck.ts`, docs/ONBOARDING.md phases 6 and 8): what this computer
 //! still needs before a first agent, one row each with one action. tmux (shipped inside BC Agents.app, so normally
-//! just ready), the agent CLIs found on the PATH (file checks only) with Install or Sign In, BC Agents' own Node.js,
-//! browser use, Computer Use and notifications. Install, Sign In and the browser setup type their command into a
-//! terminal tab (`bca_app_core::setup`), so the person sees it run and can answer it. Nothing runs without a click.
-//! Reached from the BC Agents menu, the gear menu, the switcher and the empty page; the first-run guide shows the
-//! agent rows too.
+//! just ready), BC Agents' own Node.js, browser use, Computer Use and notifications, then a card per agent CLI
+//! (`agentcards`, file checks only on the PATH) with Install or Sign In. Install, Sign In and the browser setup type
+//! their command into a terminal tab (`bca_app_core::setup`), so the person sees it run and can answer it. Nothing
+//! runs without a click. Reached from the BC Agents menu, the gear menu, the switcher and the empty page; the
+//! first-run guide shows the agent cards too.
 
 use crate::page::{self, Look, PageEvent};
 use bca::clis::Found;
@@ -115,13 +115,18 @@ fn can_install(report: &Report, agent: &Found) -> bool {
     agent.install_command.is_some() && !(needs_node(agent) && report.npm.is_none() && !report.node.supported)
 }
 
-/// A row for an agent that is not installed: Install when BC Agents can run its installer here.
-pub fn missing_item(report: &Report, agent: &Found) -> Item {
-    let item = Item::new(&agent.name, State::Missing, "Not installed").link(&agent.install_url);
-    if can_install(report, agent) { item.with(Action::new(Do::Install, &agent.kind, &agent.name)) } else { item }
+/// An agent that is not installed: Install when BC Agents can run its installer here, else its install page (and
+/// "Needs Node.js" when only npm is missing).
+fn missing_item(report: &Report, agent: &Found) -> Item {
+    if can_install(report, agent) {
+        return Item::new(&agent.name, State::Missing, "Not installed").with(Action::new(Do::Install, &agent.kind, &agent.name));
+    }
+    let detail = if agent.install_command.is_some() { "Needs Node.js" } else { "Not installed" };
+    Item::new(&agent.name, State::Missing, detail).link(&agent.install_url)
 }
 
-fn agent_item(report: &Report, agent: &Found) -> Item {
+/// An agent's state and its one action: Install, Sign In, or none when ready.
+pub fn agent_item(report: &Report, agent: &Found) -> Item {
     match (&agent.path, agent.signed_in) {
         (None, _) => missing_item(report, agent),
         (Some(_), Some(false)) => {
@@ -132,35 +137,9 @@ fn agent_item(report: &Report, agent: &Found) -> Item {
     }
 }
 
-/// The agents not installed that are offered (extra plain agents and the user's own only once found).
-fn missing_agents(report: &Report) -> Vec<&Found> {
-    agents_of(report).filter(|a| a.path.is_none() && !a.extra).collect()
-}
-
-/// Sign In rows for the installed agents whose sign-in is known to be missing.
-pub fn sign_in_items(report: &Report) -> Vec<Item> {
-    agents_of(report).filter(|a| a.path.is_some() && a.signed_in == Some(false)).map(|a| agent_item(report, a)).collect()
-}
-
-/// Install rows for the agents BC Agents can install now, then, without Node, one Node.js row naming how many
-/// agents wait for it. The agents with only an install page are `page_only`.
-pub fn install_items(report: &Report) -> Vec<Item> {
-    let missing = missing_agents(report);
-    let mut items: Vec<Item> = missing.iter().filter(|a| can_install(report, a)).map(|a| missing_item(report, a)).collect();
-    let waiting: Vec<&&Found> = missing.iter().filter(|a| a.install_command.is_some() && !can_install(report, a)).collect();
-    if let Some(first) = waiting.first() {
-        let detail = match waiting.len() {
-            1 => format!("{} needs it", first.name),
-            n => format!("Needed by {} and {} more", first.name, n - 1),
-        };
-        items.push(Item::new("Node.js", State::Note, detail).link(NODE_URL));
-    }
-    items
-}
-
-/// The agents not installed that have only an install page.
-pub fn page_only(report: &Report) -> Vec<&Found> {
-    missing_agents(report).into_iter().filter(|a| a.install_command.is_none()).collect()
+/// The agents shown as cards: every built-in one, and the extra plain agents and the user's own once found.
+pub fn shown_agents(report: &Report) -> impl Iterator<Item = &Found> {
+    agents_of(report).filter(|a| a.path.is_some() || !a.extra)
 }
 
 /// BC Agents' own Node.js: once installed, its version with Update and Remove; with no Node at all, Install. Nothing
@@ -222,17 +201,9 @@ pub fn extra_items(report: &Report, extras: Option<&Extras>) -> Vec<Item> {
     [Some(browser), computer, Some(notifications)].into_iter().flatten().collect()
 }
 
-/// The rows: tmux, the installed agents (with Sign In where it can be told) or, when none is, the agents to install;
-/// Node.js; then browser use, Computer Use and notifications.
+/// The rows beside the agent cards: tmux, Node.js, then browser use, Computer Use and notifications.
 pub fn checks(report: &Report, extras: Option<&Extras>) -> Vec<Item> {
     let mut items = vec![tmux_item(report)];
-    let installed: Vec<&Found> = agents_of(report).filter(|a| a.path.is_some()).collect();
-    if installed.is_empty() {
-        items.push(Item::new("Agent", State::Missing, "None found. Install one:"));
-        items.extend(install_items(report));
-    } else {
-        items.extend(installed.into_iter().map(|a| agent_item(report, a)));
-    }
     items.extend(node_item(report));
     items.extend(extra_items(report, extras));
     items
@@ -481,15 +452,17 @@ impl ChecklistPage {
 impl Render for ChecklistPage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let subtitle = "What this computer needs before a first agent. Install, Sign In and Set Up run in a terminal tab, so you can watch them and answer their questions.";
-        let body = match &self.report {
-            None => page::note("Looking for agents…", cx),
+        let (body, agents) = match &self.report {
+            None => (page::note("Looking for agents…", cx), page::note("Looking for agents…", cx)),
             Some(report) => {
                 let items = checks(report, self.extras.as_ref());
-                rows("check", &items, self.running.as_ref(), cx, Self::act)
+                let cards = crate::agentcards::cards(report);
+                (
+                    rows("check", &items, self.running.as_ref(), cx, Self::act),
+                    crate::agentcards::grid("check-agents", &cards, self.running.as_ref(), None, cx, Self::act),
+                )
             }
         };
-        let missing: Vec<(String, String)> =
-            self.report.as_ref().map(|r| page_only(r).iter().map(|a| (a.name.clone(), a.install_url.clone())).collect()).unwrap_or_default();
         let again = cx.listener(|p, _, _, cx| {
             p.report = None;
             p.check_extras(cx);
@@ -506,29 +479,10 @@ impl Render for ChecklistPage {
         });
         page::frame("checklist", "Setup Checklist", Some(subtitle.into()), cx)
             .child(page::card(cx).child(body))
-            .when(!missing.is_empty(), |f| f.child(not_installed_line("check-links", &missing, cx)))
+            .child(page::section("Agents", cx))
+            .child(page::card(cx).child(agents))
             .child(h_flex().child(page::button("check-again", "Check Again", Look::Plain, self.running.is_none(), cx, again)))
     }
-}
-
-/// "Not installed:" and a link per agent that has only an install page.
-pub fn not_installed_line(id: &'static str, agents: &[(String, String)], cx: &gpui::App) -> AnyElement {
-    let theme = cx.theme();
-    let mut line = h_flex().gap(px(8.)).flex_wrap().text_size(px(12.)).child(div().text_color(theme.muted_foreground).child("Not installed:"));
-    for (i, (name, url)) in agents.iter().enumerate() {
-        let url = url.clone();
-        line = line.child(
-            div()
-                .id((id, i))
-                .text_color(theme.primary)
-                .hover(|s| s.underline())
-                .child(name.clone())
-                .on_click(move |_, _, _| {
-                    let _ = bca::platform::open_target(&url);
-                }),
-        );
-    }
-    line.into_any_element()
 }
 
 #[cfg(test)]
@@ -578,38 +532,34 @@ mod tests {
     }
 
     #[test]
-    fn with_no_agent_the_installable_ones_are_offered_and_node_is_named_when_missing() {
+    fn missing_agents_offer_install_or_their_page_and_say_when_node_is_missing() {
         let r = report(
             vec![found("claude", false, Some("curl x | bash")), found("codex", false, Some("npm i -g codex")), found("kimi", false, None)],
             false,
             false,
         );
-        let items = checks(&r, None);
-        assert_eq!(
-            labels(&items)[..4],
-            [("tmux", State::Ready), ("Agent", State::Missing), ("CLAUDE", State::Missing), ("Node.js", State::Note)]
-        );
-        assert_eq!(items[2].action, Some(Action::new(Do::Install, "claude", "CLAUDE")));
-        assert_eq!(items[3].detail, "CODEX needs it");
-        assert_eq!(page_only(&r).iter().map(|a| a.kind.as_str()).collect::<Vec<_>>(), ["kimi"]);
+        let items: Vec<Item> = r.agents.iter().map(|a| agent_item(&r, a)).collect();
+        assert_eq!(items[0].action, Some(Action::new(Do::Install, "claude", "CLAUDE")));
+        assert_eq!((items[1].detail.as_str(), items[1].action.is_none(), items[1].url.is_some()), ("Needs Node.js", true, true));
+        assert_eq!((items[2].detail.as_str(), items[2].action.is_none()), ("Not installed", true));
         // Where BC Agents can download its own Node, the npm agent gets Install too.
         let r = report(r.agents.clone(), false, true);
-        assert!(install_items(&r).iter().all(|i| i.action.as_ref().is_some_and(|a| a.what == Do::Install)));
+        assert_eq!(agent_item(&r, &r.agents[1]).action.map(|a| a.what), Some(Do::Install));
     }
 
     #[test]
-    fn installed_agents_show_their_sign_in_and_the_missing_ones_are_left_out() {
+    fn installed_agents_show_their_sign_in_and_extras_only_once_found() {
         let mut claude = found("claude", true, Some("curl x | bash"));
         claude.signed_in = Some(false);
         let mut codex = found("codex", true, Some("npm i -g codex"));
         codex.signed_in = Some(true);
-        let r = report(vec![claude, codex, found("gemini", false, Some("npm i -g gemini"))], true, true);
-        let items = checks(&r, None);
-        assert_eq!(labels(&items)[..3], [("tmux", State::Ready), ("CLAUDE", State::Note), ("CODEX", State::Ready)]);
-        assert_eq!(items[1].action.as_ref().map(|a| a.what), Some(Do::Login));
-        assert_eq!(items[2].detail, "Installed, signed in");
-        assert_eq!(sign_in_items(&r).len(), 1);
-        assert_eq!(install_items(&r).iter().map(|i| i.label.as_str()).collect::<Vec<_>>(), ["GEMINI"]);
+        let mut aider = found("aider", false, None);
+        aider.extra = true;
+        let r = report(vec![claude, codex, found("gemini", false, Some("npm i -g gemini")), aider, found("terminal", true, None)], true, true);
+        assert_eq!(agent_item(&r, &r.agents[0]).action.map(|a| a.what), Some(Do::Login));
+        assert_eq!(agent_item(&r, &r.agents[1]).detail, "Installed, signed in");
+        assert_eq!(shown_agents(&r).map(|a| a.kind.as_str()).collect::<Vec<_>>(), ["claude", "codex", "gemini"]);
+        assert_eq!(labels(&checks(&r, None))[..2], [("tmux", State::Ready), ("Browser use", State::Info)]);
     }
 
     #[test]

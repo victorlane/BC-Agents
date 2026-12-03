@@ -2,6 +2,10 @@
 
 Claude, Codex, Kimi, CodeBuddy and Antigravity are trademarks of their respective owners. Their names are shown only to tell which agent a row belongs to.
 
+## Agent logos
+
+The agent logos in `crates/bca-ui/assets/agents/` are from [Simple Icons](https://github.com/simple-icons/simple-icons) 16.39.0, released under CC0 1.0 Universal. The marks remain trademarks of their owners and are shown only to name the agent each card is for. See that folder's README for the list.
+
 ## macOS computer use
 
 `native/computer-use-macos` is adapted from [stablyai/orca](https://github.com/stablyai/orca/tree/d1466f6017c4bb6006b77eb46f2fc0f461ef021e/native/computer-use-macos), commit `d1466f6017c4bb6006b77eb46f2fc0f461ef021e`. Copyright Lovecast, Inc., MIT License. The original license is retained in [native/computer-use-macos/LICENSE](native/computer-use-macos/LICENSE) and included in the built helper app.

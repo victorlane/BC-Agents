@@ -223,9 +223,17 @@ impl AppCore {
     }
 
     /// `name` may be empty (the task is then called "Task N").
-    /// `worktree`: the task's agents work in worktrees and branches of their own (in a Git project).
+    /// `worktree`: the task's agents work in worktrees and branches of their own (in a Git project). A project that
+    /// was removed from the sidebar comes back, with its suspended tasks.
     pub fn task_new(&self, project: &str, name: &str, kind: &str, model: Option<&str>, effort: Option<&str>, worktree: bool) -> Result<Changed, String> {
-        self.tasks.create(&self.cfg, project, name, kind, pick(model, effort), worktree)
+        let changed = self.tasks.create(&self.cfg, project, name, kind, pick(model, effort), worktree)?;
+        let made = changed.file.current.as_ref().and_then(|id| changed.file.tasks.iter().find(|t| &t.id == id));
+        if let Some(path) = made.map(|t| t.project.as_str())
+            && projects::load(&self.cfg.home).entry(path).is_some_and(|e| e.hidden)
+        {
+            self.projects_update(|p| p.hide(path, false))?;
+        }
+        Ok(changed)
     }
 
     pub fn task_set_auto_feedback(&self, id: &str, on: bool) -> Result<TaskFile, String> {
@@ -272,6 +280,25 @@ impl AppCore {
 
     pub fn task_delete(&self, id: &str) -> Result<TaskFile, String> {
         self.tasks.delete(&self.cfg, id)
+    }
+
+    /// Ends the task's conversations so they can be picked up later, and marks it suspended (`Tasks::suspend`).
+    /// Blocking (seconds per conversation): run it off the UI thread.
+    pub fn task_suspend(&self, id: &str) -> Result<TaskFile, String> {
+        self.tasks.suspend(&self.cfg, id)
+    }
+
+    /// Clears the task's suspended mark; its conversations resume as each is opened.
+    pub fn task_resume(&self, id: &str) -> Result<TaskFile, String> {
+        self.tasks.set_suspended(&self.cfg, id, false)
+    }
+
+    /// Remove Project: suspends every task of `path`, then takes the project off the sidebar (as Hide). Its files are
+    /// not touched; a new task there brings it back (`task_new`). Blocking, as `task_suspend`.
+    pub fn project_remove(&self, path: &str) -> Result<TaskFile, String> {
+        let file = self.tasks.suspend_project(&self.cfg, path)?;
+        self.projects_update(|p| p.hide(path, true))?;
+        Ok(file)
     }
 
     pub fn project_reorder(&self, paths: &[String]) -> Result<TaskFile, String> {

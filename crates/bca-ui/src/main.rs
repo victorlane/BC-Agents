@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! BC Agents, native: one gpui UI for Windows and macOS.
 
+mod agentcards;
 mod assets;
 mod attention;
 mod bots;
