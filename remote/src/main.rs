@@ -342,7 +342,7 @@ fn run() -> Result<()> {
             println!("{}", tr("设备已撤销。", "Device revoked."));
         }
         "help" | "--help" | "-h" => println!("{}\n\n{}", help(), control::help()),
-        command @ ("macs" | "agents" | "read" | "tell" | "new" | "keys" | "wait" | "close" | "mcp") => control::run(command, &args[1..])?,
+        command @ ("macs" | "agents" | "read" | "tell" | "new" | "keys" | "wait" | "close" | "mcp" | "attach") => control::run(command, &args[1..])?,
         "code" => println!(
             "{}",
             fs::read_to_string(home().join("access-code")).map_err(|_| tr("尚未启动远程入口。", "The remote gateway has not been started yet."))?

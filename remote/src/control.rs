@@ -19,8 +19,8 @@ use super::lang::{tr, trf};
 
 pub fn help() -> &'static str {
     tr(
-        "控制已配对的远端 Mac（不改动本机 BC Agents 窗口）\n\nbca remote macs                                   列出桌面 App 已保存的远端 Mac\nbca remote agents [--all] [--json]                列出远端会话及状态（--all 含已退出的）\nbca remote new 项目 [claude|codex]                在远端已有项目里新开一个会话\nbca remote tell 会话 文字… [--done [秒]]          发文字并回车；--done 等它停下再返回屏幕（- 表示从标准输入读）\nbca remote keys 会话 键… [--done [秒]]            按键：enter esc tab up down left right space backspace ctrl-c，或单个字符\nbca remote wait 会话… [--all] [--timeout 秒]      等会话停下（等你回复、待批准或退出）再返回屏幕；已停着的立即返回；默认任一个停下就返回\nbca remote read 会话 [--wait 秒]                  读取远端会话当前屏幕\nbca remote close 会话                             让该会话里的 Agent 退出\nbca remote mcp                                    以 MCP 服务（stdio）提供以上能力\n\n通用：--mac 名称 或 --mac-id 主机ID（只保存一台时都可省略；同名的几台用 --mac-id，ID 见 bca remote macs 第三列，写前 6 位以上即可）。会话可写名字（claude-Workspace-7）或标题。",
-        "Control a paired remote Mac (the BC Agents window on this Mac is left alone)\n\nbca remote macs                                       list the remote Macs the desktop app saved\nbca remote agents [--all] [--json]                    list remote sessions and their state (--all includes exited ones)\nbca remote new PROJECT [claude|codex]                 start a session in a project the remote already has\nbca remote tell SESSION TEXT… [--done [SECONDS]]      send text and press Enter; --done waits for it to stop, then shows the screen (- reads stdin)\nbca remote keys SESSION KEY… [--done [SECONDS]]       press keys: enter esc tab up down left right space backspace ctrl-c, or one character\nbca remote wait SESSION… [--all] [--timeout SECONDS]  wait until sessions stop (waiting for you, needing approval, or exited), then show their screens; stopped ones return at once; by default the first to stop returns\nbca remote read SESSION [--wait SECONDS]              read a remote session's current screen\nbca remote close SESSION                              make the agent in that session exit\nbca remote mcp                                        offer all of the above as an MCP server (stdio)\n\nCommon: --mac NAME or --mac-id HOST-ID (both optional when only one Mac is saved; for Macs with the same name use --mac-id, the third column of bca remote macs; its first 6 or more characters are enough). A session can be given by name (claude-Workspace-7) or title.",
+        "控制已配对的远端 Mac（不改动本机 BC Agents 窗口）\n\nbca remote macs                                   列出桌面 App 已保存的远端 Mac\nbca remote agents [--all] [--json]                列出远端会话及状态（--all 含已退出的）\nbca remote new 项目 [claude|codex]                在远端已有项目里新开一个会话\nbca remote tell 会话 文字… [--done [秒]]          发文字并回车；--done 等它停下再返回屏幕（- 表示从标准输入读）\nbca remote keys 会话 键… [--done [秒]]            按键：enter esc tab up down left right space backspace ctrl-c，或单个字符\nbca remote wait 会话… [--all] [--timeout 秒]      等会话停下（等你回复、待批准或退出）再返回屏幕；已停着的立即返回；默认任一个停下就返回\nbca remote read 会话 [--wait 秒]                  读取远端会话当前屏幕\nbca remote close 会话                             让该会话里的 Agent 退出\nbca remote attach 会话                            在这个终端里操作远端会话（桌面 App 的终端标签用它）\nbca remote mcp                                    以 MCP 服务（stdio）提供以上能力\n\n通用：--mac 名称 或 --mac-id 主机ID（只保存一台时都可省略；同名的几台用 --mac-id，ID 见 bca remote macs 第三列，写前 6 位以上即可）。会话可写名字（claude-Workspace-7）或标题。",
+        "Control a paired remote Mac (the BC Agents window on this Mac is left alone)\n\nbca remote macs                                       list the remote Macs the desktop app saved\nbca remote agents [--all] [--json]                    list remote sessions and their state (--all includes exited ones)\nbca remote new PROJECT [claude|codex]                 start a session in a project the remote already has\nbca remote tell SESSION TEXT… [--done [SECONDS]]      send text and press Enter; --done waits for it to stop, then shows the screen (- reads stdin)\nbca remote keys SESSION KEY… [--done [SECONDS]]       press keys: enter esc tab up down left right space backspace ctrl-c, or one character\nbca remote wait SESSION… [--all] [--timeout SECONDS]  wait until sessions stop (waiting for you, needing approval, or exited), then show their screens; stopped ones return at once; by default the first to stop returns\nbca remote read SESSION [--wait SECONDS]              read a remote session's current screen\nbca remote close SESSION                              make the agent in that session exit\nbca remote attach SESSION                             use a remote session in this terminal (the desktop app's terminal tabs run it)\nbca remote mcp                                        offer all of the above as an MCP server (stdio)\n\nCommon: --mac NAME or --mac-id HOST-ID (both optional when only one Mac is saved; for Macs with the same name use --mac-id, the third column of bca remote macs; its first 6 or more characters are enough). A session can be given by name (claude-Workspace-7) or title.",
     )
 }
 
@@ -379,6 +379,15 @@ fn key_bytes(name: &str) -> Result<String> {
 pub fn run(command: &str, args: &[String]) -> Result<()> {
     if command == "mcp" { return mcp(); }
     let mut o = options(args)?;
+    if command == "attach" {
+        let wanted = o.rest.first().ok_or(tr("用法: bca remote attach 会话 [--mac 名称]", "Usage: bca remote attach SESSION [--mac NAME]"))?.clone();
+        let mac = pick(o.mac.as_deref(), o.mac_id.as_deref())?;
+        return tokio::runtime::Runtime::new().map_err(|e| e.to_string())?.block_on(async move {
+            let mut link = Link::open(&mac).await?;
+            let name = link.session(&wanted).await?;
+            attach(link, &name).await
+        });
+    }
     if command == "tell" && o.rest.len() == 2 && o.rest[1] == "-" {
         let mut s = String::new();
         std::io::Read::read_to_string(&mut std::io::stdin(), &mut s).map_err(|e| e.to_string())?;
@@ -820,4 +829,98 @@ mod tests {
         let wire = controller.write(br#"{"op":"list","id":1}"#).unwrap();
         assert_eq!(host.read(&wire).unwrap(), br#"{"op":"list","id":1}"#);
     }
+}
+
+/// The terminal's size, from the terminal this runs in.
+fn window_size() -> Option<(u16, u16)> {
+    let mut size = libc::winsize { ws_row: 0, ws_col: 0, ws_xpixel: 0, ws_ypixel: 0 };
+    // SAFETY: TIOCGWINSZ fills `size`, which lives for the call.
+    let ok = unsafe { libc::ioctl(libc::STDOUT_FILENO, libc::TIOCGWINSZ, &mut size) } == 0;
+    (ok && size.ws_col > 0 && size.ws_row > 0).then(|| (size.ws_col.min(512), size.ws_row.min(200)))
+}
+
+/// Puts the terminal this runs in into raw mode (keys go through as typed, nothing echoed) and back when dropped.
+struct RawMode(Option<String>);
+
+impl RawMode {
+    fn enter() -> Self {
+        let stty = |args: &[&str]| std::process::Command::new("stty").args(args).stdin(std::process::Stdio::inherit()).output().ok();
+        let saved = stty(&["-g"]).filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+        if saved.is_some() {
+            stty(&["raw", "-echo"]);
+        }
+        RawMode(saved)
+    }
+}
+
+impl Drop for RawMode {
+    fn drop(&mut self) {
+        if let Some(saved) = &self.0 {
+            let _ = std::process::Command::new("stty").arg(saved).stdin(std::process::Stdio::inherit()).status();
+        }
+    }
+}
+
+/// `bca remote attach`: a remote session's terminal on this one, until it ends or the connection closes. Keys go
+/// to it as typed, its output comes back as sent, and this terminal's size follows along. The desktop app runs it
+/// in a terminal tab to show another machine's conversation.
+async fn attach(mut link: Link, name: &str) -> Result<()> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let _raw = RawMode::enter();
+    link.send(json!({"op": "open", "name": name})).await?;
+    let mut stdin = tokio::io::stdin();
+    let mut stdout = tokio::io::stdout();
+    let mut resized = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::window_change()).map_err(|e| e.to_string())?;
+    let mut keys = vec![0u8; 8192];
+    let resize = |cols: u16, rows: u16| json!({"op": "input", "data": json!({"type": "resize", "cols": cols, "rows": rows}).to_string()});
+    loop {
+        enum Step { Keys(usize), Resized, Frame(Option<std::result::Result<Message, tokio_tungstenite::tungstenite::Error>>) }
+        let step = tokio::select! {
+            read = stdin.read(&mut keys) => Step::Keys(read.unwrap_or(0)),
+            _ = resized.recv() => Step::Resized,
+            frame = link.socket.next() => Step::Frame(frame),
+        };
+        match step {
+            Step::Keys(0) => break,
+            Step::Keys(n) => {
+                let data = String::from_utf8_lossy(&keys[..n]).into_owned();
+                link.send(json!({"op": "input", "data": json!({"type": "input", "data": data}).to_string()})).await?;
+            }
+            Step::Resized => {
+                if let Some((cols, rows)) = window_size() {
+                    link.send(resize(cols, rows)).await?;
+                }
+            }
+            Step::Frame(Some(Ok(Message::Binary(bytes)))) => {
+                let v: Value = serde_json::from_slice(&link.cipher.read(&bytes)?).unwrap_or(Value::Null);
+                match v["type"].as_str() {
+                    Some("terminal") if v["binary"].is_string() => {
+                        let bytes = STANDARD.decode(v["binary"].as_str().unwrap_or_default()).map_err(|_| tr("远端终端数据无效", "Invalid terminal data from the remote"))?;
+                        stdout.write_all(&bytes).await.map_err(|e| e.to_string())?;
+                        stdout.flush().await.map_err(|e| e.to_string())?;
+                    }
+                    Some("terminal") => {
+                        let inner: Value = serde_json::from_str(v["text"].as_str().unwrap_or("")).unwrap_or(Value::Null);
+                        match inner["type"].as_str() {
+                            Some("ready") => {
+                                if let Some((cols, rows)) = window_size() {
+                                    link.send(resize(cols, rows)).await?;
+                                }
+                            }
+                            Some("ended") => return Ok(()),
+                            Some("error") => return Err(inner["message"].as_str().unwrap_or_default().to_string()),
+                            _ => {}
+                        }
+                    }
+                    Some("terminal_close") => return Ok(()),
+                    Some("revoked") => return Err(revoked()),
+                    _ => {}
+                }
+            }
+            Step::Frame(Some(Ok(Message::Ping(_) | Message::Pong(_) | Message::Frame(_)))) => {}
+            Step::Frame(_) => return Err(tr("连接已被关闭", "The connection was closed").into()),
+        }
+    }
+    link.close().await;
+    Ok(())
 }
