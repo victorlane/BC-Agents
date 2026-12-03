@@ -113,7 +113,7 @@ pub fn admit(gate: &Gate, reason: &str, budget: Duration) -> Result<Value, Value
     let required = gate.idle_seconds;
     if gate.mode == Mode::Never {
         return Err(refusal("foreground_disabled", reason, None, required, 0,
-            "This Mac's settings forbid agents from using the foreground or the clipboard (BCA_COMPUTER_FOREGROUND / computer_foreground in settings.json is never); use background reads, background clicks or set-value instead, and do not get around the setting"));
+            "This computer's settings forbid agents from using the foreground or the clipboard (BCA_COMPUTER_FOREGROUND / computer_foreground in settings.json is never); use background reads, background clicks or set-value instead, and do not get around the setting"));
     }
     let start = Instant::now();
     loop {
@@ -125,7 +125,7 @@ pub fn admit(gate: &Gate, reason: &str, budget: Duration) -> Result<Value, Value
         let elapsed = start.elapsed();
         if elapsed >= budget {
             return Err(refusal("user_active", reason, idle, required, elapsed.as_millis() as u64,
-                "The person is using this Mac; the foreground and clipboard were left alone. Use a background route (get-app-state, background click, set-value, type-text) or try again later; do not remove the gate or switch tools to get around it"));
+                "The person is using this computer; the foreground and clipboard were left alone. Use a background route (get-app-state, background click, set-value, type-text) or try again later; do not remove the gate or switch tools to get around it"));
         }
         let wait = idle.map_or(Duration::from_millis(250), |s| Duration::from_secs_f64((required - s).max(0.05)));
         (gate.sleep)(wait.min(Duration::from_millis(250)).min(budget - elapsed));
@@ -157,7 +157,21 @@ pub fn seconds_since_person_input() -> Option<f64> {
     seconds.is_finite().then_some(seconds)
 }
 
-#[cfg(not(target_os = "macos"))]
+/// Windows keeps one input clock for keyboard and mouse; the agent's own foreground input is told apart by the gate
+/// (`OwnInput`), as on macOS.
+#[cfg(windows)]
+pub fn seconds_since_person_input() -> Option<f64> {
+    use windows::Win32::System::SystemInformation::GetTickCount;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    let mut info = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    // SAFETY: plain queries of the session's input clock and tick count into a local struct.
+    unsafe {
+        if !GetLastInputInfo(&mut info).as_bool() { return None; }
+        Some(GetTickCount().wrapping_sub(info.dwTime) as f64 / 1000.0)
+    }
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
 pub fn seconds_since_person_input() -> Option<f64> { None }
 
 #[cfg(test)]
