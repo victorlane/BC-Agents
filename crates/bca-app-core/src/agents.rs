@@ -199,6 +199,7 @@ pub fn spawn_watcher(cfg: Arc<crate::config::Config>, branches: Arc<Branches>, p
         let mut input_error = None;
         let mut inbox = bca::inbox::InboxPump::default();
         let mut newcomers = crate::taskgoals::NewcomerWatcher::default();
+        let mut prompts = crate::sourcework::PromptPump;
         loop {
             let tmux = Tmux::from_env();
             let (records, views) = collect(&branches, &pending, &tmux);
@@ -212,7 +213,8 @@ pub fn spawn_watcher(cfg: Arc<crate::config::Config>, branches: Arc<Branches>, p
                 gates.try_serialize_input(pane, send).unwrap_or(Ok(()))
             });
             let goals = newcomers.tick(&cfg, &records);
-            let error = result.and(goals).err();
+            let items = prompts.tick(&cfg, &records, &tmux, &gates);
+            let error = result.and(goals).and(items).err();
             if error != input_error {
                 if let Some(ref message) = error { eprintln!("bca-app: queued input: {message}"); }
                 input_error = error;

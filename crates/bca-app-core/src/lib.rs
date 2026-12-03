@@ -39,6 +39,7 @@ pub mod resources;
 pub mod search;
 pub mod seen;
 pub mod session;
+pub mod sourcework;
 pub mod setup;
 pub mod stale;
 pub mod statusline;

@@ -108,6 +108,14 @@ impl GitWatch {
                 format!("Sent the pull request's feedback to {name}.")
             }
         };
+        // An item started as this task (a task source) moves to done, with a comment, as its source asks.
+        let said = match action {
+            Action::Merge => {
+                let moved = crate::sourcework::merged(cfg, &tasks.load(cfg).unwrap_or_default(), name, &said);
+                if moved.is_empty() { said } else { format!("{said} {moved}") }
+            }
+            _ => said,
+        };
         if matches!(action, Action::Merge | Action::Discard { .. })
             && let Err(e) = tasks.kill_agent(cfg, name)
         {
