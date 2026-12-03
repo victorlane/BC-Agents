@@ -17,7 +17,7 @@ type Result<T> = super::Result<T>;
 type Socket = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
 
 pub fn help() -> &'static str {
-    "Control a paired remote Mac (the BC Agents window on this Mac is left alone)\n\nbca remote macs                                       list the remote Macs the desktop app saved\nbca remote agents [--all] [--json]                    list remote sessions and their state (--all includes exited ones)\nbca remote new PROJECT [claude|codex]                 start a session in a project the remote already has\nbca remote tell SESSION TEXT… [--done [SECONDS]]      send text and press Enter; --done waits for it to stop, then shows the screen (- reads stdin)\nbca remote keys SESSION KEY… [--done [SECONDS]]       press keys: enter esc tab up down left right space backspace ctrl-c, or one character\nbca remote wait SESSION… [--all] [--timeout SECONDS]  wait until sessions stop (waiting for you, needing approval, or exited), then show their screens; stopped ones return at once; by default the first to stop returns\nbca remote read SESSION [--wait SECONDS]              read a remote session's current screen\nbca remote close SESSION                              make the agent in that session exit\nbca remote attach SESSION                             use a remote session in this terminal (the desktop app's terminal tabs run it)\nbca remote mcp                                        offer all of the above as an MCP server (stdio)\n\nCommon: --mac NAME or --mac-id HOST-ID (both optional when only one Mac is saved; for Macs with the same name use --mac-id, the third column of bca remote macs; its first 6 or more characters are enough). A session can be given by name (claude-Workspace-7) or title."
+    "Control a paired remote Mac (the BC Agents window on this Mac is left alone)\n\nbca remote macs                                       list the remote Macs the desktop app saved\nbca remote agents [--all] [--json]                    list remote sessions and their state (--all includes exited ones)\nbca remote new PROJECT [claude|codex]                 start a session in a project the remote already has\nbca remote tell SESSION TEXT… [--done [SECONDS]]      send text and press Enter; --done waits for it to stop, then shows the screen (- reads stdin)\nbca remote keys SESSION KEY… [--done [SECONDS]]       press keys: enter esc tab up down left right space backspace ctrl-c, or one character\nbca remote wait SESSION… [--all] [--timeout SECONDS]  wait until sessions stop (waiting for you, needing approval, or exited), then show their screens; stopped ones return at once; by default the first to stop returns\nbca remote read SESSION [--wait SECONDS]              read a remote session's current screen\nbca remote close SESSION                              make the agent in that session exit\nbca remote attach SESSION                             use a remote session in this terminal (the desktop app's terminal tabs run it)\nbca remote requests [--json]                          devices waiting to join that machine, with the code each shows\nbca remote allow REQUEST-ID / refuse REQUEST-ID       approve or turn down one of them from this already-approved device\nbca remote mcp                                        offer all of the above as an MCP server (stdio)\n\nCommon: --mac NAME or --mac-id HOST-ID (both optional when only one Mac is saved; for Macs with the same name use --mac-id, the third column of bca remote macs; its first 6 or more characters are enough). A session can be given by name (claude-Workspace-7) or title."
 }
 
 /// What `frame` says when the remote does not answer in time; `settle` and `tell` tell it from other errors.
@@ -558,6 +558,23 @@ async fn act(link: &mut Link, command: &str, o: &Options) -> Result<String> {
                 out.push(format!("== {name}: {}\n{screen}", label(&status)));
             }
             Ok(out.join("\n\n"))
+        }
+        "requests" => {
+            let reply = link.request(json!({"op": "requests", "id": 2}), "requests").await?;
+            if o.json {
+                return Ok(reply["requests"].to_string());
+            }
+            let rows: Vec<String> = reply["requests"].as_array().into_iter().flatten().map(|r| {
+                format!("{}\t{}\tcode {}\t{}", r["id"].as_str().unwrap_or_default(), r["name"].as_str().unwrap_or_default(),
+                    r["code"].as_str().unwrap_or("-"), r["login"].as_str().unwrap_or_default())
+            }).collect();
+            Ok(if rows.is_empty() { "No requests are waiting.".into() } else { rows.join("\n") })
+        }
+        command @ ("allow" | "refuse") => {
+            let request = o.rest.first().ok_or(format!("Usage: bca remote {command} REQUEST-ID [--mac NAME]"))?;
+            let op = if command == "allow" { "approve" } else { "deny" };
+            link.request(json!({"op": op, "id": 2, "request": request}), "done").await?;
+            Ok(if command == "allow" { "Approved.".into() } else { "Denied.".into() })
         }
         "close" => {
             let wanted = o.rest.first().ok_or("Usage: bca remote close SESSION")?;

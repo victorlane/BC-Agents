@@ -339,6 +339,18 @@ enum Operation {
         key: String,
         name: String,
     },
+    /// Requests to join this machine that wait for a person (an approved device may approve or deny them).
+    Requests {
+        id: u32,
+    },
+    Approve {
+        id: u32,
+        request: String,
+    },
+    Deny {
+        id: u32,
+        request: String,
+    },
 }
 
 /// After authenticating, a viewer has this long to send its first request.
@@ -421,7 +433,7 @@ pub(crate) async fn client(
             tokio::select! {message=input.recv()=>{if message.is_none(){return Ok(())}},_=tokio::time::sleep(Duration::from_millis(300))=>{}}
         }
     }
-    encrypted(&output, id, &mut cipher, json!({"type":"authenticated","capabilities":["session_create"]})).await?;
+    encrypted(&output, id, &mut cipher, json!({"type":"authenticated","capabilities":["session_create","join_requests"]})).await?;
     let mut local: Option<
         tokio_tungstenite::WebSocketStream<
             tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
@@ -480,6 +492,24 @@ pub(crate) async fn client(
                 Operation::Close=>{
                     if let Some(mut old)=local.take(){let _=old.close(None).await;}
                     if let Some(old)=cookie.take(){g.revoke_session(&old);}
+                },
+                Operation::Requests{id:request}=>{
+                    let listed=tokio::task::spawn_blocking(super::management::network_status).await.map_err(|e|e.to_string())?;
+                    let reply=match listed {
+                        Ok(status)=>json!({"type":"requests","id":request,"requests":status["pending"]}),
+                        Err(message)=>json!({"type":"request_error","id":request,"message":message}),
+                    };
+                    encrypted(&output,id,&mut cipher,reply).await?;
+                },
+                Operation::Approve{id:request,request:pending}=>{
+                    let done=tokio::task::spawn_blocking(move||store().approve(&pending)).await.map_err(|e|e.to_string())?;
+                    let reply=match done {Ok(())=>json!({"type":"done","id":request}),Err(message)=>json!({"type":"request_error","id":request,"message":message})};
+                    encrypted(&output,id,&mut cipher,reply).await?;
+                },
+                Operation::Deny{id:request,request:pending}=>{
+                    let done=tokio::task::spawn_blocking(move||store().deny(&pending)).await.map_err(|e|e.to_string())?;
+                    let reply=match done {Ok(())=>json!({"type":"done","id":request}),Err(message)=>json!({"type":"request_error","id":request,"message":message})};
+                    encrypted(&output,id,&mut cipher,reply).await?;
                 },
                 _=>return Err("Unsupported request".into()),
             }

@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 type Result<T> = std::result::Result<T, String>;
 const SERVICE_API: u8 = 2;
 fn help() -> &'static str {
-    "BC Agents remote gateway\n\nbca remote start [--port 3842] [--web-root DIR]   start in the background\nbca remote serve [--port 3842] [--web-root DIR]   run in the foreground\nbca remote status                                 show this Mac's gateway\nbca remote code                                   show the management access code on this Mac\nbca remote stop                                   stop the gateway; sessions keep running\nbca remote link https://RELAY --key-file FILE     set up the built-in encrypted connection\nbca remote expose [tailnet|lan|off]               who can reach it: your tailnet, the local network, or nobody\nbca remote pair                                   show a one-time pairing address\nbca remote devices                                list pending and paired devices\nbca remote approve REQUEST-ID                     approve a pairing\nbca remote revoke DEVICE-ID                       revoke a device\nbca remote relay help                             how to run a relay server\n\nThe management page listens on 127.0.0.1 only; with a relay set up, other devices need no Tailscale."
+    "BC Agents remote gateway\n\nbca remote start [--port 3842] [--web-root DIR]   start in the background\nbca remote serve [--port 3842] [--web-root DIR]   run in the foreground\nbca remote status                                 show this Mac's gateway\nbca remote code                                   show the management access code on this Mac\nbca remote stop                                   stop the gateway; sessions keep running\nbca remote link https://RELAY --key-file FILE     set up the built-in encrypted connection\nbca remote expose [tailnet|lan|off]               who can reach it: your tailnet, the local network, or nobody\nbca remote pair                                   show a one-time pairing address\nbca remote devices                                list pending and paired devices\nbca remote approve REQUEST-ID                     approve a pairing\nbca remote deny REQUEST-ID                        turn a pairing request down\nbca remote revoke DEVICE-ID                       revoke a device\nbca remote relay help                             how to run a relay server\n\nThe management page listens on 127.0.0.1 only; with a relay set up, other devices need no Tailscale."
 }
 
 #[derive(Serialize, Deserialize)]
@@ -301,7 +301,11 @@ fn run() -> Result<()> {
             let pending: Vec<_> = store
                 .pending()
                 .into_iter()
-                .map(|p| serde_json::json!({"id":p.id,"name":p.device.name,"expires":p.expires}))
+                .map(|p| {
+                    let tailnet = p.pairing == pairing::TAILNET;
+                    let code = store.host_id().ok().filter(|_| tailnet).map(|h| pairing::request_code(&h, &p.device.key));
+                    serde_json::json!({"id":p.id,"name":p.device.name,"expires":p.expires,"via":if tailnet {"tailnet"} else {"pairing"},"login":p.login,"code":code})
+                })
                 .collect();
             println!(
                 "{}",
@@ -312,12 +316,16 @@ fn run() -> Result<()> {
             pairing::Store::new(home()).approve(args.get(1).ok_or("Give the request ID")?)?;
             println!("Pairing approved.");
         }
+        "deny" => {
+            pairing::Store::new(home()).deny(args.get(1).ok_or("Give the request ID")?)?;
+            println!("Request denied.");
+        }
         "revoke" => {
             pairing::Store::new(home()).revoke(args.get(1).ok_or("Give the device ID")?)?;
             println!("Device revoked.");
         }
         "help" | "--help" | "-h" => println!("{}\n\n{}", help(), control::help()),
-        command @ ("macs" | "agents" | "read" | "tell" | "new" | "keys" | "wait" | "close" | "mcp" | "attach") => control::run(command, &args[1..])?,
+        command @ ("macs" | "agents" | "read" | "tell" | "new" | "keys" | "wait" | "close" | "mcp" | "attach" | "requests" | "allow" | "refuse") => control::run(command, &args[1..])?,
         "code" => println!(
             "{}",
             fs::read_to_string(home().join("access-code")).map_err(|_| "The remote gateway has not been started yet.")?

@@ -136,8 +136,36 @@ fn through_serve(socket: &Path, login: &str, body: &Value) -> (u16, String) {
     (status, response.split_once("\r\n\r\n").map(|(_, b)| b.to_string()).unwrap_or_default())
 }
 
+/// One GET over the tailnet socket, as Tailscale Serve would send it.
+fn state_through_serve(socket: &Path, login: &str, device: &str) -> String {
+    use std::io::{Read, Write};
+    let mut stream = std::os::unix::net::UnixStream::connect(socket).unwrap();
+    write!(stream, "GET /api/fleet/join/{device} HTTP/1.1\r\nHost: mac.ts.net\r\nTailscale-User-Login: {login}\r\nConnection: close\r\n\r\n").unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    let body = response.split_once("\r\n\r\n").map(|(_, b)| b.to_string()).unwrap_or_default();
+    serde_json::from_str::<Value>(&body).map(|v| v["state"].as_str().unwrap_or_default().to_string()).unwrap_or(body)
+}
+
+/// Opens the encrypted channel as `device` with `key_hex`; the first message the gateway sends after the handshake.
+async fn channel(port: u16, device: &str, key_hex: &str) -> Option<(tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>, bca_channel::Channel, Value)> {
+    let url = format!("ws://127.0.0.1:{port}/relay/view/{HOST}");
+    let (mut ws, _) = connect_async(url).await.ok()?;
+    let mut cipher = bca_channel::Channel::new(true, &key(key_hex), &format!("bca-relay-v1/{HOST}/{device}")).unwrap();
+    ws.send(Message::Text(json!({"credential": device}).to_string().into())).await.ok()?;
+    ws.send(Message::Binary(cipher.write(&[]).unwrap().into())).await.ok()?;
+    cipher.read(&binary(&mut ws).await?).ok()?;
+    let hello: Value = serde_json::from_slice(&cipher.read(&binary(&mut ws).await?).ok()?).ok()?;
+    Some((ws, cipher, hello))
+}
+
+async fn ask(ws: &mut (impl SinkExt<Message> + StreamExt<Item = Result<Message, tokio_tungstenite::tungstenite::Error>> + Unpin), cipher: &mut bca_channel::Channel, op: Value) -> Value {
+    let _ = ws.send(Message::Binary(cipher.write(op.to_string().as_bytes()).unwrap().into())).await;
+    serde_json::from_slice(&cipher.read(&binary(ws).await.unwrap()).unwrap()).unwrap()
+}
+
 #[tokio::test]
-async fn an_owner_joins_over_the_tailnet_without_a_code_then_connects() {
+async fn a_tailnet_request_waits_for_a_person_on_an_approved_device() {
     let exposure = json!({"mode": "tailnet", "owners": ["me@example.com"], "dns_name": "mac.ts.net", "https_port": 443});
     let g = start_with("join", Some(exposure));
     let socket = g.home.join("remote/tailnet.sock");
@@ -149,20 +177,39 @@ async fn an_owner_joins_over_the_tailnet_without_a_code_then_connects() {
     let joiner = "c".repeat(32);
     let key_hex = "2".repeat(64);
     let request = json!({"id": joiner, "key": key_hex, "name": "Mac mini"});
-    assert_eq!(through_serve(&socket, "someone@else.com", &request).0, 403, "only the owner may join");
-    let (status, body) = through_serve(&socket, "me@example.com", &request);
-    assert_eq!(status, 200, "{body}");
-    let joined: Value = serde_json::from_str(&body).unwrap();
-    assert_eq!(joined["host"], HOST);
-    assert!(!joined["name"].as_str().unwrap().is_empty());
-    assert_eq!(through_serve(&socket, "me@example.com", &request).0, 400, "a device joins once");
+    assert_eq!(through_serve(&socket, "someone@else.com", &request).0, 403, "only the owner's login may even ask");
 
-    let url = format!("ws://127.0.0.1:{}/relay/view/{HOST}", g.port);
-    let (mut ws, _) = connect_async(url).await.unwrap();
-    let mut cipher = bca_channel::Channel::new(true, &key(&key_hex), &format!("bca-relay-v1/{HOST}/{joiner}")).unwrap();
-    ws.send(Message::Text(json!({"credential": joiner}).to_string().into())).await.unwrap();
-    ws.send(Message::Binary(cipher.write(&[]).unwrap().into())).await.unwrap();
-    cipher.read(&binary(&mut ws).await.unwrap()).unwrap();
-    let hello: Value = serde_json::from_slice(&cipher.read(&binary(&mut ws).await.unwrap()).unwrap()).unwrap();
+    // Signed in to the right Tailscale account is not enough: the device only gets a request.
+    let (status, body) = through_serve(&socket, "me@example.com", &request);
+    assert_eq!(status, 202, "{body}");
+    let asked: Value = serde_json::from_str(&body).unwrap();
+    let code = asked["code"].as_str().unwrap().to_string();
+    assert!(code.len() == 7 && code.as_bytes()[3] == b'-', "{code}");
+    assert_eq!(state_through_serve(&socket, "me@example.com", &joiner), "pending");
+    assert!(channel(g.port, &joiner, &key_hex).await.is_none(), "no access before a person approves");
+    assert_eq!(through_serve(&socket, "me@example.com", &request).0, 400, "one request per device at a time");
+
+    // An approved device sees the request with the same code, and approves it.
+    let (mut ws, mut cipher, hello) = channel(g.port, DEVICE, KEY).await.expect("the approved device connects");
+    assert!(hello["capabilities"].as_array().unwrap().iter().any(|c| c == "join_requests"));
+    let listed = ask(&mut ws, &mut cipher, json!({"op": "requests", "id": 2})).await;
+    let waiting = listed["requests"].as_array().unwrap();
+    assert_eq!(waiting.len(), 1, "{listed}");
+    assert_eq!(waiting[0]["code"], code.as_str(), "both screens show the same code");
+    assert_eq!(waiting[0]["login"], "me@example.com");
+    let done = ask(&mut ws, &mut cipher, json!({"op": "approve", "id": 2, "request": waiting[0]["id"]})).await;
+    assert_eq!(done["type"], "done", "{done}");
+    assert_eq!(state_through_serve(&socket, "me@example.com", &joiner), "approved");
+    let (_, _, hello) = channel(g.port, &joiner, &key_hex).await.expect("approved: it connects");
     assert_eq!(hello["type"], "authenticated");
+
+    // Another device is turned down and learns so.
+    let other = "d".repeat(32);
+    let (status, _) = through_serve(&socket, "me@example.com", &json!({"id": other, "key": "3".repeat(64), "name": "Unknown laptop"}));
+    assert_eq!(status, 202);
+    let listed = ask(&mut ws, &mut cipher, json!({"op": "requests", "id": 2})).await;
+    let request_id = listed["requests"][0]["id"].clone();
+    assert_eq!(ask(&mut ws, &mut cipher, json!({"op": "deny", "id": 2, "request": request_id})).await["type"], "done");
+    assert_eq!(state_through_serve(&socket, "me@example.com", &other), "denied");
+    assert!(channel(g.port, &other, &"3".repeat(64)).await.is_none());
 }

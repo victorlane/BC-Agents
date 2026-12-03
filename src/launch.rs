@@ -365,6 +365,7 @@ pub(crate) fn save_setting_in(path: &std::path::Path, key: &str, value: Value) -
 }
 
 /// Takes one key out of settings.json, keeping the others; nothing to do when it is not there.
+#[cfg(test)]
 pub(crate) fn remove_setting_in(path: &std::path::Path, key: &str) -> Result<(), String> {
     edit_settings_in(path, |settings| {
         settings.remove(key);

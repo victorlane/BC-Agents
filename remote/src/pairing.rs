@@ -70,9 +70,39 @@ pub struct Device {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Pending {
     pub id: String,
+    /// The pairing code it came with, or [`TAILNET`] for a request made over the tailnet.
     pub pairing: String,
     pub device: Device,
     pub expires: u64,
+    /// The Tailscale login that asked, for a tailnet request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login: Option<String>,
+}
+
+/// `Pending::pairing` of a request made over the tailnet (`server::fleet_join`).
+pub const TAILNET: &str = "tailnet";
+/// Tailnet requests waiting at once: more are refused until one is approved, denied or expires.
+const TAILNET_PENDING: usize = 3;
+/// How long a request waits for a person.
+const REQUEST_LIFETIME: u64 = 600;
+
+/// The code both screens show for a request: the asking device and the machine compute it from the machine's host
+/// ID and the device's key, so a person can tell their own request from another one arriving at the same time.
+pub fn request_code(host: &str, device_key: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(format!("bca-join-v1/{host}/{device_key}").as_bytes());
+    let n = u32::from_be_bytes([digest[0], digest[1], digest[2], digest[3]]) % 1_000_000;
+    format!("{:03}-{:03}", n / 1000, n % 1000)
+}
+
+/// Where a device's request to join stands, as the asking device polls it.
+#[derive(Debug, PartialEq, Eq)]
+pub enum JoinState {
+    Pending,
+    Approved,
+    Denied,
+    /// Expired, or never made.
+    Unknown,
 }
 
 pub struct Store {
@@ -187,15 +217,75 @@ impl Store {
                 ..device
             },
             expires: pair.expires,
+            login: None,
         };
         self.write(&format!("pending/{}.json", request.id), &request)?;
         Ok(request)
+    }
+    /// A device on the tailnet asks to control this machine. Nothing is granted: a person approves it on this machine
+    /// or from a device already approved (`approve`), or it expires. `login` is the Tailscale login Serve vouched for.
+    pub fn request_tailnet(&self, device: Device, login: &str) -> super::Result<Pending> {
+        if !id(&device.id) || device.name.trim().is_empty() || device.name.chars().count() > 80 {
+            return Err("Invalid pairing request".into());
+        }
+        key(&device.key)?;
+        if self.device(&device.id).is_ok() {
+            return Err("This device ID already exists; make a new pairing request".into());
+        }
+        let waiting = self.pending();
+        if waiting.iter().any(|p| p.device.id == device.id) {
+            return Err("This device already asked; approve or deny that request first".into());
+        }
+        if waiting.iter().filter(|p| p.pairing == TAILNET).count() >= TAILNET_PENDING {
+            return Err("Too many requests are waiting; approve or deny them first".into());
+        }
+        let request = Pending {
+            id: super::random_key()?,
+            pairing: TAILNET.into(),
+            device: Device { created: now(), revoked: false, ..device },
+            expires: now() + REQUEST_LIFETIME,
+            login: Some(login.to_string()),
+        };
+        self.write(&format!("pending/{}.json", request.id), &request)?;
+        Ok(request)
+    }
+    /// Where the request of `device` stands.
+    pub fn join_state(&self, device: &str) -> JoinState {
+        if !id(device) {
+            return JoinState::Unknown;
+        }
+        match self.device(device) {
+            Ok(d) if !d.revoked => return JoinState::Approved,
+            Ok(_) => return JoinState::Denied,
+            Err(_) => {}
+        }
+        if self.path.join(format!("denied/{device}")).exists() {
+            return JoinState::Denied;
+        }
+        if self.pending().iter().any(|p| p.device.id == device) { JoinState::Pending } else { JoinState::Unknown }
+    }
+    /// Turns a request down: it is gone, and the device that asked learns so.
+    pub fn deny(&self, request: &str) -> super::Result<()> {
+        if !id(request) {
+            return Err("Invalid request ID".into());
+        }
+        let pending: Pending = self.read(&format!("pending/{request}.json"))?;
+        super::private_dir(&self.path.join("denied"))?;
+        super::private_write(&self.path.join(format!("denied/{}", pending.device.id)), b"")?;
+        fs::remove_file(self.path.join(format!("pending/{request}.json"))).map_err(|e| e.to_string())
     }
     pub fn approve(&self, request: &str) -> super::Result<()> {
         if !id(request) {
             return Err("Invalid request ID".into());
         }
         let pending: Pending = self.read(&format!("pending/{request}.json"))?;
+        if pending.pairing == TAILNET {
+            if pending.expires <= now() {
+                return Err("The request expired".into());
+            }
+            self.write(&format!("devices/{}.json", pending.device.id), &pending.device)?;
+            return fs::remove_file(self.path.join(format!("pending/{request}.json"))).map_err(|e| e.to_string());
+        }
         self.credential(&pending.pairing)?;
         if pending.expires <= now() {
             return Err("The request expired".into());
@@ -212,17 +302,6 @@ impl Store {
             &pending.device,
         )
     }
-    /// Adds an approved device without a pairing code (`server::fleet_join`, after the tailnet owner check).
-    pub fn add_device(&self, device: Device) -> super::Result<()> {
-        if !id(&device.id) || device.name.trim().is_empty() || device.name.chars().count() > 80 {
-            return Err("Invalid pairing request".into());
-        }
-        key(&device.key)?;
-        if self.device(&device.id).is_ok() {
-            return Err("This device ID already exists; make a new pairing request".into());
-        }
-        self.write(&format!("devices/{}.json", device.id), &device)
-    }
     pub fn revoke(&self, device: &str) -> super::Result<()> {
         let mut d = self.device(device)?;
         d.revoked = true;
@@ -234,7 +313,7 @@ impl Store {
     pub fn pending(&self) -> Vec<Pending> {
         self.entries::<Pending>("pending")
             .into_iter()
-            .filter(|p| p.expires > now() && self.credential(&p.pairing).is_ok())
+            .filter(|p| p.expires > now() && (p.pairing == TAILNET || self.credential(&p.pairing).is_ok()))
             .collect()
     }
     fn entries<T: serde::de::DeserializeOwned>(&self, folder: &str) -> Vec<T> {
@@ -326,5 +405,60 @@ mod tests {
         assert!(s.request(&p.id, attempt).is_err());
         assert_eq!(s.device(&d.id).unwrap().key, d.key);
         fs::remove_dir_all(path).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod join_tests {
+    use super::*;
+
+    fn store(tag: &str) -> Store {
+        let dir = std::env::temp_dir().join(format!("bca-join-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        Store::new(dir)
+    }
+
+    fn device(id_char: char) -> Device {
+        Device { id: id_char.to_string().repeat(32), key: "1".repeat(64), name: "Laptop".into(), created: 0, revoked: false }
+    }
+
+    #[test]
+    fn the_code_is_the_same_on_both_sides_and_differs_per_device() {
+        let code = request_code("h", "k1");
+        assert_eq!(code, request_code("h", "k1"));
+        assert_ne!(code, request_code("h", "k2"));
+        assert!(code.len() == 7 && code.chars().filter(char::is_ascii_digit).count() == 6, "{code}");
+    }
+
+    #[test]
+    fn a_request_grants_nothing_until_approved_and_at_most_three_wait() {
+        let s = store("limits");
+        let first = s.request_tailnet(device('a'), "me@example.com").unwrap();
+        assert_eq!(s.join_state(&"a".repeat(32)), JoinState::Pending);
+        assert!(s.credential(&"a".repeat(32)).is_err(), "no credential while it waits");
+        s.request_tailnet(device('b'), "me@example.com").unwrap();
+        s.request_tailnet(device('c'), "me@example.com").unwrap();
+        assert!(s.request_tailnet(device('d'), "me@example.com").is_err(), "a fourth waits for the others");
+        s.approve(&first.id).unwrap();
+        assert_eq!(s.join_state(&"a".repeat(32)), JoinState::Approved);
+        assert!(s.credential(&"a".repeat(32)).is_ok());
+        s.request_tailnet(device('d'), "me@example.com").unwrap();
+        assert_eq!(s.join_state(&"e".repeat(32)), JoinState::Unknown);
+    }
+
+    #[test]
+    fn a_denied_or_expired_request_cannot_be_approved() {
+        let s = store("deny");
+        let asked = s.request_tailnet(device('a'), "me@example.com").unwrap();
+        s.deny(&asked.id).unwrap();
+        assert_eq!(s.join_state(&"a".repeat(32)), JoinState::Denied);
+        assert!(s.approve(&asked.id).is_err());
+        let late = s.request_tailnet(device('b'), "me@example.com").unwrap();
+        let mut expired = late.clone();
+        expired.expires = now() - 1;
+        s.write(&format!("pending/{}.json", late.id), &expired).unwrap();
+        assert!(s.approve(&late.id).is_err(), "an expired request stays out");
+        assert_eq!(s.join_state(&"b".repeat(32)), JoinState::Unknown);
     }
 }

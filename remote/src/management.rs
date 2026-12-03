@@ -7,6 +7,7 @@ pub(crate) enum NetworkAction {
     Configure { relay: String, token: String },
     Pair,
     Approve { id: String },
+    Deny { id: String },
     Revoke { id: String },
 }
 
@@ -22,10 +23,15 @@ pub(crate) fn network_status() -> super::Result<Value> {
         .into_iter()
         .map(|d| json!({"id":d.id,"name":d.name,"revoked":d.revoked}))
         .collect();
+    let host = store.host_id().ok();
     let pending: Vec<_> = store
         .pending()
         .into_iter()
-        .map(|p| json!({"id":p.id,"name":p.device.name}))
+        .map(|p| {
+            let tailnet = p.pairing == super::pairing::TAILNET;
+            let code = host.as_deref().filter(|_| tailnet).map(|h| super::pairing::request_code(h, &p.device.key));
+            json!({"id":p.id,"name":p.device.name,"via":if tailnet {"tailnet"} else {"pairing"},"login":p.login,"code":code,"expires":p.expires})
+        })
         .collect();
     let status = std::fs::read(super::home().join("network-status.json"))
         .ok()
@@ -59,6 +65,10 @@ pub(crate) fn apply(action: NetworkAction) -> super::Result<Value> {
         }
         NetworkAction::Approve { id } => {
             store.approve(&id)?;
+            Ok(json!({"ok":true}))
+        }
+        NetworkAction::Deny { id } => {
+            store.deny(&id)?;
             Ok(json!({"ok":true}))
         }
         NetworkAction::Revoke { id } => {

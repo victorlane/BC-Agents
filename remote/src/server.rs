@@ -408,6 +408,7 @@ async fn tailnet_gate(State(g): State<Arc<Gateway>>, mut request: Request, next:
 fn tailnet_routes(routes: Router<Arc<Gateway>>, g: Arc<Gateway>) -> Router {
     routes
         .route("/api/fleet/join", post(fleet_join))
+        .route("/api/fleet/join/{device}", get(fleet_join_state))
         .layer(middleware::from_fn_with_state(g.clone(), tailnet_gate))
         .layer(middleware::from_fn(secure_headers))
         .with_state(g)
@@ -420,25 +421,49 @@ struct Join {
     name: String,
 }
 
-/// Another BC Agents of the same Tailscale owner adds this computer to its machines: `tailnet_gate` has checked
-/// the owner's login, so the device is approved at once (no pairing code). Only a native client may ask: a browser
-/// page cannot send JSON without an `Origin` header, and sending JSON across sites needs a preflight this gateway
-/// never answers.
+/// Another BC Agents of the same Tailscale owner asks to control this computer. `tailnet_gate` has checked the
+/// owner's login, but that only says who signed in to Tailscale on the asking device: the request waits until a
+/// person approves it on this computer or from a device approved earlier, and the answer carries the code both
+/// screens show to tell requests apart. Only a native client may ask: a browser page cannot send JSON without an
+/// `Origin` header, and sending JSON across sites needs a preflight this gateway never answers.
 async fn fleet_join(headers: HeaderMap, Json(join): Json<Join>) -> Response {
     if headers.contains_key(header::ORIGIN) {
         return StatusCode::FORBIDDEN.into_response();
     }
-    let added = tokio::task::spawn_blocking(move || {
+    let login = headers.get("tailscale-user-login").and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+    let asked = tokio::task::spawn_blocking(move || {
         let store = super::pairing::Store::new(super::home());
-        store.add_device(super::pairing::Device { id: join.id, key: join.key, name: join.name, created: super::pairing::now(), revoked: false })?;
-        store.host_id()
+        let key = join.key.clone();
+        let request = store.request_tailnet(super::pairing::Device { id: join.id, key, name: join.name, created: 0, revoked: false }, &login)?;
+        let host = store.host_id()?;
+        Ok::<_, String>((request, host))
     })
     .await;
-    match added {
-        Ok(Ok(host)) => Json(json!({"host": host, "name": machine_name(), "os": std::env::consts::OS})).into_response(),
+    match asked {
+        Ok(Ok((request, host))) => {
+            let code = super::pairing::request_code(&host, &request.device.key);
+            (StatusCode::ACCEPTED, Json(json!({"request": request.id, "code": code, "host": host, "name": machine_name(), "os": std::env::consts::OS, "expires": request.expires}))).into_response()
+        }
         Ok(Err(message)) => (StatusCode::BAD_REQUEST, message).into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
+}
+
+/// Where the request of the device `device` stands: `pending`, `approved`, `denied`, or `unknown` (expired or
+/// never made). Polled by the asking device.
+async fn fleet_join_state(headers: HeaderMap, Path(device): Path<String>) -> Response {
+    if headers.contains_key(header::ORIGIN) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let state = tokio::task::spawn_blocking(move || super::pairing::Store::new(super::home()).join_state(&device)).await;
+    let word = match state {
+        Ok(super::pairing::JoinState::Pending) => "pending",
+        Ok(super::pairing::JoinState::Approved) => "approved",
+        Ok(super::pairing::JoinState::Denied) => "denied",
+        Ok(super::pairing::JoinState::Unknown) => "unknown",
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    };
+    Json(json!({"state": word})).into_response()
 }
 
 /// This computer's name as people know it (`scutil --get ComputerName` on macOS, the host name elsewhere).
