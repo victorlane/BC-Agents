@@ -489,7 +489,9 @@ impl Workspace {
             self.resume_task(&conv.task, cx);
         }
         // One that cannot come back is not left as a grey row that fails every time: it leaves the sidebar.
-        if let Err(e) = crate::freememory::reopen_exited(&self.core, &conv.agent, conv.status) {
+        if let Err(e) = crate::freememory::reopen_exited(&self.core, &conv.agent, conv.status)
+            && !still_running(&conv.agent)
+        {
             self.remove_conversations(vec![(conv.agent.clone(), conv.task.clone())], "Could not remove it from the sidebar", cx);
             self.error = Some(format!("{} could not be reopened, so it was removed from the sidebar ({e}).", conv.title).into());
             cx.notify();
@@ -2088,4 +2090,15 @@ fn quick_folder(dir: &std::path::Path, now: i64) -> Result<String, String> {
     }
     std::fs::create_dir_all(&path).map_err(|e| format!("Could not make {}: {e}", path.display()))?;
     Ok(path.to_string_lossy().into_owned())
+}
+
+/// Whether `agent`'s session still answers: a row shown as Exited by a poll that missed it is not gone, and must
+/// never be removed (that would end a running conversation).
+fn still_running(agent: &str) -> bool {
+    let tmux = bca::tmux::Tmux::from_env();
+    bca::agent::load(agent)
+        .ok()
+        .flatten()
+        .and_then(|record| record.pane_id)
+        .is_some_and(|pane| tmux.run(["display-message", "-p", "-t", pane.as_str(), "#{pane_dead}"]).is_ok_and(|dead| dead.trim() != "1"))
 }

@@ -251,7 +251,22 @@ impl Tmux {
         }
         let format = "#{pane_id} #{pane_dead} #{window_id} #{pane_index} #{pane_pid}\t#{pane_title}";
         let out = self.run(["list-panes", "-a", "-F", format]).unwrap_or_default();
-        parse_snapshot(&out)
+        let mut snapshot = parse_snapshot(&out);
+        // A pane missing from the list is asked for on its own before it counts as gone: a list that failed or timed
+        // out, or (psmux: one server per session) left out a session that was slow to answer, would otherwise mark a
+        // running conversation Exited until the next poll, and a Resume offered then fails because it still runs.
+        for pane in agents.iter().filter(|a| a.status != crate::status::Status::Exited).filter_map(|a| a.pane_id.as_deref()) {
+            if snapshot.panes.contains_key(pane) {
+                continue;
+            }
+            if let Ok(line) = self.run(["display-message", "-p", "-t", pane, format]) {
+                let one = parse_snapshot(&line);
+                snapshot.panes.extend(one.panes.into_iter().filter(|(id, _)| id == pane));
+                snapshot.titles.extend(one.titles.into_iter().filter(|(id, _)| id == pane));
+                snapshot.pids.extend(one.pids.into_iter().filter(|(id, _)| id == pane));
+            }
+        }
+        snapshot
     }
 
     /// Ensure the CLI workbench exists, starting tmux if needed. The caller holds `start_lock`.
