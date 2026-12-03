@@ -192,7 +192,7 @@ fn collect(context: bool) -> Res<Report> {
     let checkpoints = Checkpoints {
         present: checkpoints.is_dir(),
         dir: checkpoints,
-        when: format!("When a turn ends (working, then idle or waiting on you), the status hook saves a checkpoint of the conversation in the background: its working tree as a git bundle, its transcript and where it was. At most one every {} seconds per conversation; each replaces the last.", checkpoint::MIN_GAP),
+        when: format!("When a turn ends (working, then idle or waiting on you), the status hook saves a checkpoint of the conversation in the background: its working tree as a git bundle, its transcript and where it was. At most one every {} seconds per conversation; each replaces the last. A turn that changed files also leaves a snapshot commit of its folder under {}<conversation>/<n> in that repository (the newest {} per conversation), for the Changes tab and bca changes.", checkpoint::MIN_GAP, crate::changes::PREFIX, crate::changes::KEEP),
     };
     let agent_definitions = File::new(user_agents::path_in(&home), "User-maintained agent definitions");
     let memory = memory.map(|m| memory_report(&m, &cwd));
