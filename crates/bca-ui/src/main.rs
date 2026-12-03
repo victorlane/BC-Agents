@@ -8,9 +8,11 @@ mod bots;
 mod instance;
 mod machines;
 mod memory;
+mod menu;
 mod model;
 mod newtask;
 mod page;
+mod preferences;
 mod preview;
 mod progress;
 mod remote;
@@ -21,7 +23,7 @@ mod updater;
 mod workspace;
 
 use gpui::{App, Bounds, Pixels, WindowBounds, WindowOptions, prelude::*, px, size};
-use gpui_component::{Root, ThemeMode};
+use gpui_component::Root;
 
 const WINDOW_TITLE: &str = "BC Agents";
 
@@ -39,7 +41,32 @@ fn window_options(bounds: Bounds<Pixels>) -> WindowOptions {
     }
 }
 
+/// The starts that are answered without a window or a second app: `--source-version` (to check the app against `bca version`) and
+/// `--power-watchdog <state file>` (launchd's lid recovery job, every 60 seconds). The exit code, or `None` for the app.
+fn headless(args: &[std::ffi::OsString]) -> Option<i32> {
+    match args.get(1)?.to_str()? {
+        "--source-version" if args.len() == 2 => {
+            println!("{}", bca::SOURCE);
+            Some(0)
+        }
+        "--power-watchdog" => {
+            let Some(file) = args.get(2) else { return Some(2) };
+            match bca_app_core::lid::watchdog(std::path::Path::new(file)) {
+                Ok(()) => Some(0),
+                Err(e) => {
+                    eprintln!("BC Agents lid-close recovery: {e}");
+                    Some(1)
+                }
+            }
+        }
+        _ => None,
+    }
+}
+
 fn main() {
+    if let Some(code) = headless(&std::env::args_os().collect::<Vec<_>>()) {
+        std::process::exit(code);
+    }
     // The app core reads the home and socket overrides, exports BCA_HOME / BCA_SOCKET for the shared library, settles
     // the permission choice and starts its watchers (as the Tauri app's main did).
     bca::platform::ensure_home();
@@ -59,25 +86,35 @@ fn main() {
 
     gpui_platform::application().with_assets(assets::Assets).run(move |cx: &mut App| {
         gpui_component::init(cx);
-        let mode = match settings::load(&core.cfg.home).appearance {
-            settings::Appearance::Light => ThemeMode::Light,
-            settings::Appearance::Dark => ThemeMode::Dark,
-        };
-        theme::install(mode, cx);
-        let switcher = if cfg!(target_os = "macos") { "cmd-p" } else { "ctrl-shift-p" };
-        let new_task = if cfg!(target_os = "macos") { "cmd-n" } else { "ctrl-shift-n" };
-        cx.bind_keys([
-            gpui::KeyBinding::new(switcher, workspace::ToggleSwitcher, None),
-            gpui::KeyBinding::new(new_task, workspace::NewTask, None),
-            gpui::KeyBinding::new(if cfg!(target_os = "macos") { "cmd-j" } else { "ctrl-shift-j" }, workspace::JumpWaiting, None),
-            gpui::KeyBinding::new(if cfg!(target_os = "macos") { "cmd-o" } else { "ctrl-shift-o" }, workspace::PreviewFile, None),
-        ]);
+        theme::install(settings::theme_mode(settings::load(&core.cfg.home).appearance), cx);
+        // Quitting releases the keep-awake and lid holds (and the lid recovery job with them). The agents' tmux
+        // server is not this process's child: the agents keep running.
+        let quit_core = core.clone();
+        cx.on_app_quit(move |_| {
+            let core = quit_core.clone();
+            async move {
+                if let Err(e) = core.power.shutdown() {
+                    eprintln!("BC Agents lid-close recovery: {e}");
+                }
+            }
+        })
+        .detach();
+        // One window: closing it quits, as the Tauri app did.
+        cx.on_window_closed(|cx, _| {
+            if cx.windows().is_empty() {
+                cx.quit();
+            }
+        })
+        .detach();
+        let workspace = std::rc::Rc::new(std::cell::Cell::new(None));
+        let opened = workspace.clone();
         let bounds = Bounds::centered(None, size(px(1280.), px(820.)), cx);
         let options = window_options(bounds);
         let (core, events) = (core.clone(), std::cell::RefCell::new(Some(events)));
-        cx.open_window(options, move |window, cx| {
+        let window = cx.open_window(options, move |window, cx| {
             let events = events.borrow_mut().take().expect("one window");
             let ws = cx.new(|cx| workspace::Workspace::new(core.clone(), events, window, cx));
+            opened.set(Some(ws.downgrade()));
             let focus = ws.read(cx).focus_handle();
             window.focus(&focus, cx);
             // Development: open a screen at start for visual checks
@@ -99,6 +136,7 @@ fn main() {
             cx.new(|cx| Root::new(ws, window, cx))
         })
         .unwrap();
+        menu::install(window.into(), workspace.take().expect("the workspace is made with the window"), cx);
         cx.activate(true);
         if let Some(requests) = show_requests {
             // Another start asked for the window: bring this app and its windows to the front.
@@ -122,6 +160,18 @@ fn main() {
 mod tests {
     use super::*;
     use gpui::point;
+
+    #[test]
+    fn the_lid_recovery_job_and_the_cli_get_an_answer_without_an_app() {
+        let args = |list: &[&str]| list.iter().map(std::ffi::OsString::from).collect::<Vec<_>>();
+        assert_eq!(headless(&args(&["bc-agents"])), None);
+        assert_eq!(headless(&args(&["bc-agents", "-psn_0_12345"])), None);
+        assert_eq!(headless(&args(&["bc-agents", "--source-version"])), Some(0));
+        assert_eq!(headless(&args(&["bc-agents", "--power-watchdog"])), Some(2));
+        // No state file: nothing was held, so there is nothing to restore (and no system call is made).
+        let missing = std::env::temp_dir().join(format!("bca-no-lid-{}.json", std::process::id()));
+        assert_eq!(headless(&args(&["bc-agents", "--power-watchdog", missing.to_str().unwrap()])), Some(0));
+    }
 
     #[test]
     fn macos_draws_its_own_title_bar_and_windows_keeps_the_native_one() {

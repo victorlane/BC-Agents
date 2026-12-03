@@ -155,9 +155,14 @@ impl Power {
         Ok(s.status())
     }
 
+    /// On quit: releases this process's holds without replacing the user's startup preference with Off. Once lid
+    /// sleep is restored the recovery job has nothing left to watch, so it is removed too; the next hold installs it
+    /// again. A hold that could not be released keeps its recovery job.
     pub fn shutdown(&self) -> Result<(), String> {
-        // Release this process's holds without replacing the user's startup preference with Off.
-        self.0.lock().map_err(|e| e.to_string())?.set(Mode::Off)
+        let mut s = self.0.lock().map_err(|e| e.to_string())?;
+        s.set(Mode::Off)?;
+        if s.lid.status.enabled && !s.lid.status.active { s.lid.retire_recovery()?; }
+        Ok(())
     }
 
     pub fn authorize_lid(&self) -> Result<Status, String> {
@@ -416,13 +421,13 @@ mod tests {
 
     static ASSERTION_LOCK: Mutex<()> = Mutex::new(());
 
-    struct FakeLid { disabled: Mutex<bool>, ready: bool }
+    struct FakeLid { disabled: Mutex<bool>, ready: bool, recovery: Mutex<Option<bool>> }
     impl lid::Platform for FakeLid {
         fn observe(&self) -> Result<lid::Observation, String> {
             Ok(lid::Observation { disabled: *self.disabled.lock().unwrap(), health: lid::Health { thermal: 0, on_battery: false, percent: 80 } })
         }
         fn switch(&self, disabled: bool) -> Result<(), String> { *self.disabled.lock().unwrap() = disabled; Ok(()) }
-        fn recovery(&self, _: bool, _: &Path) -> Result<(), String> { Ok(()) }
+        fn recovery(&self, enabled: bool, _: &Path) -> Result<(), String> { *self.recovery.lock().unwrap() = Some(enabled); Ok(()) }
         fn ready(&self) -> bool { self.ready }
         fn authorize(&self) -> Result<(), String> { panic!("tests must not request administrator access") }
     }
@@ -434,7 +439,7 @@ mod tests {
         if let Some(preferences) = preferences {
             std::fs::write(home.join("power-preferences.json"), serde_json::to_string(&preferences).unwrap()).unwrap();
         }
-        let platform = std::sync::Arc::new(FakeLid { disabled: Mutex::new(false), ready });
+        let platform = std::sync::Arc::new(FakeLid { disabled: Mutex::new(false), ready, recovery: Mutex::new(None) });
         let power = Power::with_platform(&home, platform.clone());
         (home, platform, power)
     }
@@ -508,8 +513,10 @@ mod tests {
         assert_eq!(power.get().unwrap().mode, Mode::System);
         assert!(power.get().unwrap().lid.active);
         power.set(Mode::Display).unwrap();
+        assert_eq!(*platform.recovery.lock().unwrap(), Some(true));
         power.shutdown().unwrap();
         assert!(!*platform.disabled.lock().unwrap());
+        assert_eq!(*platform.recovery.lock().unwrap(), Some(false), "a quit with lid sleep restored leaves no recovery job");
         drop(power);
         let reopened = Power::with_platform(&home, platform.clone());
         assert_eq!(reopened.get().unwrap().mode, Mode::Display);

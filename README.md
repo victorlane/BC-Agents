@@ -60,13 +60,18 @@ The CLI works on its own too: `bca` opens the workbench, `bca new claude ~/proj`
 <details>
 <summary><strong>Shortcuts</strong></summary>
 
+On Windows the same keys are Ctrl+Shift plus the letter (Settings is Ctrl+,).
+
 | Key | Does |
 |---|---|
 | Cmd+N | New task |
 | Cmd+T | Add an agent to the current task |
 | Cmd+W | Close the current panel (the agent keeps running) |
 | Cmd+J | Jump to a waiting conversation, approvals first |
-| Cmd+, | Appearance |
+| Cmd+P | Search projects, conversations and messages |
+| Cmd+O | Open a file in a tab |
+| Cmd+, | Settings |
+| Cmd+Q | Quit BC Agents (the agents keep running) |
 | Double-click a tab | Rename the agent; leave it empty to go back to the topic name |
 | × on a tab | Hide the tab while the agent keeps running, or end it; ending a running agent asks again |
 

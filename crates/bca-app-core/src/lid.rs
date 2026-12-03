@@ -138,6 +138,12 @@ impl Lid {
         Ok(())
     }
 
+    /// Removes the recovery job while keeping lid mode on for the next hold (quitting, with lid sleep restored).
+    pub fn retire_recovery(&self) -> Result<(), String> {
+        if self.status.active { return Err("The lid hold is still active; its recovery job stays".into()); }
+        self.platform.recovery(false, &self.file)
+    }
+
     pub fn deadline(&mut self, until: Option<u64>) -> Result<(), String> {
         if self.status.active { self.write_record(true, until)?; }
         Ok(())
