@@ -19,6 +19,8 @@ pub enum PageEvent {
     Error(String),
     /// Close the page with this key (it is done: the first-run guide after Start or Skip).
     Close(&'static str),
+    /// Open the New Goal sheet (the Goals page's button).
+    NewGoal,
 }
 
 pub const WARNING: u32 = 0xc2410c;
