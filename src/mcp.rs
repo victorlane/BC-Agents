@@ -393,6 +393,39 @@ pub fn for_dir(cwd: &str) -> Option<Servers> {
     (!servers.0.is_empty()).then_some(servers)
 }
 
+/// Exactly the servers `names` of BC Agents' list, with memory: the bank `bank` when given (a custom bot's own),
+/// else the project's. `None` when that is nothing. For a launch an automation or a custom bot chose
+/// (`app_session::Overrides`).
+pub fn chosen(cwd: &str, names: &[String], bank: Option<&str>) -> Option<Servers> {
+    let memory = match bank {
+        Some(bank) => crate::hindsight::for_bank(bank),
+        None => crate::hindsight::for_dir(cwd),
+    };
+    let servers = chosen_in(&crate::agent::bca_home(), names, memory.as_ref(), &|name| std::env::var(name).ok());
+    (!servers.0.is_empty()).then_some(servers)
+}
+
+/// [`chosen`] for `home`, with the memory already found and `${VAR}` read through `lookup`. A name that is not in
+/// the list, or whose variable is not set, is left out and reported on stderr.
+pub fn chosen_in(home: &Path, names: &[String], memory: Option<&crate::hindsight::Memory>, lookup: &dyn Fn(&str) -> Option<String>) -> Servers {
+    let mut servers = Servers::default();
+    if let Some(memory) = memory {
+        servers.push(crate::hindsight::server(memory));
+    }
+    let file = load(home).unwrap_or_default();
+    for name in names {
+        let Some(managed) = file.servers.iter().find(|m| &m.name == name) else {
+            eprintln!("bca: MCP server {name} left out: it is not in BC Agents' list");
+            continue;
+        };
+        match managed.transport.expanded_with(lookup) {
+            Ok(transport) => servers.push(Server { name: managed.name.clone(), transport }),
+            Err(e) => eprintln!("bca: MCP server {name} left out: {e}"),
+        }
+    }
+    servers
+}
+
 /// [`for_dir`] for `home`, with the project's memory already found and `${VAR}` read through `lookup`. A server
 /// whose variable is not set is left out, and its name (never a value) reported on stderr.
 pub fn for_dir_in(home: &Path, cwd: &str, memory: Option<&crate::hindsight::Memory>, lookup: &dyn Fn(&str) -> Option<String>) -> Servers {

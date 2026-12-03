@@ -387,7 +387,7 @@ fn guide_context(kind: &str, event: &str, name: &str, registered: &Agent, input:
     });
     // Kimi is told nothing: BC Agents gives it no memory server.
     let memory = (kind != "kimi")
-        .then(|| crate::hindsight::for_dir_in(&home, &registered.cwd))
+        .then(|| crate::hindsight::for_agent_in(&home, name, &registered.cwd))
         .flatten()
         .map(|m| crate::hindsight::session_note(&m));
     let task = match (task, memory) {

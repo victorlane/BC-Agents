@@ -550,7 +550,63 @@ pub fn create_offered_agent(cfg: &Config, kind: &str, cwd: &str, model: Option<&
 /// `create_offered_agent` working where `place` says: in `cwd`, or in a worktree of its own (`branch::place`).
 pub fn create_offered_agent_placed(cfg: &Config, kind: &str, cwd: &str, model: Option<&str>, effort: Option<&str>, place: &Place) -> Res<String> {
     let users = crate::agents_spec::offered_snapshot(kind)?;
-    create_agent_in(cfg, kind, cwd, model, effort, &[], Some(&users), place)
+    create_agent_in(cfg, kind, cwd, model, effort, &[], Some(&users), place, None)
+}
+
+/// What an automation or a custom bot sets for the conversations it starts, kept beside the agent's record
+/// (`<home>/automations/agents/<name>.json`) so a resume starts it the same way. It also tags the conversation with
+/// the automation and the bot that started it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Overrides {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub automation: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bot: Option<String>,
+    /// The agent's permission flags instead of the app's setting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permissions: Option<crate::launch::Permissions>,
+    /// Exactly these of BC Agents' MCP servers (`mcp.json`) instead of the project's; `None` keeps the project's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mcp: Option<Vec<String>>,
+    /// A memory bank of its own (`bot-<name>`) instead of the project's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_bank: Option<String>,
+}
+
+fn overrides_path(home: &Path, name: &str) -> PathBuf {
+    home.join("automations").join("agents").join(format!("{name}.json"))
+}
+
+/// The overrides conversation `name` was started with; `None` for one started by hand.
+pub fn overrides(home: &Path, name: &str) -> Option<Overrides> {
+    if !agent::is_safe_name(name) {
+        return None;
+    }
+    std::fs::read_to_string(overrides_path(home, name)).ok().and_then(|t| serde_json::from_str(&t).ok())
+}
+
+fn save_overrides(home: &Path, name: &str, overrides: &Overrides) -> Res<()> {
+    let path = overrides_path(home, name);
+    std::fs::create_dir_all(path.parent().unwrap_or(home)).map_err(|e| e.to_string())?;
+    write_atomic(&path, &serde_json::to_string_pretty(overrides).map_err(|e| e.to_string())?)
+}
+
+/// The MCP servers and the permission flags a launch of `record` uses: its overrides, else the project's servers
+/// (`mcp::for_dir`) and the app's setting.
+fn launch_choices(home: &Path, record: &Agent) -> (Option<Servers>, crate::launch::Permissions) {
+    let Some(o) = overrides(home, &record.name) else { return (crate::mcp::for_dir(&record.cwd), crate::launch::permissions()) };
+    let servers = match &o.mcp {
+        Some(names) => crate::mcp::chosen(&record.cwd, names, o.memory_bank.as_deref()),
+        None => crate::mcp::for_dir(&record.cwd),
+    };
+    (servers, o.permissions.unwrap_or_else(crate::launch::permissions))
+}
+
+/// `create_offered_agent_placed` for an automation or a custom bot: started with `overrides`, which are kept for
+/// its resumes.
+pub fn create_tagged_agent(cfg: &Config, kind: &str, cwd: &str, model: Option<&str>, effort: Option<&str>, place: &Place, overrides: &Overrides) -> Res<String> {
+    let users = crate::agents_spec::offered_snapshot(kind)?;
+    create_agent_in(cfg, kind, cwd, model, effort, &[], Some(&users), place, Some(overrides))
 }
 
 /// `create_agent`, with `extra` words passed on to the agent after the model flags (`bca new … -- <extra>`).
@@ -561,7 +617,7 @@ pub fn create_agent_with(cfg: &Config, command: &str, cwd: &str, model: Option<&
 /// `create_agent_with` working where `place` says.
 #[allow(clippy::too_many_arguments)]
 pub fn create_agent_placed(cfg: &Config, command: &str, cwd: &str, model: Option<&str>, effort: Option<&str>, extra: &[String], place: &Place) -> Res<String> {
-    create_agent_in(cfg, command, cwd, model, effort, extra, None, place)
+    create_agent_in(cfg, command, cwd, model, effort, extra, None, place, None)
 }
 
 /// Moves a just reserved `record` into its own worktree when `place` asks for one and its folder is in a Git
@@ -602,6 +658,7 @@ fn create_agent_in(
     extra: &[String],
     users: Option<&[crate::user_agents::UserAgent]>,
     place: &Place,
+    overrides: Option<&Overrides>,
 ) -> Res<String> {
     check_pick("model", model)?;
     check_pick("effort", effort)?;
@@ -630,14 +687,18 @@ fn create_agent_in(
     })?;
     let placed = place_record(&mut record, place)?;
     let name = record.name.clone();
-    let started = write_settings(cfg, kind).and_then(|settings| {
+    let tagged = overrides.map_or(Ok(()), |o| save_overrides(&cfg.home, &name, o));
+    let started = tagged.and_then(|()| write_settings(cfg, kind)).and_then(|settings| {
         let mut flags = model_flags(kind, model, effort);
         flags.extend(extra.iter().cloned());
-        let memory = crate::mcp::for_dir(&record.cwd);
-        let launch = agent_command_with(kind, command, &cfg.bca_bin, &settings, &flags, crate::launch::permissions(), users, memory.as_ref());
+        let (memory, perms) = launch_choices(&cfg.home, &record);
+        let launch = agent_command_with(kind, command, &cfg.bca_bin, &settings, &flags, perms, users, memory.as_ref());
         start_session(cfg, &record, &launch)
     });
     if let Err(e) = started {
+        if overrides.is_some() {
+            let _ = std::fs::remove_file(overrides_path(&cfg.home, &name));
+        }
         agent::release(&record)?;
         if let Some(placed) = &placed {
             crate::branch::unplace(placed);
@@ -666,7 +727,11 @@ pub fn retry_agent(cfg: &Config, name: &str) -> Res<()> {
 
 /// The command a relaunch runs for `intent` (`Agent::launch_intent`); the app's and the workbench's relaunches share it.
 pub fn launch_for(intent: &LaunchIntent, record: &Agent, bca: &str, settings: &str, pick: &[String], memory: Option<&Servers>) -> String {
-    let perms = crate::launch::permissions();
+    launch_with(intent, record, bca, settings, pick, memory, crate::launch::permissions())
+}
+
+/// `launch_for` with these permission flags.
+pub fn launch_with(intent: &LaunchIntent, record: &Agent, bca: &str, settings: &str, pick: &[String], memory: Option<&Servers>, perms: crate::launch::Permissions) -> String {
     match intent {
         LaunchIntent::Fresh => agent_command_with(record.kind, &record.command, bca, settings, pick, perms, None, memory),
         LaunchIntent::ResumeById(id) => resume_command(record.kind, &record.command, bca, settings, Some(id), pick, perms, memory),
@@ -693,7 +758,7 @@ fn restart_agent(cfg: &Config, name: &str, retry: bool) -> Res<()> {
         return Err(format!("{name} is still running"));
     }
     let settings = write_settings(cfg, record.kind)?;
-    let memory = crate::mcp::for_dir(&record.cwd);
+    let (memory, perms) = launch_choices(&cfg.home, &record);
     // Decided and written on the record as it is now, under the lock every hook takes: a hook that finished while
     // tmux was asked (a prompt, the id of its conversation) is part of the decision and is kept, never overwritten
     // by the copy read before.
@@ -704,7 +769,7 @@ fn restart_agent(cfg: &Config, name: &str, retry: bool) -> Res<()> {
         // What it opens: a new conversation, that one, or the folder's latest.
         let intent = current.launch_intent(retry);
         let fresh = intent == LaunchIntent::Fresh;
-        let launch = launch_for(&intent, &current, &cfg.bca_bin, &settings, &pick, memory.as_ref());
+        let launch = launch_with(&intent, &current, &cfg.bca_bin, &settings, &pick, memory.as_ref(), perms);
         // Reattaching a saved Codex conversation need not emit SessionStart, and does not submit a turn.
         // Write before launch so a prompt/tool hook during startup can still replace this idle state.
         let status = if current.kind == Kind::Codex && matches!(intent, LaunchIntent::ResumeById(_)) { Status::Idle } else { Status::Starting };
