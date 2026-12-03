@@ -1,0 +1,1 @@
+- `"update_check": false` in `~/.bca/app/settings.json` turns off the native app's quiet daily update check again; Check for Updates… still works. The daily check's stamp moved from `~/.bca/app/app/update-checked` to `~/.bca/app/update-checked`, so the first start after this update checks once.

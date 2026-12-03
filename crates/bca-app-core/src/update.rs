@@ -229,11 +229,25 @@ pub fn install(package: &Path) -> Result<(), String> {
 const BACKGROUND_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 
 fn stamp(home: &Path) -> PathBuf {
-    home.join("app").join("update-checked")
+    home.join("update-checked")
 }
 
-/// True when the quiet launch check is due (once a day), and records that it ran.
+/// `"update_check": false` in the app's `settings.json` turns the quiet launch check off; Check for Updates… still
+/// asks the feed.
+fn background_enabled(home: &Path) -> bool {
+    std::fs::read_to_string(home.join("settings.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|settings| settings["update_check"].as_bool())
+        .unwrap_or(true)
+}
+
+/// True when the quiet launch check is due (once a day, unless turned off), and records that it ran. `home` is the
+/// app's home (`~/.bca/app`).
 pub fn background_due(home: &Path) -> bool {
+    if !background_enabled(home) {
+        return false;
+    }
     let path = stamp(home);
     let fresh = std::fs::metadata(&path)
         .and_then(|m| m.modified())
@@ -565,6 +579,23 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
         assert!(background_due(&home));
         assert!(!background_due(&home));
+        assert!(home.join("update-checked").is_file(), "the stamp sits in the app's home");
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn update_check_false_turns_the_background_check_off() {
+        let home = std::env::temp_dir().join(format!("bca-update-optout-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        assert!(background_enabled(&home), "on when there is no settings.json");
+        std::fs::write(home.join("settings.json"), r#"{"agent_permissions":"own","update_check":true}"#).unwrap();
+        assert!(background_enabled(&home));
+        std::fs::write(home.join("settings.json"), "not json").unwrap();
+        assert!(background_enabled(&home), "an unreadable file does not turn it off");
+        std::fs::write(home.join("settings.json"), r#"{"agent_permissions":"own","update_check":false}"#).unwrap();
+        assert!(!background_due(&home));
+        assert!(!home.join("update-checked").exists(), "a check that is off records nothing");
+        std::fs::remove_dir_all(&home).unwrap();
     }
 }
