@@ -768,14 +768,30 @@ impl Workspace {
         tab.show_changes = on;
         if on {
             match &tab.changes {
-                Some(view) => view.update(cx, |v, cx| v.reload(cx)),
+                Some(view) => view.update(cx, |v, cx| v.refresh(cx)),
                 None => tab.changes = Some(cx.new(|cx| crate::changes::ChangesView::new(core, agent.to_string(), window, cx))),
             }
-            if let Some(view) = &tab.changes {
-                view.update(cx, |v, cx| v.focus(window, cx));
+            // As for the terminal below: the workspace holds focus until the Changes tab is drawn.
+            if let Some(view) = tab.changes.clone() {
+                let root = self.focus.clone();
+                window.focus(&root, cx);
+                window.on_next_frame(move |window, cx| {
+                    if root.is_focused(window) {
+                        view.update(cx, |v, cx| v.focus(window, cx));
+                    }
+                });
             }
         } else if let TabView::Terminal(view) = &tab.view {
-            window.focus(&gpui::Focusable::focus_handle(view.read(cx), cx), cx);
+            // The terminal is not drawn yet (the Changes tab was): hold focus on the workspace, always drawn, so ⌘D
+            // keeps working, and hand it to the terminal once drawn unless something else took it meanwhile.
+            let terminal = gpui::Focusable::focus_handle(view.read(cx), cx);
+            let root = self.focus.clone();
+            window.focus(&root, cx);
+            window.on_next_frame(move |window, cx| {
+                if root.is_focused(window) {
+                    window.focus(&terminal, cx);
+                }
+            });
         }
         cx.notify();
     }

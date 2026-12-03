@@ -48,6 +48,14 @@ pub fn load(home: &Path, name: &str, which: Which) -> Res<Loaded> {
     Ok(Loaded { which, turns, target, changes })
 }
 
+/// What a view of conversation `name`'s changes depends on (see `bca::changes::view_fingerprint`): when it is unchanged
+/// the view keeps the diff it has. Blocking: a few quick git reads.
+pub fn fingerprint(name: &str, which: Which) -> Res<String> {
+    let record = bca::agent::load(name)?.ok_or_else(|| format!("No conversation {name}"))?;
+    let live = which == Which::Branch || matches!(which, Which::Turn(None));
+    changes::view_fingerprint(Path::new(&record.cwd), name, live)
+}
+
 /// Who last changed each hunk of a branch diff. Blocking: runs git once per turn snapshot read.
 pub fn attribute(target: &Target) -> Res<Vec<Attribution>> {
     changes::attribute(target)

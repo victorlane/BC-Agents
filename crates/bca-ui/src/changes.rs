@@ -47,6 +47,9 @@ pub struct ChangesView {
     root_focus: gpui::FocusHandle,
     /// Move focus into the diff once it is drawn (set by `focus`).
     focus_diff: bool,
+    /// What the diff shown was read from (`bca_app_core::changes::fingerprint`); `refresh` skips reading it again
+    /// while this holds.
+    fingerprint: Option<String>,
     core: Arc<AppCore>,
     agent: String,
     which: Which,
@@ -111,6 +114,7 @@ impl ChangesView {
         let mut view = ChangesView {
             root_focus: cx.focus_handle(),
             focus_diff: false,
+            fingerprint: None,
             core,
             agent,
             which: Which::Turn(None),
@@ -148,17 +152,39 @@ impl ChangesView {
     /// Reads the turns and the diff `self.which` names again. Opened on a conversation without turn snapshots yet,
     /// the tab shows its branch instead.
     pub fn reload(&mut self, cx: &mut Context<Self>) {
+        self.load(false, cx);
+    }
+
+    /// Shows the diff it has at once, and reads it again only if what it depends on changed since (a new turn, an
+    /// edit, a commit): switching to the tab stays instant.
+    pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        if self.loaded.is_none() {
+            self.load(false, cx);
+        } else {
+            self.load(true, cx);
+        }
+    }
+
+    /// `quiet`: keep showing the current diff while checking, and keep it when the fingerprint is unchanged.
+    fn load(&mut self, quiet: bool, cx: &mut Context<Self>) {
         self.generation += 1;
         let generation = self.generation;
-        self.loading = true;
-        self.error = None;
-        cx.notify();
+        if !quiet {
+            self.loading = true;
+            self.error = None;
+            cx.notify();
+        }
         let (core, agent, which) = (self.core.clone(), self.agent.clone(), self.which);
         let opening = self.loaded.is_none();
+        let known = self.fingerprint.clone().filter(|_| quiet);
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
                 .spawn(async move {
+                    let print = bca_app_core::changes::fingerprint(&agent, which).ok();
+                    if print.is_some() && print == known {
+                        return Ok(None);
+                    }
                     let home = core.cfg.home.clone();
                     let mut loaded = bca_app_core::changes::load(&home, &agent, which)?;
                     if opening && loaded.target.is_none() && which == Which::Turn(None) {
@@ -166,7 +192,7 @@ impl ChangesView {
                     }
                     let files = DiffFile::parse(&loaded.changes.patch).map_err(|e| format!("The diff could not be read: {e}"))?;
                     let first = first_changed_lines(&loaded.changes.patch);
-                    Ok::<_, String>((loaded, files, first))
+                    Ok::<_, String>(Some((loaded, files, first, print)))
                 })
                 .await;
             let Some(this) = this.upgrade() else { return };
@@ -176,7 +202,9 @@ impl ChangesView {
                 }
                 view.loading = false;
                 match result {
-                    Ok((loaded, files, first)) => {
+                    Ok(None) => {}
+                    Ok(Some((loaded, files, first, print))) => {
+                        view.fingerprint = print;
                         view.which = loaded.which;
                         view.diff.update(cx, |d, cx| d.set_files(files, cx));
                         view.first_lines = Arc::new(first);
@@ -639,8 +667,13 @@ impl Render for ChangesView {
         }
         if self.focus_diff && self.loaded.is_some() && self.root_focus.is_focused(_window) {
             self.focus_diff = false;
-            let diff = self.diff.focus_handle(cx);
-            _window.on_next_frame(move |window, cx| window.focus(&diff, cx));
+            let (diff, root) = (self.diff.focus_handle(cx), self.root_focus.clone());
+            // Only if the view still has focus then: a quick second ⌘D may have gone back to the terminal.
+            _window.on_next_frame(move |window, cx| {
+                if root.is_focused(window) {
+                    window.focus(&diff, cx);
+                }
+            });
         }
         let theme = cx.theme().clone();
         v_flex()

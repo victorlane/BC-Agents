@@ -386,6 +386,32 @@ pub struct Target {
     pub live: bool,
 }
 
+/// A cheap summary of everything a view of `agent`'s changes in `cwd` depends on: its turn snapshots, and for a live
+/// view (`live`: the branch, or a conversation without turns) the checkout's HEAD, branches and working tree status.
+/// Equal values mean the diff need not be read again.
+pub fn view_fingerprint(cwd: &Path, agent: &str, live: bool) -> Res<String> {
+    let root = root_of(cwd)?;
+    let mut text: String = turns(&root, Some(agent))?.iter().map(|t| format!("{}:{}\n", t.n, t.commit)).collect();
+    if live {
+        for args in [
+            &["rev-parse", "HEAD"][..],
+            &["for-each-ref", "--format=%(objectname)", "refs/heads"][..],
+            &["status", "--porcelain=v1", "--untracked-files=all"][..],
+        ] {
+            text.push_str(&git(cwd, args).unwrap_or_default());
+            text.push('\n');
+        }
+        // Edits to files already listed as modified change no status line: their sizes and times do.
+        for line in git(cwd, &["status", "--porcelain=v1", "--untracked-files=all"]).unwrap_or_default().lines() {
+            if let Some(meta) = line.get(3..).and_then(|f| std::fs::metadata(cwd.join(f)).ok()) {
+                let modified = meta.modified().ok().and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
+                text.push_str(&format!("{}:{modified}\n", meta.len()));
+            }
+        }
+    }
+    Ok(text)
+}
+
 /// Turn `n` of `agent` in `root` (`None`: its latest).
 pub fn turn_target(root: &Path, agent: &str, n: Option<u32>) -> Res<Target> {
     let list = turns(root, Some(agent))?;
