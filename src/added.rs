@@ -150,6 +150,9 @@ fn collect(context: bool) -> Res<Report> {
     let cwd = std::env::current_dir().map_err(|e| format!("Cannot read the current folder: {e}"))?;
     let memory = hindsight::for_dir_in(&home, &cwd.to_string_lossy());
 
+    // Every MCP server a launch here adds, with `${VAR}` left as written and other env and header values hidden.
+    let servers = crate::mcp::for_dir_in(&home, &cwd.to_string_lossy(), memory.as_ref(), &|name| Some(format!("${{{name}}}")));
+    let servers = Some(servers.redacted()).filter(|s| !s.0.is_empty());
     let permissions = launch::permissions_readonly(&home);
     let (users, warnings) = user_agents::load_from(&user_agents::path_in(&home));
     let mut launches = Vec::new();
@@ -158,7 +161,7 @@ fn collect(context: bool) -> Res<Report> {
         let kind = spec.map_or(Kind::Other, |s| s.kind);
         let command = spec.map_or(found.kind.as_str(), |s| s.commands[0]);
         let settings = commands::agent_hook_path(kind);
-        let line = launch::agent_command_with(kind, command, &bca, &settings.to_string_lossy(), &[], permissions, Some(&users), memory.as_ref());
+        let line = launch::agent_command_with(kind, command, &bca, &settings.to_string_lossy(), &[], permissions, Some(&users), servers.as_ref());
         launches.push(Launch { agent: found.kind, command: line });
     }
 

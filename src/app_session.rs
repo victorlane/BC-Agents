@@ -5,7 +5,7 @@ use crate::app_statusline as statusline;
 use crate::agent::{self, Agent, Kind, LaunchIntent, Res, now_secs};
 pub use crate::branch::Place;
 use crate::commands::write_claude_hooks;
-use crate::hindsight::Memory;
+use crate::mcp::Servers;
 use crate::launch::{agent_command_with, model_flags, resume_command};
 use crate::menu::record_recent;
 use crate::status::Status;
@@ -633,7 +633,7 @@ fn create_agent_in(
     let started = write_settings(cfg, kind).and_then(|settings| {
         let mut flags = model_flags(kind, model, effort);
         flags.extend(extra.iter().cloned());
-        let memory = crate::hindsight::for_dir(&record.cwd);
+        let memory = crate::mcp::for_dir(&record.cwd);
         let launch = agent_command_with(kind, command, &cfg.bca_bin, &settings, &flags, crate::launch::permissions(), users, memory.as_ref());
         start_session(cfg, &record, &launch)
     });
@@ -665,7 +665,7 @@ pub fn retry_agent(cfg: &Config, name: &str) -> Res<()> {
 }
 
 /// The command a relaunch runs for `intent` (`Agent::launch_intent`); the app's and the workbench's relaunches share it.
-pub fn launch_for(intent: &LaunchIntent, record: &Agent, bca: &str, settings: &str, pick: &[String], memory: Option<&Memory>) -> String {
+pub fn launch_for(intent: &LaunchIntent, record: &Agent, bca: &str, settings: &str, pick: &[String], memory: Option<&Servers>) -> String {
     let perms = crate::launch::permissions();
     match intent {
         LaunchIntent::Fresh => agent_command_with(record.kind, &record.command, bca, settings, pick, perms, None, memory),
@@ -693,7 +693,7 @@ fn restart_agent(cfg: &Config, name: &str, retry: bool) -> Res<()> {
         return Err(format!("{name} is still running"));
     }
     let settings = write_settings(cfg, record.kind)?;
-    let memory = crate::hindsight::for_dir(&record.cwd);
+    let memory = crate::mcp::for_dir(&record.cwd);
     // Decided and written on the record as it is now, under the lock every hook takes: a hook that finished while
     // tmux was asked (a prompt, the id of its conversation) is part of the decision and is kept, never overwritten
     // by the copy read before.

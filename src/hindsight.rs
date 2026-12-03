@@ -21,7 +21,7 @@
 //! when memory is turned off or moved to another server. Its log and process id are in `<BCA_HOME>/memory/`; `uv`'s
 //! downloads (about 2.5 GB at the first start, with the search models) in `~/.bca/runtime/memory`.
 
-use serde_json::{Value, json};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::io::Write;
@@ -535,19 +535,29 @@ pub fn bank_id(root: &Path) -> String {
     if slug.is_empty() { format!("bca-{hash}") } else { format!("bca-{slug}-{hash}") }
 }
 
-/// Claude Code's `--mcp-config` value.
+/// The memory as one of the MCP servers an agent gets (`mcp::for_dir`).
+pub fn server(memory: &Memory) -> crate::mcp::Server {
+    let transport = crate::mcp::Transport::Http { url: memory.endpoint.clone(), headers: Default::default() };
+    crate::mcp::Server { name: SERVER_NAME.to_string(), transport }
+}
+
+fn alone(memory: &Memory) -> crate::mcp::Servers {
+    crate::mcp::Servers(vec![server(memory)])
+}
+
+/// Claude Code's `--mcp-config` value with the memory alone.
 pub fn claude_mcp_config(memory: &Memory) -> String {
-    json!({ "mcpServers": { SERVER_NAME: { "type": "http", "url": memory.endpoint } } }).to_string()
+    crate::mcp::claude_config(&alone(memory))
 }
 
 /// Codex's `-c` override (TOML) that adds the server for this run only.
 pub fn codex_override(memory: &Memory) -> String {
-    format!("mcp_servers.{SERVER_NAME}.url={}", Value::String(memory.endpoint.clone()))
+    crate::mcp::codex_overrides(&alone(memory)).remove(0)
 }
 
 /// The `mcp` entry merged into opencode's `OPENCODE_CONFIG_CONTENT`.
 pub fn opencode_mcp(memory: &Memory) -> Value {
-    json!({ SERVER_NAME: { "type": "remote", "url": memory.endpoint, "enabled": true } })
+    crate::mcp::opencode_mcp(&alone(memory))
 }
 
 /// What a new conversation is told about its memory, beside the other notes at its start.

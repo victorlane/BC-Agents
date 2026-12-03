@@ -2,7 +2,7 @@
 
 use crate::agent::Kind;
 use crate::agents_spec::{self, AgentSpec, Hooks, Launch};
-use crate::hindsight::Memory;
+use crate::mcp::Servers;
 use serde_json::{Value, json};
 
 /// Shell single-quote escaping. On Windows the shell is PowerShell (psmux starts commands with it), where `''` is a quote
@@ -49,7 +49,7 @@ pub fn tmux_dq(s: &str) -> String {
 }
 
 /// A TOML basic string (with quotes).
-fn toml_basic(s: &str) -> String {
+pub(crate) fn toml_basic(s: &str) -> String {
     let mut out = String::from("\"");
     for c in s.chars() {
         match c {
@@ -223,11 +223,12 @@ pub fn codex_overrides(bca: &str) -> Vec<String> {
 /// Each override as a `-c '<value>'` pair, shell-escaped; last come no approvals and no sandbox (user, 11-09:
 /// bypass by default, as Orca does). Added only after the hook overrides, whose order and text stay the same, so
 /// the hooks trust Codex has recorded is unaffected.
-/// Project memory (`hindsight`) adds its MCP server after them, so the hook overrides Codex trusts stay as they were.
-fn codex_flags(bca: &str, perms: Permissions, memory: Option<&Memory>) -> Vec<String> {
+/// The MCP servers (`mcp::for_dir`: project memory, the user's, task sources') come after them, so the hook overrides
+/// Codex trusts stay as they were.
+fn codex_flags(bca: &str, perms: Permissions, mcp: Option<&Servers>) -> Vec<String> {
     let mut flags: Vec<String> = codex_overrides(bca).iter().flat_map(|o| ["-c".to_string(), sh_quote(o)]).collect();
-    if let Some(memory) = memory {
-        flags.extend(["-c".to_string(), sh_quote(&crate::hindsight::codex_override(memory))]);
+    for value in mcp.map(crate::mcp::codex_overrides).unwrap_or_default() {
+        flags.extend(["-c".to_string(), sh_quote(&value)]);
     }
     if perms == Permissions::Bypass {
         flags.push(CODEX_BYPASS.to_string());
@@ -460,38 +461,38 @@ pub fn status_script(template: &str, bca: &str) -> String {
 /// The `OPENCODE_CONFIG_CONTENT` that adds BC Agents' status plugin. opencode loads it after the user's global and
 /// project configs and merges it in (its `plugin` list is appended to theirs), so nothing of theirs is replaced or
 /// written. Absolute paths are taken as local plugin files.
-/// Project memory adds its MCP server the same way.
-pub fn opencode_config_content(plugin: &str, memory: Option<&Memory>) -> String {
+/// The MCP servers (`mcp::for_dir`) are added the same way.
+pub fn opencode_config_content(plugin: &str, mcp: Option<&Servers>) -> String {
     let mut config = json!({ "plugin": [plugin] });
-    if let Some(memory) = memory {
-        config["mcp"] = crate::hindsight::opencode_mcp(memory);
+    if let Some(mcp) = mcp {
+        config["mcp"] = crate::mcp::opencode_mcp(mcp);
     }
     config.to_string()
 }
 
 /// The words a row's hook style puts after the program. `hook_file` is what `write_claude_hooks` returned.
 /// Claude's `--mcp-config` takes several values, so it goes before `--settings`, which ends the list.
-fn hook_words(spec: &AgentSpec, bca: &str, hook_file: &str, perms: Permissions, memory: Option<&Memory>) -> Vec<String> {
+fn hook_words(spec: &AgentSpec, bca: &str, hook_file: &str, perms: Permissions, mcp: Option<&Servers>) -> Vec<String> {
     match spec.hooks {
         Hooks::ClaudeSettings => {
             let mut words = Vec::new();
-            if let Some(memory) = memory.filter(|_| spec.kind == Kind::Claude) {
-                words.extend(["--mcp-config".to_string(), sh_quote(&crate::hindsight::claude_mcp_config(memory))]);
+            if let Some(mcp) = mcp.filter(|_| spec.kind == Kind::Claude) {
+                words.extend(["--mcp-config".to_string(), sh_quote(&crate::mcp::claude_config(mcp))]);
             }
             words.extend(["--settings".to_string(), sh_quote(hook_file)]);
             words
         }
-        Hooks::Codex => codex_flags(bca, perms, memory),
+        Hooks::Codex => codex_flags(bca, perms, mcp),
         Hooks::PiExtension => vec!["--extension".to_string(), sh_quote(hook_file)],
         Hooks::KimiConfig | Hooks::AntigravityHooksJson | Hooks::OpencodePlugin | Hooks::None => Vec::new(),
     }
 }
 
 /// `NAME='value'` words before the program: opencode's plugin, and any environment the permission choice sets.
-fn env_words(spec: &AgentSpec, hook_file: &str, perms: Permissions, memory: Option<&Memory>) -> Vec<String> {
+fn env_words(spec: &AgentSpec, hook_file: &str, perms: Permissions, mcp: Option<&Servers>) -> Vec<String> {
     let mut words = Vec::new();
     if spec.hooks == Hooks::OpencodePlugin {
-        words.push(format!("OPENCODE_CONFIG_CONTENT={}", sh_quote(&opencode_config_content(hook_file, memory))));
+        words.push(format!("OPENCODE_CONFIG_CONTENT={}", sh_quote(&opencode_config_content(hook_file, mcp))));
     }
     if perms == Permissions::Bypass {
         words.extend(spec.bypass_env.iter().map(|(name, value)| format!("{name}={}", sh_quote(value))));
@@ -539,7 +540,8 @@ pub fn launched(kind: Kind, command: &str, users: Option<&[crate::user_agents::U
 
 /// `agent_command` with the user's agents (`<BCA_HOME>/agents.json`) already read: a launch that checked `command`
 /// against that list resolves it from the same list, so an entry removed in between cannot turn its id into a
-/// program name. `None` reads the file now. `memory` is the project's (`hindsight::for_dir`), `None` while it is off.
+/// program name. `None` reads the file now. `mcp` is what `mcp::for_dir` gives (project memory, the user's MCP servers,
+/// task sources'), `None` when there are none.
 #[allow(clippy::too_many_arguments)]
 pub fn agent_command_with(
     kind: Kind,
@@ -549,7 +551,7 @@ pub fn agent_command_with(
     extra: &[String],
     perms: Permissions,
     users: Option<&[crate::user_agents::UserAgent]>,
-    memory: Option<&Memory>,
+    mcp: Option<&Servers>,
 ) -> String {
     let spec = match launched(kind, command, users) {
         Launched::Table(spec) => spec,
@@ -566,14 +568,14 @@ pub fn agent_command_with(
             return shell_line(&[], &words);
         }
     };
-    let env = env_words(spec, claude_settings, perms, memory);
+    let env = env_words(spec, claude_settings, perms, mcp);
     let mut words = Vec::new();
     match spec.launch {
         // The launcher (`bca stepfun`, `bca qwen`) sets up the runtime and its hooks.
         Launch::Bca => words.extend([sh_quote(bca), spec.id.to_string()]),
         Launch::Direct | Launch::Bespoke => {
             words.push(sh_quote(spec.commands[0]));
-            words.extend(hook_words(spec, bca, claude_settings, perms, memory));
+            words.extend(hook_words(spec, bca, claude_settings, perms, mcp));
         }
     }
     // Codex's no-approval flag comes after its hook overrides, inside `codex_flags`.
@@ -611,14 +613,14 @@ pub fn resume_command(
     session_id: Option<&str>,
     pick: &[String],
     perms: Permissions,
-    memory: Option<&Memory>,
+    mcp: Option<&Servers>,
 ) -> String {
     let Some(spec) = agents_spec::of_kind(kind) else {
-        return agent_command_with(kind, command, bca, claude_settings, &[], perms, None, memory);
+        return agent_command_with(kind, command, bca, claude_settings, &[], perms, None, mcp);
     };
     if kind == Kind::Codex {
         let mut words = vec![sh_quote(command), sh_quote("resume")];
-        words.extend(codex_flags(bca, perms, memory));
+        words.extend(codex_flags(bca, perms, mcp));
         words.extend(pick.iter().map(|w| sh_quote(w)));
         words.push(sh_quote(session_id.unwrap_or("--last")));
         return shell_line(&[], &words);
@@ -628,7 +630,7 @@ pub fn resume_command(
         Some(id) => extra.extend(agents_spec::fill(spec.resume_by_id, "id", id)),
         None => extra.extend(spec.resume_latest.iter().map(|w| w.to_string())),
     }
-    agent_command_with(kind, command, bca, claude_settings, &extra, perms, None, memory)
+    agent_command_with(kind, command, bca, claude_settings, &extra, perms, None, mcp)
 }
 
 #[cfg(all(test, unix))] // the tests start fake agents as sh scripts
@@ -652,8 +654,9 @@ mod tests {
 
     #[test]
     fn project_memory_reaches_claude_codex_and_opencode_only() {
-        let memory = Memory { bank: "bca-p-1".into(), endpoint: "http://localhost:8888/mcp/bca-p-1/".into() };
-        let m = Some(&memory);
+        let memory = crate::hindsight::Memory { bank: "bca-p-1".into(), endpoint: "http://localhost:8888/mcp/bca-p-1/".into() };
+        let servers = Servers(vec![crate::hindsight::server(&memory)]);
+        let m = Some(&servers);
         let own = Permissions::Own;
         let claude = agent_command_with(Kind::Claude, "claude", "/s", "/h.json", &[], own, None, m);
         assert_eq!(
