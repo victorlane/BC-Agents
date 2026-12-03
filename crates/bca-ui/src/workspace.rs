@@ -230,6 +230,7 @@ impl Workspace {
                         }
                         ws.agents = list;
                         ws.sections = model::build(&ws.core);
+                        ws.drop_exited_terminals(cx);
                     }
                     if let Some(l) = limits {
                         ws.limits = l;
@@ -358,6 +359,57 @@ impl Workspace {
     fn refresh(&mut self, cx: &mut Context<Self>) {
         self.sections = model::build(&self.core);
         cx.notify();
+    }
+
+    /// A plain terminal whose shell has ended (a setup step that finished, a shell you typed `exit` in) has nothing to
+    /// return to: its tab closes and it leaves the sidebar, and its task goes too once it has nothing else. Agents
+    /// stay, since an exited agent conversation can be resumed.
+    fn drop_exited_terminals(&mut self, cx: &mut Context<Self>) {
+        let ended: Vec<(String, String)> = self
+            .all_projects()
+            .flat_map(|p| &p.conversations)
+            .filter(|c| c.kind == "terminal" && c.status == Status::Exited)
+            .map(|c| (c.agent.clone(), c.task.clone()))
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        if ended.is_empty() {
+            return;
+        }
+        for (agent, _) in &ended {
+            if let Some(i) = self.tabs.iter().position(|t| &t.agent == agent) {
+                self.close_tab(i, cx);
+            }
+        }
+        let core = self.core.clone();
+        cx.spawn(async move |this, cx| {
+            let failed = cx
+                .background_executor()
+                .spawn(async move {
+                    let mut failed = None;
+                    for (agent, task) in ended {
+                        match core.agent_kill(&agent) {
+                            Ok(file) if file.tasks.iter().any(|t| t.id == task && t.agents.is_empty()) => {
+                                if let Err(e) = core.task_delete(&task) {
+                                    failed = Some(e);
+                                }
+                            }
+                            Ok(_) => {}
+                            Err(e) => failed = Some(e),
+                        }
+                    }
+                    failed
+                })
+                .await;
+            let Some(this) = this.upgrade() else { return };
+            this.update(cx, |ws, cx| {
+                if let Some(e) = failed {
+                    ws.error = Some(format!("Could not tidy up an ended terminal: {e}").into());
+                }
+                ws.refresh(cx);
+            });
+        })
+        .detach();
     }
 
     fn all_projects(&self) -> impl Iterator<Item = &Project> {

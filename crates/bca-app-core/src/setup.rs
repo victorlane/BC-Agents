@@ -60,6 +60,7 @@ pub fn setup_run(cfg: &Config, tasks: &Tasks, kind: &str, action: &str, task: Op
         None => tasks.create(cfg, &user_home(), label, opens, pick, false)?,
     };
     if let (Some(command), Some(name)) = (command, changed.agent.as_deref()) {
+        let command = if opens == "terminal" { exit_on_success(&command) } else { command };
         type_line(name, &command, label)?;
     }
     Ok(changed)
@@ -84,6 +85,13 @@ fn open_step(cfg: &Config, tasks: &Tasks, label: &str) -> Option<Changed> {
 /// so it is cheap enough to ask every few seconds.
 pub fn browser_ready(cfg: &Config) -> bool {
     cli_json(&cfg.bca_bin, &["browser", "doctor", "--json"]).is_some_and(|v| v["result"]["installed"] == true)
+}
+
+/// `command`, then the shell's `exit` if all of it succeeded: a plain terminal closes once its step is done (the app
+/// then drops its tab), and a failure keeps the shell open so its output can be read. The subshell makes a command
+/// with several parts (`a; b`) count as one. Windows shells are left as they are.
+fn exit_on_success(command: &str) -> String {
+    if cfg!(windows) { command.to_string() } else { format!("( {command} ) && exit") }
 }
 
 /// Names the tab and types `command` into its shell, with Return.
@@ -206,6 +214,9 @@ mod tests {
         assert_eq!(terminal_command(&found, "nobody", "install", "/s", false), None);
         assert_eq!(terminal_command(&found, "claude", "rm -rf", "/s", false), None);
         assert_eq!(terminal_command(&found, "", "browser", "/a b/bca", false).as_deref(), Some("'/a b/bca' browser install"));
+        if !cfg!(windows) {
+            assert_eq!(exit_on_success("a; b"), "( a; b ) && exit");
+        }
         // Without Node, the browser runtime gets BC Agents' own first; Node itself is installed and updated by the CLI.
         assert_eq!(terminal_command(&found, "", "browser", "/s", true).as_deref(), Some("'/s' node install && '/s' browser install"));
         assert_eq!(terminal_command(&found, "", "node", "/s", true).as_deref(), Some("'/s' node install"));
