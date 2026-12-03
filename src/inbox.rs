@@ -21,6 +21,49 @@ pub enum Phase {
     Cancelled,
 }
 
+/// The last delivery check that held the first queued message. Only these labels reach status.
+#[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QueueWait {
+    Approval,
+    Starting,
+    Exited,
+    Composer,
+    InputBusy,
+    Welcome,
+    Session,
+    Target,
+    Unavailable,
+    #[serde(other)]
+    Unchecked,
+}
+
+impl QueueWait {
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::Approval => "the conversation needs approval",
+            Self::Starting => "the conversation is starting",
+            Self::Exited => "the conversation has ended",
+            Self::Composer => "the input box has a draft or could not be recognized",
+            Self::InputBusy => "the pane is busy receiving other input",
+            Self::Welcome => "the Codex welcome prompt is not ready",
+            Self::Session => "Codex has yet to identify the session for the previous message",
+            Self::Target => "the target pane is not ready",
+            Self::Unavailable => "the last delivery check could not finish",
+            Self::Unchecked => "the inbox worker has yet to report a reason",
+        }
+    }
+}
+
+/// A conversation's unsent messages, as `bca status` reports them: how many, when the oldest was created, and why
+/// the first in line is still waiting.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Queued {
+    pub count: usize,
+    pub oldest: u64,
+    pub reason: QueueWait,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Input {
     pub id: String,
@@ -38,6 +81,8 @@ pub struct Input {
     pub text: String,
     pub phase: Phase,
     pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queue_wait: Option<QueueWait>,
     #[serde(default)]
     pub expires_at: Option<u64>,
     #[serde(default)]
@@ -270,6 +315,7 @@ fn enqueue_input(home: &Path, agent: &Agent, id: &str, text: &str, expires_at: O
         text: typed,
         phase: Phase::Queued,
         reason: None,
+        queue_wait: None,
         expires_at,
         stop_file: stop_file.map(Path::to_path_buf),
         transcript,
@@ -318,9 +364,44 @@ fn same_conversation(input: &Input, agent: &Agent) -> bool {
 }
 
 fn visible_receipt(input: &Input, agent: &Agent) -> bool {
+    visible_with_pid(input, agent, || pane_pid(&Tmux::from_env(), &input.pane).ok())
+}
+
+fn visible_with_pid(input: &Input, agent: &Agent, pid: impl FnOnce() -> Option<u32>) -> bool {
     same_conversation(input, agent) && (input.session_id.is_some()
         || (agent.pane_id.as_deref() == Some(input.pane.as_str())
-            && input.startup_pane_pid.is_some_and(|pid| pane_pid(&Tmux::from_env(), &input.pane) == Ok(pid))))
+            && input.startup_pane_pid.is_some_and(|expected| pid() == Some(expected))))
+}
+
+/// The unsent messages of `agent`'s current conversation, `None` when there are none. `pane_pid`: its pane's
+/// process, from the status query (a welcome-screen message belongs to that process only). The delivery worker
+/// checks the front of the FIFO; a legacy FIFO can be in ID order, so the age is the earliest creation time across
+/// the queue.
+pub fn queued(home: &Path, agent: &Agent, pane_pid: Option<i32>) -> Res<Option<Queued>> {
+    let mut count = 0;
+    let mut oldest = u64::MAX;
+    let mut first: Option<Input> = None;
+    scan_inputs(home, &agent.name, |_, input| {
+        if input.phase == Phase::Queued
+            && visible_with_pid(&input, agent, || pane_pid.and_then(|pid| u32::try_from(pid).ok()))
+        {
+            count += 1;
+            oldest = oldest.min(input.created_at);
+            if first.as_ref().is_none_or(|head| fifo_key(&input) < fifo_key(head)) {
+                first = Some(input);
+            }
+        }
+    })?;
+    Ok(first.map(|input| Queued { count, oldest, reason: input.queue_wait.unwrap_or(QueueWait::Unchecked) }))
+}
+
+/// Records why the delivery worker held `input`, writing only when the reason changed.
+fn note_wait(dest: &Path, input: &mut Input, why: QueueWait) -> Res<()> {
+    if input.queue_wait != Some(why) {
+        input.queue_wait = Some(why);
+        save(dest, input)?;
+    }
+    Ok(())
 }
 
 /// Recent receipts for the current conversation, newest first; no transcript access.
@@ -365,6 +446,7 @@ fn cancel_checked(home: &Path, agent: &str, id: &str, check: impl FnOnce(&Input)
         return Err("only an unsent queued message can be cancelled".into());
     }
     input.phase = Phase::Cancelled;
+    input.queue_wait = None;
     save(&dest, &input)?;
     Ok(input)
 }
@@ -520,23 +602,34 @@ fn current_target(input: &Input, tmux: &Tmux) -> Res<bool> {
     Ok(matches!(status, Status::Running | Status::Idle | Status::NeedsReply))
 }
 
+fn fifo_key(input: &Input) -> (u64, &str) {
+    (input.queued_at_ns, &input.id)
+}
+
 fn inputs(home: &Path, name: &str) -> Res<Vec<(PathBuf, Input)>> {
-    let dir = directory(home, name)?;
-    if !dir.exists() {
-        return Ok(Vec::new());
-    }
     let mut found = Vec::new();
+    scan_inputs(home, name, |path, input| found.push((path, input)))?;
+    found.sort_by(|a, b| fifo_key(&a.1).cmp(&fifo_key(&b.1)));
+    Ok(found)
+}
+
+/// Every message file of `name`'s inbox, in no particular order.
+fn scan_inputs(home: &Path, name: &str, mut visit: impl FnMut(PathBuf, Input)) -> Res<()> {
+    let dir = directory(home, name)?;
+    if !dir.try_exists().map_err(|e| e.to_string())? {
+        return Ok(());
+    }
     for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
         let p = entry.map_err(|e| e.to_string())?.path();
         // Hidden files are not messages: macOS writes `._*` sidecars beside files on some volumes, and reading one
         // as a message failed the whole scan, stalling delivery.
         let hidden = p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with('.'));
         if !hidden && p.extension().is_some_and(|e| e == "json") {
-            found.push((p.clone(), read(&p)?));
+            let input = read(&p)?;
+            visit(p, input);
         }
     }
-    found.sort_by(|a, b| (a.1.queued_at_ns, &a.1.id).cmp(&(b.1.queued_at_ns, &b.1.id)));
-    Ok(found)
+    Ok(())
 }
 
 /// Bind welcome-screen messages to the real native ID as soon as it appears in the same Codex process.
@@ -700,6 +793,7 @@ impl InboxPump {
                 || input.stop_file.as_ref().is_some_and(|p| p.exists())
             {
                 input.phase = Phase::Cancelled;
+                input.queue_wait = None;
                 input.reason = Some("message stopped or deadline reached".into());
                 save(&dest, &input)?;
                 continue;
@@ -715,30 +809,38 @@ impl InboxPump {
             }
             if !same_target || (startup && !same_startup) {
                 input.phase = Phase::Cancelled;
+                input.queue_wait = None;
                 input.reason = Some("conversation identity changed".into());
                 save(&dest, &input)?;
                 continue;
             }
             if startup && waiting_for_session {
+                note_wait(&dest, &mut input, QueueWait::Session)?;
                 break;
             }
-            if !matches!(
-                agent.status,
-                Status::Running | Status::Idle | Status::NeedsReply
-            ) && !(startup && agent.status == Status::Starting) {
+            let wait = match agent.status {
+                Status::NeedsApproval => Some(QueueWait::Approval),
+                Status::Exited => Some(QueueWait::Exited),
+                Status::Starting if !startup => Some(QueueWait::Starting),
+                _ => None,
+            };
+            if let Some(wait) = wait {
+                note_wait(&dest, &mut input, wait)?;
                 break;
             }
             let pane = input.pane.clone();
-            serialize(&pane, &mut || {
+            let mut entered = false;
+            let result = serialize(&pane, &mut || {
+                entered = true;
                 let screen = tmux.run(["capture-pane", "-e", "-p", "-t", &input.pane])?;
                 if !composer_empty_at(agent.kind, &screen, cursor(tmux, &input.pane)) {
-                    return Ok(());
+                    return note_wait(&dest, &mut input, QueueWait::Composer);
                 }
                 if startup && !crate::bridge::codex_welcome(tmux, &input.pane) {
-                    return Ok(());
+                    return note_wait(&dest, &mut input, QueueWait::Welcome);
                 }
                 if !current_target(&input, tmux)? {
-                    return Ok(());
+                    return note_wait(&dest, &mut input, QueueWait::Target);
                 }
                 // Persist before any bytes: a crash/ambiguous send can never cause an automatic retry.
                 if input.expires_at.is_some_and(|end| now_secs() >= end)
@@ -747,6 +849,7 @@ impl InboxPump {
                     return Ok(());
                 }
                 input.phase = Phase::Delivering;
+                input.queue_wait = None;
                 save(&dest, &input)?;
                 let buffer = format!("bca-input-{}", input.id);
                 let result = (|| {
@@ -785,8 +888,18 @@ impl InboxPump {
                 input.reason = result.err();
                 save(&dest, &input)?;
                 Ok(())
-            })?;
+            });
+            if let Err(error) = result {
+                if input.phase == Phase::Queued {
+                    note_wait(&dest, &mut input, QueueWait::Unavailable)?;
+                }
+                return Err(error);
+            }
             if input.phase == Phase::Queued {
+                if !entered {
+                    // The desktop input gate deferred the send: the pane is taking other keystrokes.
+                    note_wait(&dest, &mut input, QueueWait::InputBusy)?;
+                }
                 // This pane has a draft or is no longer ready. Leave its messages in order
                 // and let another conversation receive a message on this tick.
                 break;

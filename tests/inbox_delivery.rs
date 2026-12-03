@@ -108,11 +108,52 @@ elif a[0]=='send-keys':
         inbox::receipt(&home, &agent.name, "z-first").unwrap().phase,
         Phase::Queued
     );
+    // Status reads only receipts for this conversation and never exposes their message bodies.
+    let path = home.join("inbox/codex-demo/z-first.json");
+    let mut oldest: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    oldest["created_at"] = 1.into();
+    fs::write(&path, oldest.to_string()).unwrap();
+    let mut previous = oldest.clone();
+    previous["session_id"] = "previous-session".into();
+    fs::write(path.with_file_name("previous.json"), previous.to_string()).unwrap();
+    let report = cli(&["status", "--json"]);
+    assert!(report.status.success(), "{}", String::from_utf8_lossy(&report.stderr));
+    let rows: serde_json::Value = serde_json::from_slice(&report.stdout).unwrap();
+    assert_eq!(rows[0]["queued"]["count"], 2);
+    assert_eq!(rows[0]["queued"]["oldest"], 1);
+    assert_eq!(rows[0]["queued"]["reason"], "composer");
+    let text = String::from_utf8(cli(&["status"]).stdout).unwrap();
+    assert!(text.contains("Messages queued: 2.") && text.contains("input box"), "{text}");
+    assert!(!text.contains("first instruction"));
+    assert_eq!(fs::read_to_string(&path).unwrap(), oldest.to_string());
+    // Legacy receipts without a FIFO timestamp are delivered in ID order. A younger
+    // head must not hide the older message behind it, even before the worker's next visit.
+    let second_path = path.with_file_name("a-second.json");
+    let second = fs::read(&second_path).unwrap();
+    let mut legacy_second: serde_json::Value = serde_json::from_slice(&second).unwrap();
+    legacy_second.as_object_mut().unwrap().remove("queued_at_ns");
+    fs::write(&second_path, legacy_second.to_string()).unwrap();
+    let mut legacy_first = oldest.clone();
+    legacy_first.as_object_mut().unwrap().remove("queued_at_ns");
+    fs::write(&path, legacy_first.to_string()).unwrap();
+    let legacy = cli(&["status", "--json"]);
+    let rows: serde_json::Value = serde_json::from_slice(&legacy.stdout).unwrap();
+    assert_eq!(rows[0]["queued"]["oldest"], 1);
+    assert_eq!(rows[0]["queued"]["reason"], "unchecked");
+    fs::write(&path, oldest.to_string()).unwrap();
+    fs::write(&second_path, second).unwrap();
+    fs::remove_file(path.with_file_name("previous.json")).unwrap();
     fs::write(
         root.join("screen"),
         "Working\n› Ask Codex to do anything\n\nGPT-6\n? for shortcuts",
     )
     .unwrap();
+    // The desktop input gate can defer the send even after the draft has been cleared.
+    inbox::InboxPump::default().tick(&home, &[agent.clone()], &Tmux::from_env(), |_, _| Ok(())).unwrap();
+    let report = cli(&["status", "--json"]);
+    let rows: serde_json::Value = serde_json::from_slice(&report.stdout).unwrap();
+    assert_eq!(rows[0]["queued"]["reason"], "input_busy");
+    assert!(!root.join("pastes").exists());
     inbox::pump_one(&home, &[agent.clone()], &Tmux::from_env()).unwrap();
     assert_eq!(
         fs::read_to_string(root.join("pastes")).unwrap(),

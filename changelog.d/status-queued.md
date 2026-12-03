@@ -1,0 +1,1 @@
+- `bca status` explains when a queued message has waited over a minute: the conversation needs approval, is starting or has ended, its input box has a draft, the pane is busy receiving other input, or the last delivery check could not finish. Its JSON report includes the queue length, the oldest message's time and the last delivery check.
