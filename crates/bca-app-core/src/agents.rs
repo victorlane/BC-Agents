@@ -180,7 +180,26 @@ fn collect(branches: &Branches, pending: &PendingQuestions, tmux: &Tmux) -> (Vec
     }
     views.sort_by(|a, b| a.name.cmp(&b.name));
     pending.apply(&mut views);
+    leads_at_work(&bca::lead::store::list(&bca::agent::bca_home()), &mut views);
     (agents, views)
+}
+
+/// A Lead ends its turn while its workers run (Claude Code then shows its `/goal` as achieved); BC Agents wakes it
+/// when one finishes. Until then its conversation counts as working, not as waiting for the user, so the sidebar
+/// and Waiting for You do not show a Lead whose goal is still under way as done.
+fn leads_at_work(leads: &[bca::lead::engine::Lead], views: &mut [AgentView]) {
+    const BUSY: [&str; 4] = ["starting", "working", "checking", "merging"];
+    for lead in leads.iter().filter(|l| l.state == bca::lead::engine::LeadState::Running) {
+        let Some(agent) = lead.shift.as_ref().and_then(|s| s.agent.as_deref()) else { continue };
+        if !lead.workers.iter().any(|w| BUSY.contains(&w.state.as_str())) {
+            continue;
+        }
+        if let Some(view) = views.iter_mut().find(|v| v.name == agent)
+            && matches!(view.status, Status::NeedsReply | Status::Idle)
+        {
+            view.status = Status::Running;
+        }
+    }
 }
 
 pub fn window_title(waiting: usize) -> String {
