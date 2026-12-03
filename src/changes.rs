@@ -66,7 +66,7 @@ pub struct Turn {
 /// `git args` in `root` with `input` on its standard input; its whole output. Never asks on a terminal, runs no
 /// hooks, and writes paths unquoted.
 fn git_in(root: &Path, args: &[&str], input: Option<&[u8]>) -> Res<String> {
-    let mut command = crate::platform::command("git");
+    let mut command = crate::sandbox::git_command(root)?;
     command
         .args(["--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "core.quotePath=false"])
         .args(args)

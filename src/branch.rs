@@ -21,6 +21,8 @@ pub enum Place {
     Here,
     /// In a worktree of its own, named after the task (when there is one) and the agent.
     Worktree { task: Option<String> },
+    /// In a standalone clone of its own at the same place, run inside a Docker container (`sandbox`).
+    Isolated { task: Option<String> },
 }
 
 /// An agent's own worktree, made by [`place`].
@@ -70,26 +72,34 @@ pub fn place_on(project: &Path, from: Option<&str>, task: Option<&str>, agent: &
         None => value(project, &["branch", "--show-current"])?,
     };
     let top = PathBuf::from(top);
+    let goal = task.map(str::trim).filter(|t| !t.is_empty()).map_or_else(|| format!("Work of {agent}"), str::to_string);
+    let scope = vec![if prefix.is_empty() { ".".to_string() } else { prefix.trim_end_matches('/').to_string() }];
+    let (root, branch) = free_slot(&top, task, agent)?;
+    let mut note = workspace::new_task(goal, scope, base.clone(), top.to_string_lossy().into_owned());
+    note.base_branch = if base_branch.is_empty() { base } else { base_branch };
+    workspace::add_tree(&top, &branch, &root, &note)?;
+    Ok(Some(Placed { cwd: root.join(&prefix), root, branch }))
+}
+
+/// The first free folder and branch for `agent`'s own worktree (or isolated clone) of the repository at `top`:
+/// `<repo-parent>/<repo>-wt/<task>-<agent>` on `bca/<task>/<agent>`, taken ones getting `-2`, `-3`, …. The
+/// `<repo>-wt` folder is created.
+pub(crate) fn free_slot(top: &Path, task: Option<&str>, agent: &str) -> Res<(PathBuf, String)> {
     let name = top.file_name().ok_or("The repository folder has no name")?.to_string_lossy().into_owned();
     let folder = top.parent().ok_or("The repository has no parent folder")?.join(format!("{name}-wt"));
-    let goal = task.map(str::trim).filter(|t| !t.is_empty()).map_or_else(|| format!("Work of {agent}"), str::to_string);
     let (stem, branch_stem) = match task.map(slug).filter(|t| !t.is_empty()) {
         Some(t) => (format!("{t}-{agent}"), format!("bca/{t}/{agent}")),
         None => (agent.to_string(), format!("bca/{agent}")),
     };
-    let scope = vec![if prefix.is_empty() { ".".to_string() } else { prefix.trim_end_matches('/').to_string() }];
     for n in 1..100 {
         let suffix = if n == 1 { String::new() } else { format!("-{n}") };
         let (root, branch) = (folder.join(format!("{stem}{suffix}")), format!("{branch_stem}{suffix}"));
-        if root.exists() || value(&top, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")]).is_ok() {
+        if root.exists() || value(top, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")]).is_ok() {
             continue;
         }
-        value(&top, &["check-ref-format", "--branch", &branch])?;
+        value(top, &["check-ref-format", "--branch", &branch])?;
         std::fs::create_dir_all(&folder).map_err(|e| format!("Could not create {}: {e}", folder.display()))?;
-        let mut note = workspace::new_task(goal, scope, base.clone(), top.to_string_lossy().into_owned());
-        note.base_branch = if base_branch.is_empty() { base } else { base_branch };
-        workspace::add_tree(&top, &branch, &root, &note)?;
-        return Ok(Some(Placed { cwd: root.join(&prefix), root, branch }));
+        return Ok((root, branch));
     }
     Err(format!("No free worktree folder for {stem} in {}", folder.display()))
 }
@@ -119,6 +129,9 @@ pub struct BranchInfo {
 /// The branch of `cwd` and how far it is from its base: a few quick `git` reads, `None` outside a repository (or on
 /// a detached HEAD).
 pub fn info(cwd: &Path) -> Option<BranchInfo> {
+    if let Some(p) = crate::sandbox::for_path(cwd) {
+        return isolated_info(&p);
+    }
     let branch = value(cwd, &["branch", "--show-current"]).ok().filter(|b| !b.is_empty())?;
     let upstream = value(cwd, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"]).ok().filter(|u| !u.is_empty());
     let own = workspace::load_task(cwd).ok().flatten().map(|t| t.base_branch).filter(|b| !b.is_empty());
@@ -134,6 +147,21 @@ pub fn info(cwd: &Path) -> Option<BranchInfo> {
     Some(BranchInfo { branch, base, ahead, behind, own: own.is_some(), pushed: upstream.is_some() })
 }
 
+/// [`info`] for an isolated clone: counted against its copy of the base (`refs/bca/base`); pushed means the host
+/// repository's branch has an upstream.
+fn isolated_info(p: &crate::sandbox::Placement) -> Option<BranchInfo> {
+    let branch = value(&p.clone, &["branch", "--show-current"]).ok().filter(|b| !b.is_empty())?;
+    let (behind, ahead) = value(&p.clone, &["rev-list", "--left-right", "--count", "refs/bca/base...HEAD"])
+        .ok()
+        .and_then(|counts| {
+            let mut n = counts.split_whitespace().map(|x| x.parse::<u32>().ok());
+            Some((n.next()??, n.next()??))
+        })
+        .unwrap_or((0, 0));
+    let pushed = value(&p.repo, &["rev-parse", "--abbrev-ref", &format!("refs/heads/{}@{{upstream}}", p.branch)]).is_ok();
+    Some(BranchInfo { branch, base: Some(p.base.clone()), ahead, behind, own: true, pushed })
+}
+
 // ---- Running git and gh -----------------------------------------------------------------------------------------
 
 /// What a command printed, and whether it succeeded.
@@ -145,7 +173,7 @@ struct Ran {
 
 /// `program args` in `cwd`, never asking on a terminal, killed after `timeout`.
 fn run(program: &str, cwd: &Path, args: &[&str], timeout: Duration) -> Res<Ran> {
-    let mut cmd = crate::platform::command(program);
+    let mut cmd = if program == "git" { crate::sandbox::git_command(cwd)? } else { crate::platform::command(program) };
     cmd.args(args)
         .current_dir(cwd)
         .stdin(std::process::Stdio::null())
@@ -206,9 +234,31 @@ struct Target {
     branch: String,
     base: String,
     note: workspace::Task,
+    /// An isolated agent's clone: merges, pushes and pull requests go through the host repository.
+    isolated: Option<crate::sandbox::Placement>,
+}
+
+impl Target {
+    /// The base as the user knows it (an isolated clone compares against `refs/bca/base`, a copy of it).
+    fn base_name(&self) -> &str {
+        self.isolated.as_ref().map_or(&self.base, |p| &p.base)
+    }
+
+    /// Where `gh` and pushes run: the host repository for an isolated clone (`gh` would read the clone's config).
+    fn host_dir(&self) -> &Path {
+        self.isolated.as_ref().map_or(&self.root, |p| &p.repo)
+    }
 }
 
 fn target(cwd: &Path) -> Res<Target> {
+    if let Some(p) = crate::sandbox::for_path(cwd) {
+        let note = workspace::load_task(&p.clone)?.unwrap_or_default();
+        let branch = value(&p.clone, &["branch", "--show-current"])?;
+        if branch != p.branch {
+            return Err(format!("The isolated clone is on {branch:?}, not its branch {}; switch back inside the container first.", p.branch));
+        }
+        return Ok(Target { root: p.clone.clone(), branch, base: "refs/bca/base".into(), note, isolated: Some(p) });
+    }
     let not_own = || format!("{} is not an agent's own worktree (made when a task starts with Own worktree on); the branch actions only work there.", cwd.display());
     let root = PathBuf::from(value(cwd, &["rev-parse", "--show-toplevel"]).map_err(|_| not_own())?);
     let note = workspace::load_task(&root)?.filter(|t| !t.base_branch.is_empty()).ok_or_else(not_own)?;
@@ -216,7 +266,7 @@ fn target(cwd: &Path) -> Res<Target> {
     if branch.is_empty() {
         return Err("The worktree is not on a branch (detached HEAD); check it out on its branch first.".into());
     }
-    Ok(Target { root, branch, base: note.base_branch.clone(), note })
+    Ok(Target { root, branch, base: note.base_branch.clone(), note, isolated: None })
 }
 
 fn changes(root: &Path) -> Res<String> {
@@ -267,16 +317,20 @@ pub fn commit(cwd: &Path, message: &str) -> Res<String> {
 pub fn rebase(cwd: &Path) -> Res<String> {
     let t = target(cwd)?;
     ensure_clean(&t, "rebase")?;
+    if let Some(p) = &t.isolated {
+        crate::sandbox::refresh_base(p)?;
+    }
     let ran = run("git", &t.root, &["-c", "core.hooksPath=/dev/null", "rebase", "-q", &t.base], SLOW)?;
+    let base = t.base_name();
     if ran.ok {
-        return Ok(format!("{} is rebased on {}.", t.branch, t.base));
+        return Ok(format!("{} is rebased on {base}.", t.branch));
     }
     let files = value(&t.root, &["diff", "--name-only", "--diff-filter=U"]).unwrap_or_default();
     let _ = value(&t.root, &["rebase", "--abort"]);
     Err(if files.is_empty() {
-        format!("The rebase on {} failed and was undone: {}", t.base, ran.stderr)
+        format!("The rebase on {base} failed and was undone: {}", ran.stderr)
     } else {
-        format!("Rebasing on {} conflicts in {}; nothing was changed. Ask the agent to rebase and resolve them.", t.base, files.lines().collect::<Vec<_>>().join(", "))
+        format!("Rebasing on {base} conflicts in {}; nothing was changed. Ask the agent to rebase and resolve them.", files.lines().collect::<Vec<_>>().join(", "))
     })
 }
 
@@ -287,11 +341,17 @@ pub fn push(cwd: &Path) -> Res<String> {
     Ok(format!("Pushed {} to origin.", t.branch))
 }
 
+/// Pushes from the worktree, or for an isolated clone from the host repository after fetching the clone's branch
+/// into it: credentials never enter the container.
 fn push_target(t: &Target) -> Res<()> {
-    if value(&t.root, &["remote", "get-url", "origin"]).is_err() {
+    if let Some(p) = &t.isolated {
+        crate::sandbox::sync_to_host(p)?;
+    }
+    let dir = t.host_dir();
+    if value(dir, &["remote", "get-url", "origin"]).is_err() {
         return Err("This repository has no remote named origin to push to.".into());
     }
-    must("git", &t.root, &["push", "-q", "-u", "origin", &t.branch], SLOW).map(|_| ())
+    must("git", dir, &["push", "-q", "-u", "origin", &t.branch], SLOW).map(|_| ())
 }
 
 /// The pull request's title and body: the task note, then the branch's commits.
@@ -326,7 +386,7 @@ fn open_pr_with(gh: &str, cwd: &Path) -> Res<String> {
     gh_ready(gh)?;
     let (title, body) = pr_text(&t)?;
     push_target(&t)?;
-    create_pr(gh, &t.root, &t.branch, &t.base, &title, &body)
+    create_pr(gh, t.host_dir(), &t.branch, t.base_name(), &title, &body)
 }
 
 /// Pushes `branch` of the repository at `repo` to origin and opens a pull request for it into `base` (an open one is
@@ -367,6 +427,9 @@ pub(crate) fn configured_checks(root: &Path) -> Vec<String> {
 pub fn merge(cwd: &Path, checks: &[String]) -> Res<String> {
     let t = target(cwd)?;
     ensure_clean(&t, "merge")?;
+    if let Some(p) = &t.isolated {
+        return merge_isolated(&t, p, checks);
+    }
     // A project on a detached HEAD gave its commit as the base; merging must not make a branch of that name.
     if value(&t.root, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{}", t.base)]).is_err() {
         return Err(format!("The base {} is not a branch (the project was on a detached HEAD); merge {} by hand.", t.base, t.branch));
@@ -388,9 +451,44 @@ pub fn merge(cwd: &Path, checks: &[String]) -> Res<String> {
     Ok(format!("{what}; its worktree was removed and the branch kept."))
 }
 
+/// An isolated clone's merge: its branch is fetched into the host repository, then merged there by the same step.
+/// The repository's configured checks (`bca.check`) are not run: they would run the agent's code on this computer.
+/// Checks given explicitly (`--check`) are the user's own choice and do run. Then the clone goes; the branch stays.
+fn merge_isolated(t: &Target, p: &crate::sandbox::Placement, checks: &[String]) -> Res<String> {
+    if value(&p.repo, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{}", p.base)]).is_err() {
+        return Err(format!("The base {} is not a branch (the project was on a detached HEAD); merge {} by hand.", p.base, t.branch));
+    }
+    crate::sandbox::sync_to_host(p)?;
+    let report = workspace::merge_report(&p.repo, &p.base, checks, std::slice::from_ref(&t.branch))?;
+    if let Some(c) = report.conflicts.first() {
+        return Err(format!("{} conflicts with {} in {}; nothing was merged. Rebase on {} first.", t.branch, p.base, c.files.join(", "), p.base));
+    }
+    if let Some(c) = report.check_failed.first() {
+        return Err(format!("A check failed; nothing was merged:\n{}", c.detail));
+    }
+    if let Some(e) = report.main_error {
+        return Err(e);
+    }
+    let what = if report.merged.is_empty() { format!("{} was already in {}", t.branch, p.base) } else { format!("Merged {} into {}", t.branch, p.base) };
+    crate::sandbox::remove_clone(&agent::bca_home(), p)?;
+    Ok(format!("{what}; its isolated clone was removed and the branch kept."))
+}
+
 /// Removes the worktree (`force`: with its uncommitted changes); `delete_branch` deletes the branch too.
 pub fn discard(cwd: &Path, delete_branch: bool, force: bool) -> Res<String> {
     let t = target(cwd)?;
+    if let Some(p) = &t.isolated {
+        if !force && !changes(&t.root)?.is_empty() {
+            return Err(format!("{} has uncommitted changes; commit them, or discard with them (--force).", t.branch));
+        }
+        crate::sandbox::remove_clone(&agent::bca_home(), p)?;
+        let exists = value(&p.repo, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{}", t.branch)]).is_ok();
+        if delete_branch && exists {
+            must("git", &p.repo, &["branch", "-D", &t.branch], QUICK)?;
+            return Ok(format!("Removed the isolated clone and deleted {}.", t.branch));
+        }
+        return Ok(if exists { format!("Removed the isolated clone; {} is kept.", t.branch) } else { "Removed the isolated clone.".into() });
+    }
     let main = remove_tree(&t, force)?;
     if delete_branch {
         must("git", &main, &["branch", "-D", &t.branch], QUICK)?;
@@ -558,7 +656,7 @@ fn pr_state_of(v: &serde_json::Value) -> String {
 
 fn pull_request_with(gh: &str, cwd: &Path) -> Res<Option<Pr>> {
     let t = target(cwd)?;
-    let view = run(gh, &t.root, &["pr", "view", &t.branch, "--json", "number,url,state,reviews,comments"], QUICK)?;
+    let view = run(gh, t.host_dir(), &["pr", "view", &t.branch, "--json", "number,url,state,reviews,comments"], QUICK)?;
     if !view.ok {
         if view.stderr.contains("no pull requests found") {
             return Ok(None);
@@ -580,7 +678,7 @@ fn pull_request_with(gh: &str, cwd: &Path) -> Res<Option<Pr>> {
         }
     }
     // Line comments of reviews are only in the REST API.
-    let inline = run(gh, &t.root, &["api", &format!("repos/{{owner}}/{{repo}}/pulls/{number}/comments")], QUICK)?;
+    let inline = run(gh, t.host_dir(), &["api", &format!("repos/{{owner}}/{{repo}}/pulls/{number}/comments")], QUICK)?;
     if inline.ok
         && let Ok(serde_json::Value::Array(list)) = serde_json::from_str(&inline.stdout)
     {
@@ -590,7 +688,7 @@ fn pull_request_with(gh: &str, cwd: &Path) -> Res<Option<Pr>> {
         }
     }
     // Pending or failing checks make gh exit non-zero; its JSON is still the answer. None at all is an error text.
-    let checks = run(gh, &t.root, &["pr", "checks", &number.to_string(), "--json", "name,bucket,link"], QUICK)?;
+    let checks = run(gh, t.host_dir(), &["pr", "checks", &number.to_string(), "--json", "name,bucket,link"], QUICK)?;
     let checks: Vec<Check> = serde_json::from_str(&checks.stdout).unwrap_or_default();
     Ok(Some(Pr { number, url: text(&v, "url"), state: text(&v, "state"), checks, comments }))
 }

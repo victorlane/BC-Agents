@@ -44,7 +44,7 @@ pub struct Meta {
 }
 
 pub(crate) fn git(cwd: &Path, args: &[&str], index: Option<&Path>) -> Res<String> {
-    let mut command = crate::platform::command("git");
+    let mut command = crate::sandbox::git_command(cwd)?;
     command.args(["--no-optional-locks", "-c", "core.hooksPath=/dev/null"]).args(args).current_dir(cwd).stdin(Stdio::null());
     if let Some(index) = index {
         command.env("GIT_INDEX_FILE", index);
@@ -118,7 +118,7 @@ pub fn save(home: &Path, user_home: &Path, agent: &Agent) -> Res<Meta> {
         args.push(format!("^{base}"));
     }
     git(&root, &args.iter().map(String::as_str).collect::<Vec<_>>(), None)?;
-    if let Some(source) = agent.session_id.as_deref().and_then(|s| transcript(user_home, agent.kind, &agent.cwd, s)) {
+    if let Some(source) = agent.session_id.as_deref().and_then(|s| crate::sandbox::transcript(home, agent, s).or_else(|| transcript(user_home, agent.kind, &agent.cwd, s))) {
         std::fs::copy(source, staging.join("transcript.jsonl")).map_err(|e| e.to_string())?;
     }
     let meta = Meta {
@@ -197,9 +197,18 @@ pub fn spawn_save(agent: &str) {
     spawn_bca(&["checkpoint", "save", agent]);
 }
 
+/// The `bca` that [`spawn_bca`] runs when this process is not `bca` itself: the desktop app applying an isolated
+/// agent's spooled hook events (`sandbox::ingest`).
+static BCA_PROGRAM: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Sets the program [`spawn_bca`] runs (once; later calls change nothing).
+pub fn set_bca_program(path: PathBuf) {
+    let _ = BCA_PROGRAM.set(path);
+}
+
 /// Runs `bca args` in a process of its own, detached from the caller (a hook that must return at once).
 pub(crate) fn spawn_bca(args: &[&str]) {
-    let Ok(exe) = std::env::current_exe() else { return };
+    let Some(exe) = BCA_PROGRAM.get().cloned().or_else(|| std::env::current_exe().ok()) else { return };
     let mut command = crate::platform::command(exe);
     command.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     crate::platform::own_process_group(&mut command);

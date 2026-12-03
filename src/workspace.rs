@@ -115,7 +115,7 @@ fn relative(raw: &str) -> Res<String> {
 
 // Worktree creation may run checkout filters; a deadline stops this command without replaying a partial add.
 fn git_output(cwd: &Path, args: &[&str]) -> Res<Output> {
-    let mut child = crate::platform::command("git")
+    let mut child = crate::sandbox::git_command(cwd)?
         .args(["--no-optional-locks", "-c", "core.hooksPath=/dev/null"])
         .args(args)
         .current_dir(cwd)
@@ -265,8 +265,22 @@ pub(crate) struct Task {
     pub(crate) base_branch: String,
 }
 
+/// The task note: in the worktree's git folder, or for an isolated clone (whose git folder the agent can write) on
+/// the host beside its placement (`sandbox::note_file`).
 fn note_path(cwd: &Path) -> Res<PathBuf> {
+    if let Some(p) = crate::sandbox::for_path(cwd) {
+        return Ok(crate::sandbox::note_file(&crate::agent::bca_home(), &p.agent));
+    }
     Ok(PathBuf::from(value(cwd, &["rev-parse", "--absolute-git-dir"])?).join(NOTE))
+}
+
+/// Writes `task` as the note at `path` (an isolated clone's, kept on the host).
+pub(crate) fn save_note_file(path: &Path, task: &Task) -> Res<()> {
+    let text = serde_json::to_vec_pretty(task).map_err(|e| e.to_string())?;
+    if text.len() > NOTE_LIMIT {
+        return Err("The handoff note is over 16 KiB; keep only the current state and file references.".into());
+    }
+    crate::app_session::write_atomic(path, &String::from_utf8_lossy(&text))
 }
 
 pub(crate) fn load_task(cwd: &Path) -> Res<Option<Task>> {

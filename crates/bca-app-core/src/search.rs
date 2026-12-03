@@ -398,6 +398,10 @@ fn find_codex(dir: &Path, suffix: &str) -> Option<PathBuf> {
 }
 
 fn transcript(kind: &str, sid: &str) -> Option<PathBuf> {
+    // An isolated agent's transcript is in its mounted folder on the host.
+    if let Some(found) = bca::sandbox::find_transcript(&bca::agent::bca_home(), kind, sid) {
+        return Some(found);
+    }
     match kind {
         "claude" => in_subdir(&home().join(".claude/projects"), &format!("{sid}.jsonl")),
         "codebuddy" => in_subdir(&home().join(".codebuddy/projects"), &format!("{sid}.jsonl")),

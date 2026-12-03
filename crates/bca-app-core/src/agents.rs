@@ -135,7 +135,7 @@ impl PendingQuestions {
 }
 
 fn git_branch(cwd: &str) -> Option<String> {
-    let out = bca::platform::command("git").args(["-C", cwd, "branch", "--show-current"]).output().ok();
+    let out = bca::sandbox::git_command(std::path::Path::new(cwd)).ok()?.args(["-C", cwd, "branch", "--show-current"]).output().ok();
     out.filter(|o| o.status.success())
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
         .filter(|b| !b.is_empty())
