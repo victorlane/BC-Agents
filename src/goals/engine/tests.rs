@@ -43,6 +43,7 @@ fn run(agent: &str, parallel: u32) -> Run {
         pr: None,
         error: None,
         resumed: Default::default(),
+        lead: None,
     }
 }
 
@@ -331,4 +332,26 @@ fn state_round_trips_through_json() {
     let value: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert_eq!(value["subgoals"][0]["id"], "a", "plan fields sit beside the progress fields");
     assert_eq!(value["subgoals"][0]["state"], "working");
+}
+
+#[test]
+fn a_lead_run_takes_sub_goals_over_time_and_never_finishes_by_itself() {
+    let mut r = running("claude", 1, vec![item("a", &[], Some("true"))]);
+    r.lead = Some("l-1".into());
+    assert_eq!(starts(&next(&mut r, &world(1000, &[]))), vec!["a"]);
+    start(&mut r, "a", "claude-a");
+    apply(&mut r, Event::TurnEnded { agent: "claude-a".into(), verdict: Some(Verdict::Achieved("ok".into())) }, 1001).unwrap();
+    next(&mut r, &world(1002, &[]));
+    apply(&mut r, Event::Checked { id: "a".into(), ok: true, tail: String::new() }, 1002).unwrap();
+    next(&mut r, &world(1003, &[]));
+    apply(&mut r, Event::Merged { id: "a".into(), result: Ok("merged".into()) }, 1003).unwrap();
+    next(&mut r, &world(1004, &[]));
+    assert_eq!(r.state, RunState::Running, "every sub-goal done, but a Lead's run stays open");
+    let err = apply(&mut r, Event::User(Action::Add { item: item("b", &["zz"], None) }), 1005).unwrap_err();
+    assert!(err.contains("not in the plan"), "{err}");
+    assert!(apply(&mut r, Event::User(Action::Add { item: item("a", &[], None) }), 1005).unwrap_err().contains("used twice"));
+    apply(&mut r, Event::User(Action::Add { item: item("b", &["a"], None) }), 1005).unwrap();
+    assert_eq!(starts(&next(&mut r, &world(1006, &[]))), vec!["b"], "a dependency already done");
+    apply(&mut r, Event::User(Action::Stop), 1007).unwrap();
+    assert!(apply(&mut r, Event::User(Action::Add { item: item("c", &[], None) }), 1008).is_err());
 }

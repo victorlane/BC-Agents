@@ -221,6 +221,10 @@ pub struct Run {
     /// Exited conversations with messages waiting were asked to resume at this time.
     #[serde(default)]
     pub resumed: HashMap<String, u64>,
+    /// The Lead (`crate::lead`) whose workers this run holds. Such a run has no planner: the Lead adds sub-goals
+    /// ([`Action::Add`]) over days, and the run never finishes by itself; its blocked sub-goals go to the Lead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lead: Option<String>,
 }
 
 /// What the user can do to a run.
@@ -245,6 +249,8 @@ pub enum Action {
     Merge { id: String, other: String },
     /// Ask the planning conversation to split a blocked sub-goal.
     Split { id: String },
+    /// Add a sub-goal to the plan of a run under way (a Lead's worker).
+    Add { item: PlanItem },
 }
 
 /// What happened, reported to [`apply`].
@@ -592,6 +598,16 @@ impl Run {
                 self.say(&planner, text);
                 effects.push(Effect::Journal(format!("Asked the planner to split {id}.")));
             }
+            Action::Add { item } => {
+                if !self.active() {
+                    return Err("The run has ended; sub-goals can only be added to a run under way.".into());
+                }
+                let mut items: Vec<PlanItem> = self.subgoals.iter().map(|s| s.item.clone()).collect();
+                items.push(item.clone());
+                super::plan::validate(&items)?;
+                effects.push(Effect::Journal(format!("{} added: {}", item.id, one_line(&item.title, 120))));
+                self.subgoals.push(SubGoal::new(item));
+            }
         }
         Ok(())
     }
@@ -914,7 +930,7 @@ fn schedule(run: &mut Run, world: &World, effects: &mut Vec<Effect>) {
             effects.push(Effect::Merge { id: sg.item.id.clone() });
         }
     }
-    if run.subgoals.iter().all(|s| s.state.settled()) {
+    if run.lead.is_none() && run.subgoals.iter().all(|s| s.state.settled()) {
         match run.check.clone() {
             Some(command) if run.final_check.is_none() => {
                 if run.final_job.is_none() || stale(run.final_job) {

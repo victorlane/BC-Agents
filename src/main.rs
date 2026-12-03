@@ -40,6 +40,7 @@ usage:
   bca mcp help               MCP servers for every agent: add, turn on per project, test; and those the agents configured
   bca source help            task sources (Kaneo, GitHub, any MCP server): list open items, start one as a task
   bca goal help              one goal split into sub-goals, each in its own conversation with /goal; plan review, checks, merges, a pull request
+  bca lead help              a Lead on a long goal: plans, starts workers, reviews and merges their work for days, in shifts
   bca workspace help         Git workspaces, warnings about parallel collisions, the merge step and the read-only cleanup plan
   bca help                   show this
   bca version                this CLI's source fingerprint, which the desktop app uses to check the two match
@@ -85,9 +86,9 @@ fn wants_help(args: &[String]) -> bool {
 /// Commands that work on the desktop app's conversations and settings. They choose its home before anything else,
 /// in particular before any text is put into a language: `bca::lang` decides once, from the home in effect, so
 /// the app's own language choice counts.
-const APP_COMMANDS: [&str; 18] = [
+const APP_COMMANDS: [&str; 19] = [
     "added", "agents", "status", "tell", "resume", "inbox", "ask", "reply", "read", "remote", "checkpoint", "git", "changes", "review",
-    "turn-snapshot", "mcp", "source", "goal",
+    "turn-snapshot", "mcp", "source", "goal", "lead",
 ];
 
 /// Picks the home for this run, once, at the real entry point (it sets environment variables, which is only safe
@@ -149,6 +150,7 @@ fn dispatch(args: &[String]) -> Result<(), String> {
         Some("git") => bca::branch::run_cli(&args[1..]),
         Some("checkpoint") => bca::checkpoint::run(&args[1..]),
         Some("goal") => bca::goals::cli::run(&args[1..]),
+        Some("lead") => bca::lead::cli::run(&args[1..]),
         Some("changes") => bca::changes::run_cli(&args[1..]),
         Some("review") => bca::review::run_cli(&args[1..]),
         Some("turn-snapshot") => bca::changes::run_snapshot(&args[1..]),
