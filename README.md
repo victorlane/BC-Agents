@@ -122,6 +122,7 @@ Conversation search, quotas and process usage live in the same window. The rest 
 | Hand over one goal: split into sub-goals, each run with `/goal` in its own conversation and worktree, checked, merged and opened as one pull request | [Goals](docs/GOALS.md): New Goal (⌘⇧N), the Goals page, `bca goal`; a check command per sub-goal is strongly advised |
 | Give a Lead a long goal (or a task source item or milestone): it plans, starts workers, reviews and merges their work for days, in shifts that hand over through files | [Lead](docs/LEAD.md): Start Lead…, the Leads page, `bca lead`; merging into main, closing tasks and spending past the daily budget wait for your approval |
 | Review what an agent changed, turn by turn or its whole branch, and send it line comments | [The Changes tab, `bca changes` and `bca review`](docs/CHANGES.md) |
+| Run an agent locked down, where it sees only its own copy of the project and none of your files or credentials | [Isolated mode](docs/ISOLATION.md): Run in: Isolated (Docker) in New Task, `bca new <agent> --isolated`, `bca sandbox`; needs Docker (Desktop, OrbStack, Colima, or rootless Docker on Linux) |
 | Give every agent the same MCP servers, per project, and see what each agent configured itself | [MCP Servers and `bca mcp`](docs/MCP.md#mcp-servers) |
 | Start Kaneo tasks, GitHub issues or items from any MCP server as tasks | [Task Sources and `bca source`](docs/MCP.md#task-sources) |
 | Use Bailian Token Plan with Qwen Code | [Qwen setup](docs/QWEN.md), requiring your own Qwen CLI and key |
@@ -136,7 +137,7 @@ Conversation search, quotas and process usage live in the same window. The rest 
 |---|---|
 | Install and update | [Install guide](docs/INSTALL.md) · [Updates](docs/UPDATES.md) · [macOS permissions across updates](docs/MACOS-PERMISSIONS.md) |
 | Other Macs and your phone | [Remote setup and pairing](docs/REMOTE-RELAY.md) · [Phone access](docs/REMOTE.md) |
-| Agents | [Agent table and your own CLIs](docs/AGENTS.md) · [Qwen Code](docs/QWEN.md) · [StepFun](docs/STEPFUN.md) |
+| Agents | [Agent table and your own CLIs](docs/AGENTS.md) · [Isolated mode (Docker)](docs/ISOLATION.md) · [Qwen Code](docs/QWEN.md) · [StepFun](docs/STEPFUN.md) |
 | Browser and Computer Use | [`bca computer`](docs/COMPUTER-USE.md) · [`bca browser`](docs/BROWSER-USE.md) · [Chrome bridge](docs/CHROME-BRIDGE.md) · [`bca web`](docs/WEB-POOL.md) |
 | Long-running work | [Cup menu](docs/STEAMCUP.md) · [Background follow-up](docs/AUTOPILOT.md) · [Workspaces and session recovery](docs/WORKSPACES.md) · [Goals](docs/GOALS.md) · [Lead](docs/LEAD.md) · [Daily analysis](docs/DAILY-ANALYSIS.md) · [Automations](docs/AUTOMATIONS.md) · [Bots](docs/BOTS.md) · [Progress page](docs/PROGRESS.md) |
 | Development | [Contributing](CONTRIBUTING.md) · [Architecture](docs/ARCHITECTURE.md) · [First-run design notes](docs/ONBOARDING.md) · [Releasing](docs/RELEASING.md) · [Build caches](docs/BUILD-CACHE.md) · [Changelog](CHANGELOG.md) |
