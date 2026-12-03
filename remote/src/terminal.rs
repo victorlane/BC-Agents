@@ -1,6 +1,5 @@
 //! A remote view attaches to an existing tmux session; it never starts an agent.
 
-use crate::lang::{tr, trf};
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use std::{
     fs::File,
@@ -61,7 +60,7 @@ pub fn open(target: Target) -> super::Result<(Terminal, mpsc::Receiver<Output>)>
     let opened = (|| {
         let reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
         // portable-pty's take_writer() sends EOF on Drop; that can quit the original agent.
-        let fd = pair.master.as_raw_fd().ok_or(tr("PTY 缺少文件描述符", "The PTY has no file descriptor"))?;
+        let fd = pair.master.as_raw_fd().ok_or("The PTY has no file descriptor")?;
         let writer = File::from(
             unsafe { BorrowedFd::borrow_raw(fd) }
                 .try_clone_to_owned()
@@ -102,7 +101,7 @@ pub fn open(target: Target) -> super::Result<(Terminal, mpsc::Receiver<Output>)>
 }
 
 fn unconfirmed(e: impl std::fmt::Display) -> String {
-    trf!("输入未确认，请查看原终端后再决定是否重发：{e}", "Input not confirmed; check the terminal before sending again: {e}")
+    format!("Input not confirmed; check the terminal before sending again: {e}")
 }
 
 impl Terminal {
@@ -119,7 +118,7 @@ impl Terminal {
                 Ok(Ok(Ok(()))) => Ok(()),
                 Ok(Ok(Err(e))) => Err(unconfirmed(e)),
                 Ok(Err(e)) => Err(unconfirmed(e)),
-                Err(_) => Err(tr("输入未确认（终端没有接收），请查看原终端后再决定是否重发。", "Input not confirmed (the terminal did not take it); check the terminal before sending again.").into()),
+                Err(_) => Err("Input not confirmed (the terminal did not take it); check the terminal before sending again.".into()),
             }
         }
     }

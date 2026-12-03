@@ -1,5 +1,4 @@
 //! Create registered desktop sessions through an approved device's encrypted channel.
-use crate::lang::{tr, trf};
 use serde::{Deserialize, Serialize};
 use bca::{agent, app_session, app_statusline, tmux::Tmux};
 use std::collections::BTreeSet;
@@ -40,9 +39,9 @@ struct TaskProject {
 
 fn projects(home: &Path, agent_dirs: impl Iterator<Item = String>) -> super::Result<Vec<Project>> {
     let tasks: Tasks = match std::fs::read(home.join("tasks.json")) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| trf!("远端项目记录无法读取：{e}", "Cannot read the remote's project records: {e}"))?,
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| format!("Cannot read the remote's project records: {e}"))?,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Tasks::default(),
-        Err(e) => return Err(trf!("远端项目记录无法读取：{e}", "Cannot read the remote's project records: {e}")),
+        Err(e) => return Err(format!("Cannot read the remote's project records: {e}")),
     };
     let paths: BTreeSet<_> = tasks.tasks.into_iter().map(|t| t.project).chain(agent_dirs)
         .filter(|path| Path::new(path).is_absolute())
@@ -72,13 +71,13 @@ pub(crate) fn catalog() -> super::Result<Catalog> {
 }
 
 pub(crate) fn create(project: &str, kind: &str) -> super::Result<String> {
-    let _held = CREATION.lock().map_err(|_| tr("远端新建服务需要重新启动", "The remote's session service needs a restart"))?;
+    let _held = CREATION.lock().map_err(|_| "The remote's session service needs a restart")?;
     let values = catalog()?;
     if !values.projects.iter().any(|p| p.path == project) {
-        return Err(tr("请选择远端已登记且仍存在的项目", "Choose a project the remote has registered and that still exists").into());
+        return Err("Choose a project the remote has registered and that still exists".into());
     }
     if !values.agents.iter().any(|a| a.kind == kind && a.installed) {
-        return Err(tr("远端未安装所选Agent，请先完成安装", "The chosen agent is not installed on the remote; install it first").into());
+        return Err("The chosen agent is not installed on the remote; install it first".into());
     }
     let user_home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
     let config = app_session::Config {

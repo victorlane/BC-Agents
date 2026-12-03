@@ -8,7 +8,6 @@ import net from 'node:net';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { BrowserError } from './playwright.mjs';
-import { tr } from './lang.mjs';
 
 const BLOCKED_HEADER = 'x-bca-egress';
 // Dropped from upstream responses: hop-by-hop headers, and the proxy's own refusal marker.
@@ -94,16 +93,13 @@ export function parseAllowLocal(value) {
   return text.split(',').map(entry => entry.trim()).filter(Boolean).map(entry => {
     const match = entry.match(/^(\[[^\]]+\]|[^:[\]]+)(?::(\d{1,5}))?$/);
     if (!match || (match[2] && (Number(match[2]) < 1 || Number(match[2]) > 65535))) {
-      throw new Error(tr(`BCA_WEB_ALLOW_LOCAL里的“${entry}”不是主机或主机:端口；多项用逗号分隔，*表示全部本机与内网地址。`,
-        `"${entry}" in BCA_WEB_ALLOW_LOCAL is not a host or host:port; separate entries with commas, or use * for every local and internal address.`));
+      throw new Error(`"${entry}" in BCA_WEB_ALLOW_LOCAL is not a host or host:port; separate entries with commas, or use * for every local and internal address.`);
     }
     return { host: hostOf(match[1]), port: match[2] ? Number(match[2]) : null };
   });
 }
 
-const blockedError = host => new BrowserError('ADDRESS_BLOCKED', tr(
-  `${host}是本机或内网地址，任务页不能访问；确需打开本机页面时由本人设置BCA_WEB_ALLOW_LOCAL（见docs/WEB-POOL.md）。`,
-  `${host} is a local or internal address, which task pages cannot reach. If you need a local page, set BCA_WEB_ALLOW_LOCAL yourself (see docs/WEB-POOL.md).`), 'not_dispatched');
+const blockedError = host => new BrowserError('ADDRESS_BLOCKED', `${host} is a local or internal address, which task pages cannot reach. If you need a local page, set BCA_WEB_ALLOW_LOCAL yourself (see docs/WEB-POOL.md).`, 'not_dispatched');
 
 export class Egress {
   constructor({ allowLocal = [], lookup = (host) => dnsLookup(host, { all: true, verbatim: true }) } = {}) {

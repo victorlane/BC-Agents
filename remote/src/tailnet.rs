@@ -9,7 +9,6 @@
 //! - **Local network:** the port is bound to every interface and the access code is needed, as before.
 //! - **Off:** loopback only.
 
-use crate::lang::{tr, trf};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -90,9 +89,9 @@ pub fn tailscale() -> Option<PathBuf> {
 }
 
 fn run(tailscale: &Path, args: &[&str]) -> crate::Result<String> {
-    let out = Command::new(tailscale).args(args).output().map_err(|e| trf!("无法运行 tailscale：{e}", "Cannot run tailscale: {e}"))?;
+    let out = Command::new(tailscale).args(args).output().map_err(|e| format!("Cannot run tailscale: {e}"))?;
     if !out.status.success() {
-        return Err(trf!("tailscale {}：{}", "tailscale {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim()));
+        return Err(format!("tailscale {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim()));
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
@@ -110,12 +109,12 @@ pub struct Me {
 pub fn parse_status(json: &str) -> crate::Result<Me> {
     let v: serde_json::Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
     if v["BackendState"] != "Running" {
-        return Err(tr("Tailscale 没有连接：请先登录并连上 Tailscale。", "Tailscale is not connected: sign in and connect it first.").into());
+        return Err("Tailscale is not connected: sign in and connect it first.".into());
     }
     let me = &v["Self"];
     let dns_name = me["DNSName"].as_str().unwrap_or_default().trim_end_matches('.').to_string();
     if dns_name.is_empty() {
-        return Err(tr("这台电脑没有 tailnet 名称：请在 Tailscale 后台打开 MagicDNS。", "This computer has no tailnet name: turn on MagicDNS in the Tailscale admin console.").into());
+        return Err("This computer has no tailnet name: turn on MagicDNS in the Tailscale admin console.".into());
     }
     let login = v["User"][me["UserID"].to_string()]["LoginName"].as_str().unwrap_or_default().to_string();
     let https = v["CertDomains"].as_array().is_some_and(|d| d.iter().any(|d| d.as_str() == Some(dns_name.as_str())));
@@ -146,14 +145,10 @@ pub fn set(home: &Path, mode: Mode) -> crate::Result<Exposure> {
     }
     let exposure = match mode {
         Mode::Tailnet => {
-            let tailscale = tailscale().ok_or(tr("找不到 tailscale 命令：请先安装 Tailscale。", "The tailscale command was not found: install Tailscale first."))?;
+            let tailscale = tailscale().ok_or("The tailscale command was not found: install Tailscale first.")?;
             let me = parse_status(&run(&tailscale, &["status", "--json"])?)?;
             if !me.https {
-                return Err(tr(
-                    "这个 tailnet 没有开启 HTTPS 证书：在 Tailscale 后台 DNS 页面打开 HTTPS Certificates。",
-                    "HTTPS certificates are off for this tailnet: turn on HTTPS Certificates on the DNS page of the Tailscale admin console.",
-                )
-                .into());
+                return Err("HTTPS certificates are off for this tailnet: turn on HTTPS Certificates on the DNS page of the Tailscale admin console.".into());
             }
             let port = old.https_port.filter(|_| old.mode == Mode::Tailnet).unwrap_or_else(|| {
                 pick_port(&run(&tailscale, &["serve", "status", "--json"]).unwrap_or_default(), &socket)
@@ -173,7 +168,7 @@ pub fn set(home: &Path, mode: Mode) -> crate::Result<Exposure> {
 
 /// Takes the tailnet address down.
 fn withdraw(old: &Exposure, socket: &Path) -> crate::Result<()> {
-    let tailscale = tailscale().ok_or(tr("找不到 tailscale 命令。", "The tailscale command was not found."))?;
+    let tailscale = tailscale().ok_or("The tailscale command was not found.")?;
     let port = old.https_port.unwrap_or(443);
     // `off` names the same target, so another service Serve publishes is left alone.
     run(&tailscale, &["serve", &format!("--https={port}"), &format!("unix:{}", socket.display()), "off"]).map(|_| ())

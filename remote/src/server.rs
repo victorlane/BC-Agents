@@ -42,7 +42,7 @@ impl Gateway {
         let mut sessions = self.sessions.lock().unwrap();
         sessions.retain(|_, expires| *expires > Instant::now());
         if sessions.len() >= SESSIONS {
-            return Err(crate::lang::tr("登录的连接太多，请稍后再试。", "Too many sign-ins at once; try again in a moment.").into());
+            return Err("Too many sign-ins at once; try again in a moment.".into());
         }
         sessions.insert(
             token.clone(),
@@ -118,7 +118,7 @@ async fn login(
         return StatusCode::FORBIDDEN.into_response();
     }
     if !equal_key(&g.code, &login.code) {
-        return (StatusCode::UNAUTHORIZED, crate::lang::tr("访问码不正确", "The access code is not correct")).into_response();
+        return (StatusCode::UNAUTHORIZED, "The access code is not correct").into_response();
     }
     let token = match g.grant() {
         Ok(token) => token,
@@ -230,7 +230,7 @@ async fn terminal(
     let Ok(permit) = g.terminals.clone().try_acquire_owned() else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
-            crate::lang::tr("打开的终端太多，请先关闭一些。", "Too many terminals are open; close some first."),
+            "Too many terminals are open; close some first.",
         )
             .into_response();
     };
@@ -301,7 +301,7 @@ async fn stream(
         _ => {
             let _ = socket
                 .send(Message::Text(
-                    json!({"type":"error","message":crate::lang::tr("无法连接原会话，请刷新对话列表。", "Cannot reach the session; refresh the conversation list.")})
+                    json!({"type":"error","message":"Cannot reach the session; refresh the conversation list."})
                         .to_string()
                         .into(),
                 ))
@@ -354,7 +354,7 @@ async fn stream(
                             }
                         }
                     }
-                    _ => Err(crate::lang::tr("输入格式或长度不支持。", "This input's format or length is not supported.").into()),
+                    _ => Err("This input's format or length is not supported.".into()),
                 };
                 if let Err(error) = result {let _=socket.send(Message::Text(json!({"type":"error","message":error}).to_string().into())).await;break}
             }
@@ -380,7 +380,7 @@ fn bracketed(text: &str) -> String {
 async fn tailnet_gate(State(g): State<Arc<Gateway>>, mut request: Request, next: Next) -> Response {
     let login = request.headers().get("tailscale-user-login").and_then(|v| v.to_str().ok()).unwrap_or_default();
     if !g.exposure.admits(login) {
-        return (StatusCode::FORBIDDEN, crate::lang::tr("这个 Tailscale 账号无权访问。", "This Tailscale account may not come in.")).into_response();
+        return (StatusCode::FORBIDDEN, "This Tailscale account may not come in.").into_response();
     }
     if g.session(request.headers()).is_some() {
         return next.run(request).await;

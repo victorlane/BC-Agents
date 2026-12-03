@@ -16,11 +16,11 @@ const shellQuote = value => "'" + value.replace(/'/g, "'\\''") + "'";
 // enables an extension, and never overwrites an earlier prepared component.
 export async function prepareChrome({ output, home = join(homedir(), '.bca/browser-chrome') }) {
   if (!isAbsolute(output ?? '') || !isAbsolute(home) || Buffer.byteLength(join(home, 'browser.sock')) > 100) {
-    throw new Error('需要绝对输出路径和较短的绝对运行目录。');
+    throw new Error('Needs an absolute output path and a short absolute runtime directory.');
   }
   const source = fileURLToPath(new URL('.', import.meta.url));
   if (resolve(output) === resolve(source) || resolve(output).startsWith(resolve(source) + '/')) {
-    throw new Error('输出目录不能位于browser源码内。');
+    throw new Error('The output directory cannot be inside the browser source tree.');
   }
   await mkdir(output, { recursive: false, mode: 0o700 });
   const runtime = join(output, 'runtime');

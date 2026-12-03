@@ -1,12 +1,12 @@
-# Linux中继部署：复用已有HTTPS服务
+# Linux relay deployment: reusing an existing HTTPS server
 
-本包用于Linux x86_64，依赖glibc；最低版本、编译器和源码版本在包内`BUILD-INFO`，文件校验在`SHA256SUMS`。Agent继续在Mac运行，服务器只提供网页和密文转发。新增服务、域名和Caddy重载须在确定部署安排后执行。
+This package is for Linux x86_64 and depends on glibc; the minimum version, compiler and source revision are in the package's `BUILD-INFO`, and file checksums are in `SHA256SUMS`. Agents keep running on the Mac; the server only serves the web pages and forwards ciphertext. Adding the service, the domain and reloading Caddy should wait until the deployment plan is settled.
 
-## 首次安装
+## First install
 
-先确认已收到匹配的`bin/bca-remote`、`web/`和`deploy/`，选好自己的子域名并将DNS指向服务器。共机沿用已有Caddy和80/443，不安装第二个HTTPS服务，不在这台小机编译Rust，不开放3843公网端口。
+First make sure you have a matching `bin/bca-remote`, `web/` and `deploy/`, pick your own subdomain and point its DNS at the server. A shared host keeps its existing Caddy and ports 80/443: do not install a second HTTPS server, do not compile Rust on this small machine, and do not open port 3843 to the internet.
 
-以下以`20261112-v1`为版本目录，替换为实际版本。先确认系统尚无同名服务用户和BC Agents中继；已有安装按后文升级，不重复创建用户。
+The steps below use `20261112-v1` as the release directory; replace it with the actual version. First confirm the system has no service user of the same name and no BC Agents relay yet; for an existing install, follow the upgrade steps below instead of creating the user again.
 
 ```sh
 sudo useradd --system --user-group --home-dir /var/lib/bca-remote --create-home --shell /usr/sbin/nologin bca-remote
@@ -27,30 +27,30 @@ sudo systemctl status bca-relay --no-pager
 curl --fail http://127.0.0.1:3843/
 ```
 
-配置将运行资料固定到`/var/lib/bca-remote`，不依赖服务用户的默认HOME。首次启动生成该目录中的`join-key`，权限仅服务用户可读。若本机HTTP不通，先看`sudo journalctl -u bca-relay -n 50 --no-pager`，不先改现有房间或Caddy。
+The service pins its runtime data to `/var/lib/bca-remote` and does not rely on the service user's default HOME. The first start creates `join-key` in that directory, readable only by the service user. If local HTTP does not respond, check `sudo journalctl -u bca-relay -n 50 --no-pager` before changing any existing site or Caddy.
 
-文件校验须全部通过，目标机glibc须达到`BUILD-INFO`要求，且程序帮助能运行，才继续建立`current`和启用服务。当前候选在Debian 12的amd64容器中测试；其他发行版须先核对，Alpine的musl环境不直接适用。`source_dirty=0`表示构建时源码工作区干净；正式候选同时保留对应提交和包指纹。
+Continue to create `current` and enable the service only when every checksum passes, the target's glibc meets the `BUILD-INFO` requirement, and the program's help runs. The current candidate is tested in a Debian 12 amd64 container; check other distributions first, and Alpine's musl environment does not work as is. `source_dirty=0` means the source tree was clean at build time; a release candidate also keeps its commit and package fingerprint.
 
-## 接到已有Caddy
+## Connecting to an existing Caddy
 
-备份当前`/etc/caddy/Caddyfile`，保留原房间的所有配置。只把`Caddyfile.shared.example`中的独立站点块加入现有文件，并把`bca.example.com`换为实际域名，再执行：
+Back up the current `/etc/caddy/Caddyfile` and keep all existing site configuration. Add only the standalone site block from `Caddyfile.shared.example` to the existing file, replace `bca.example.com` with your actual domain, then run:
 
 ```sh
 sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 sudo systemctl reload caddy
 ```
 
-校验失败时不重载。重载后分别打开新域名和原有站点；已有长连接可能短暂断开，需要观察原服务是否恢复。新域名网页200只说明入口可达，后面还要由Mac登记、浏览器配对并实际接入终端。
+Do not reload if validation fails. After reloading, open both the new domain and the existing sites; long-lived connections may drop briefly, so check that the existing services recover. A 200 from the new domain only shows the entry point is reachable; the Mac still has to register, a browser has to pair, and a terminal has to actually connect.
 
-## 把接入凭证交给Mac
+## Handing the join credential to the Mac
 
-通过既有IAP/SSH管理路径，将`/var/lib/bca-remote/join-key`保存到本人Mac权限为600的文件。该文件由服务用户持有，管理者需通过已有sudo权限读取；不要改成全员可读，也不要把正文放进聊天、普通日志或发行包。
+Over the existing IAP/SSH management path, save `/var/lib/bca-remote/join-key` to a file with mode 600 on your own Mac. The service user owns the file, so an administrator reads it with existing sudo rights; do not make it world-readable, and never put its contents in chat, ordinary logs or a release package.
 
-在Mac的BC Agents「远程连接」中启用服务，填写自己的HTTPS地址和这份凭证，保存后配对随身浏览器。也可使用`bca remote link HTTPS地址 --key-file 本地凭证文件`。Mac不需要开放入站端口。新加州Mac生成自己的主机身份，不复制测试Mac的设备密钥。
+In BC Agents on the Mac, enable the service under "Remote connection", enter your HTTPS address and this credential, save, then pair your mobile browser. You can also run `bca remote link HTTPS-ADDRESS --key-file LOCAL-CREDENTIAL-FILE`. The Mac needs no inbound ports. A new Mac generates its own host identity; do not copy a test Mac's device keys.
 
-## 升级、停止和回退
+## Upgrade, stop and rollback
 
-升级前记下`readlink -f /opt/bca-remote/current`的结果，保留该版本。把新包解压到新的`releases/<版本>`目录，先在新目录执行`sha256sum --check SHA256SUMS`，检查`BUILD-INFO`、glibc和`bin/bca-remote relay help`，通过后再停止旧服务切换；不要覆盖`/var/lib/bca-remote`或现有Caddy数据。
+Before upgrading, note the output of `readlink -f /opt/bca-remote/current` and keep that release. Unpack the new package into a new `releases/<version>` directory, run `sha256sum --check SHA256SUMS` there, check `BUILD-INFO`, glibc and `bin/bca-remote relay help`, and only then stop the old service and switch over. Do not overwrite `/var/lib/bca-remote` or existing Caddy data.
 
 ```sh
 sudo systemctl stop bca-relay
@@ -59,12 +59,12 @@ sudo systemctl start bca-relay
 sudo systemctl status bca-relay --no-pager
 ```
 
-重新打开网页，并确认Mac重新登记、浏览器接回同一测试会话；升级会断开网络连接，Agent在Mac上继续运行。服务文件有改动时，先重新安装和校验该文件，再执行`systemctl daemon-reload`。只有域名或代理配置变化才需要重载Caddy。
+Reopen the web page and confirm the Mac registers again and the browser reconnects to the same test session; upgrading drops network connections, while Agents keep running on the Mac. If the service file changed, reinstall and verify it first, then run `systemctl daemon-reload`. Reload Caddy only when the domain or proxy configuration changed.
 
-回退时停止中继，将`current`改回先前记录的旧版本目录，再启动；保留同一`join-key`和Mac配对资料，不清空运行目录。若需停用并取消服务器开机启动：
+To roll back, stop the relay, point `current` back at the previously noted release directory and start it again; keep the same `join-key` and Mac pairing data, and do not clear the runtime directory. To disable the relay and stop it starting at boot:
 
 ```sh
 sudo systemctl disable --now bca-relay
 ```
 
-停用中继不结束Mac上的Agent。若撤去域名入口，只移除本模块新增的站点块，校验后重载，不用旧备份整份覆盖期间别人新增的配置。服务器凭证和现有TLS资料需要备份；它们不能代替Mac自己的主机及设备密钥备份。
+Stopping the relay does not end Agents on the Mac. To remove the domain entry, remove only the site block this module added, validate and reload; do not overwrite the whole file from an old backup, which would discard configuration others added since. Back up the server credential and existing TLS material; they do not replace the Mac's own host and device key backups.
