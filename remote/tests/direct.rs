@@ -213,3 +213,47 @@ async fn a_tailnet_request_waits_for_a_person_on_an_approved_device() {
     assert_eq!(state_through_serve(&socket, "me@example.com", &other), "denied");
     assert!(channel(g.port, &other, &"3".repeat(64)).await.is_none());
 }
+
+#[tokio::test]
+async fn checkpoints_are_listed_sent_in_parts_and_pulled_whole() {
+    let g = start("checkpoints");
+    let saved = g.home.join(".bca/app/checkpoints/claude-proj");
+    std::fs::create_dir_all(&saved).unwrap();
+    let meta = json!({"agent": "claude-proj", "kind": "claude", "session_id": "s-1", "model": null, "effort": null, "cwd": "/p",
+        "origin": "git@example.com:o/p.git", "branch": "main", "head": "h", "commit": "c", "base": null, "created": 1_800_000_000u64});
+    std::fs::write(saved.join("meta.json"), meta.to_string()).unwrap();
+    let bundle: Vec<u8> = (0..150_000u32).map(|i| (i % 251) as u8).collect();
+    std::fs::write(saved.join("repo.bundle"), &bundle).unwrap();
+    std::fs::write(saved.join("transcript.jsonl"), "{\"cwd\":\"/p\"}\n").unwrap();
+
+    let (mut ws, mut cipher, hello) = channel(g.port, DEVICE, KEY).await.unwrap();
+    assert!(hello["capabilities"].as_array().unwrap().iter().any(|c| c == "checkpoints"));
+    let listed = ask(&mut ws, &mut cipher, json!({"op": "checkpoints", "id": 2})).await;
+    assert_eq!(listed["checkpoints"][0]["agent"], "claude-proj", "{listed}");
+    assert!(listed["checkpoints"][0]["size"].as_u64().unwrap() > 150_000);
+    let mut part = ask(&mut ws, &mut cipher, json!({"op": "checkpoint_get", "id": 3, "agent": "claude-proj", "file": "repo.bundle"})).await;
+    assert_eq!((part["type"].as_str(), part["more"].as_bool()), (Some("checkpoint_part"), Some(true)), "150 kB comes in parts");
+    use base64::Engine;
+    let mut got = base64::engine::general_purpose::STANDARD.decode(part["data"].as_str().unwrap()).unwrap();
+    while part["more"].as_bool() == Some(true) {
+        part = serde_json::from_slice(&cipher.read(&binary(&mut ws).await.unwrap()).unwrap()).unwrap();
+        got.extend(base64::engine::general_purpose::STANDARD.decode(part["data"].as_str().unwrap()).unwrap());
+    }
+    assert_eq!(got, bundle);
+    let refused = ask(&mut ws, &mut cipher, json!({"op": "checkpoint_get", "id": 4, "agent": "claude-proj", "file": "../../settings.json"})).await;
+    assert_eq!(refused["type"], "request_error", "only the checkpoint's own files");
+    drop(ws);
+
+    // A controller pulls it into its own folder, then finds nothing newer.
+    let ctl = g.home.join("ctl");
+    std::fs::create_dir_all(&ctl).unwrap();
+    let macs = json!([{"name": "test", "relay": format!("http://127.0.0.1:{}", g.port), "host": HOST, "credential": {"id": DEVICE, "key": KEY}}]);
+    std::fs::write(ctl.join("remote-macs.json"), macs.to_string()).unwrap();
+    let into = g.home.join("pulled");
+    let pull = || Command::new(env!("CARGO_BIN_EXE_bca-remote")).args(["checkpoint-pull", into.to_str().unwrap()]).env("BCA_HOME", &ctl).output().unwrap();
+    let out = pull();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(std::fs::read(into.join("claude-proj/repo.bundle")).unwrap(), bundle);
+    assert_eq!(std::fs::read_to_string(into.join("claude-proj/transcript.jsonl")).unwrap(), "{\"cwd\":\"/p\"}\n");
+    assert!(String::from_utf8_lossy(&pull().stdout).contains("Up to date"));
+}

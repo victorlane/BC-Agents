@@ -351,6 +351,36 @@ enum Operation {
         id: u32,
         request: String,
     },
+    /// The checkpoints on this machine (`bca::checkpoint`), newest state of each conversation.
+    Checkpoints {
+        id: u32,
+    },
+    /// One file of one checkpoint (`meta.json`, `repo.bundle`, `transcript.jsonl`), sent in parts.
+    CheckpointGet {
+        id: u32,
+        agent: String,
+        file: String,
+    },
+}
+
+/// Raw bytes per `checkpoint_part`: base64 makes it 4/3 larger, and the envelope must still fit one frame.
+const CHECKPOINT_PART: usize = 45 * 1024;
+const CHECKPOINT_FILES: [&str; 3] = ["meta.json", "repo.bundle", "transcript.jsonl"];
+
+/// The metadata of every checkpoint on this machine, each with the size of its files.
+fn checkpoint_list() -> Vec<Value> {
+    let root = bca::agent::bca_home().join("checkpoints");
+    let Ok(entries) = std::fs::read_dir(&root) else { return Vec::new() };
+    entries
+        .flatten()
+        .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
+        .filter_map(|e| {
+            let mut meta: Value = serde_json::from_slice(&std::fs::read(e.path().join("meta.json")).ok()?).ok()?;
+            let size: u64 = CHECKPOINT_FILES.iter().filter_map(|f| std::fs::metadata(e.path().join(f)).ok()).map(|m| m.len()).sum();
+            meta["size"] = json!(size);
+            Some(meta)
+        })
+        .collect()
 }
 
 /// After authenticating, a viewer has this long to send its first request.
@@ -433,7 +463,7 @@ pub(crate) async fn client(
             tokio::select! {message=input.recv()=>{if message.is_none(){return Ok(())}},_=tokio::time::sleep(Duration::from_millis(300))=>{}}
         }
     }
-    encrypted(&output, id, &mut cipher, json!({"type":"authenticated","capabilities":["session_create","join_requests"]})).await?;
+    encrypted(&output, id, &mut cipher, json!({"type":"authenticated","capabilities":["session_create","join_requests","checkpoints"]})).await?;
     let mut local: Option<
         tokio_tungstenite::WebSocketStream<
             tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
@@ -510,6 +540,25 @@ pub(crate) async fn client(
                     let done=tokio::task::spawn_blocking(move||store().deny(&pending)).await.map_err(|e|e.to_string())?;
                     let reply=match done {Ok(())=>json!({"type":"done","id":request}),Err(message)=>json!({"type":"request_error","id":request,"message":message})};
                     encrypted(&output,id,&mut cipher,reply).await?;
+                },
+                Operation::Checkpoints{id:request}=>{
+                    let list=tokio::task::spawn_blocking(checkpoint_list).await.map_err(|e|e.to_string())?;
+                    encrypted(&output,id,&mut cipher,json!({"type":"checkpoints","id":request,"checkpoints":list})).await?;
+                },
+                Operation::CheckpointGet{id:request,agent,file}=>{
+                    let path=(bca::agent::is_safe_name(&agent)&&CHECKPOINT_FILES.contains(&file.as_str()))
+                        .then(||bca::checkpoint::dir(&bca::agent::bca_home(),&agent).join(&file));
+                    let bytes=match path {Some(p)=>tokio::fs::read(p).await.map_err(|e|e.to_string()),None=>Err("No such checkpoint file".to_string())};
+                    match bytes {
+                        Err(message)=>encrypted(&output,id,&mut cipher,json!({"type":"request_error","id":request,"message":message})).await?,
+                        Ok(bytes)=>{
+                            let parts:Vec<&[u8]>=if bytes.is_empty(){vec![&[][..]]}else{bytes.chunks(CHECKPOINT_PART).collect()};
+                            let last=parts.len()-1;
+                            for (i,part) in parts.into_iter().enumerate(){
+                                encrypted(&output,id,&mut cipher,json!({"type":"checkpoint_part","id":request,"part":i,"more":i<last,"data":STANDARD.encode(part)})).await?;
+                            }
+                        }
+                    }
                 },
                 _=>return Err("Unsupported request".into()),
             }

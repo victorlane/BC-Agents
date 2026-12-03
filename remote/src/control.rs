@@ -17,7 +17,7 @@ type Result<T> = super::Result<T>;
 type Socket = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
 
 pub fn help() -> &'static str {
-    "Control a paired remote Mac (the BC Agents window on this Mac is left alone)\n\nbca remote macs                                       list the remote Macs the desktop app saved\nbca remote agents [--all] [--json]                    list remote sessions and their state (--all includes exited ones)\nbca remote new PROJECT [claude|codex]                 start a session in a project the remote already has\nbca remote tell SESSION TEXT… [--done [SECONDS]]      send text and press Enter; --done waits for it to stop, then shows the screen (- reads stdin)\nbca remote keys SESSION KEY… [--done [SECONDS]]       press keys: enter esc tab up down left right space backspace ctrl-c, or one character\nbca remote wait SESSION… [--all] [--timeout SECONDS]  wait until sessions stop (waiting for you, needing approval, or exited), then show their screens; stopped ones return at once; by default the first to stop returns\nbca remote read SESSION [--wait SECONDS]              read a remote session's current screen\nbca remote close SESSION                              make the agent in that session exit\nbca remote attach SESSION                             use a remote session in this terminal (the desktop app's terminal tabs run it)\nbca remote requests [--json]                          devices waiting to join that machine, with the code each shows\nbca remote allow REQUEST-ID / refuse REQUEST-ID       approve or turn down one of them from this already-approved device\nbca remote mcp                                        offer all of the above as an MCP server (stdio)\n\nCommon: --mac NAME or --mac-id HOST-ID (both optional when only one Mac is saved; for Macs with the same name use --mac-id, the third column of bca remote macs; its first 6 or more characters are enough). A session can be given by name (claude-Workspace-7) or title."
+    "Control a paired remote Mac (the BC Agents window on this Mac is left alone)\n\nbca remote macs                                       list the remote Macs the desktop app saved\nbca remote agents [--all] [--json]                    list remote sessions and their state (--all includes exited ones)\nbca remote new PROJECT [claude|codex]                 start a session in a project the remote already has\nbca remote tell SESSION TEXT… [--done [SECONDS]]      send text and press Enter; --done waits for it to stop, then shows the screen (- reads stdin)\nbca remote keys SESSION KEY… [--done [SECONDS]]       press keys: enter esc tab up down left right space backspace ctrl-c, or one character\nbca remote wait SESSION… [--all] [--timeout SECONDS]  wait until sessions stop (waiting for you, needing approval, or exited), then show their screens; stopped ones return at once; by default the first to stop returns\nbca remote read SESSION [--wait SECONDS]              read a remote session's current screen\nbca remote close SESSION                              make the agent in that session exit\nbca remote attach SESSION                             use a remote session in this terminal (the desktop app's terminal tabs run it)\nbca remote requests [--json]                          devices waiting to join that machine, with the code each shows\nbca remote allow REQUEST-ID / refuse REQUEST-ID       approve or turn down one of them from this already-approved device\nbca remote checkpoints [--json]                       the checkpoints on that machine (what a conversation needs to continue elsewhere)\nbca remote checkpoint-pull DIR                        copy its newer checkpoints into DIR/<conversation>/\nbca remote mcp                                        offer all of the above as an MCP server (stdio)\n\nCommon: --mac NAME or --mac-id HOST-ID (both optional when only one Mac is saved; for Macs with the same name use --mac-id, the third column of bca remote macs; its first 6 or more characters are enough). A session can be given by name (claude-Workspace-7) or title."
 }
 
 /// What `frame` says when the remote does not answer in time; `settle` and `tell` tell it from other errors.
@@ -559,6 +559,20 @@ async fn act(link: &mut Link, command: &str, o: &Options) -> Result<String> {
             }
             Ok(out.join("\n\n"))
         }
+        "checkpoints" => {
+            let reply = link.request(json!({"op": "checkpoints", "id": 2}), "checkpoints").await?;
+            if o.json {
+                return Ok(reply["checkpoints"].to_string());
+            }
+            let rows: Vec<String> = reply["checkpoints"].as_array().into_iter().flatten().map(|c| {
+                format!("{}\t{}\t{}\t{} bytes", c["agent"].as_str().unwrap_or_default(), c["created"], c["origin"].as_str().unwrap_or("-"), c["size"])
+            }).collect();
+            Ok(if rows.is_empty() { "No checkpoints.".into() } else { rows.join("\n") })
+        }
+        "checkpoint-pull" => {
+            let into = o.rest.first().ok_or("Usage: bca remote checkpoint-pull DIR [--mac NAME]")?;
+            pull_checkpoints(link, std::path::Path::new(into)).await
+        }
         "requests" => {
             let reply = link.request(json!({"op": "requests", "id": 2}), "requests").await?;
             if o.json {
@@ -936,4 +950,48 @@ async fn attach(mut link: Link, name: &str) -> Result<()> {
     }
     link.close().await;
     Ok(())
+}
+
+/// Copies every checkpoint of the linked machine that is newer than the copy in `into` (`into/<agent>/`), file by
+/// file through the encrypted channel. Each one is written to a staging folder and swapped in whole.
+async fn pull_checkpoints(link: &mut Link, into: &std::path::Path) -> Result<String> {
+    let reply = link.request(json!({"op": "checkpoints", "id": 2}), "checkpoints").await?;
+    let mut pulled = Vec::new();
+    for meta in reply["checkpoints"].as_array().into_iter().flatten() {
+        let Some(agent) = meta["agent"].as_str().filter(|a| bca::agent::is_safe_name(a)) else { continue };
+        let created = meta["created"].as_u64().unwrap_or(0);
+        let local = std::fs::read(into.join(agent).join("meta.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+        if local.as_ref().and_then(|m| m["created"].as_u64()).is_some_and(|have| have >= created) {
+            continue;
+        }
+        let staging = into.join(format!(".pull-{agent}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&staging);
+        std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
+        for file in ["meta.json", "repo.bundle", "transcript.jsonl"] {
+            link.send(json!({"op": "checkpoint_get", "id": 3, "agent": agent, "file": file})).await?;
+            let mut bytes = Vec::new();
+            loop {
+                let v = link.next(Duration::from_secs(60)).await?;
+                if v["id"] != 3 { continue; }
+                if v["type"] == "request_error" {
+                    // A checkpoint without a transcript (no conversation file yet) is still a checkpoint.
+                    if file == "transcript.jsonl" { bytes.clear(); break; }
+                    let _ = std::fs::remove_dir_all(&staging);
+                    return Err(format!("{agent}/{file}: {}", v["message"].as_str().unwrap_or_default()));
+                }
+                if v["type"] == "checkpoint_part" {
+                    bytes.extend(STANDARD.decode(v["data"].as_str().unwrap_or_default()).map_err(|e| e.to_string())?);
+                    if !v["more"].as_bool().unwrap_or(false) { break; }
+                }
+            }
+            if file != "transcript.jsonl" || !bytes.is_empty() {
+                std::fs::write(staging.join(file), &bytes).map_err(|e| e.to_string())?;
+            }
+        }
+        let target = into.join(agent);
+        let _ = std::fs::remove_dir_all(&target);
+        std::fs::rename(&staging, &target).map_err(|e| e.to_string())?;
+        pulled.push(agent.to_string());
+    }
+    Ok(if pulled.is_empty() { "Up to date.".into() } else { format!("Pulled: {}", pulled.join(", ")) })
 }
