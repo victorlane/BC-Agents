@@ -333,6 +333,10 @@ fn configured_checks(root: &Path) -> Vec<String> {
 pub fn merge(cwd: &Path, checks: &[String]) -> Res<String> {
     let t = target(cwd)?;
     ensure_clean(&t, "merge")?;
+    // A project on a detached HEAD gave its commit as the base; merging must not make a branch of that name.
+    if value(&t.root, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{}", t.base)]).is_err() {
+        return Err(format!("The base {} is not a branch (the project was on a detached HEAD); merge {} by hand.", t.base, t.branch));
+    }
     let mut all = configured_checks(&t.root);
     all.extend(checks.iter().cloned());
     let report = workspace::merge_report(&t.root, &t.base, &all, std::slice::from_ref(&t.branch))?;
