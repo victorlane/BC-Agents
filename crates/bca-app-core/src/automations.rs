@@ -275,6 +275,7 @@ fn tick_forever(cfg: &Arc<Config>, git: &GitWatch, scheduler: &Arc<Scheduler>, b
     let mut sources = SourcePoll::default();
     let mut tags: HashMap<String, Option<String>> = HashMap::new();
     let mut webhooks = Vec::new();
+    let mut saved = Instant::now();
     loop {
         let defs = match automation::definitions(&home) {
             Ok(defs) => defs,
@@ -312,6 +313,7 @@ fn tick_forever(cfg: &Arc<Config>, git: &GitWatch, scheduler: &Arc<Scheduler>, b
             load
         };
         let before = memory.clone();
+        let quiet = fired.values().all(Vec::is_empty);
         let decisions = schedule::plan(&defs, &mut memory, fired, &load, now, &schedule::local);
         let mut changed = !decisions.is_empty();
         for decision in decisions {
@@ -339,8 +341,11 @@ fn tick_forever(cfg: &Arc<Config>, git: &GitWatch, scheduler: &Arc<Scheduler>, b
             }
             changed = true;
         }
-        if memory != before {
+        // Only the time looked up to changes on a quiet tick: that is saved once a minute. A tick that decided
+        // anything is saved at once, so a restart never runs the same minute twice.
+        if memory != before && (changed || !quiet || saved.elapsed() >= Duration::from_secs(60)) {
             save_state(&home, &memory);
+            saved = Instant::now();
         }
         if changed {
             bus.emit(Event::Automations);
