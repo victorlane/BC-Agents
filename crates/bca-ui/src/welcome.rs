@@ -1,17 +1,18 @@
 //! The first-run guide (docs/ONBOARDING.md phase 7, the Tauri app's `onboarding.ts`): one page, opened at start
 //! while there are no tasks and the guide was neither finished nor skipped. It shows the agents found on this
-//! computer (one is the default; Install and Sign In where needed), the projects found in the usual code folders
+//! computer as cards (one is the default; Install and Sign In where needed), the projects found in the usual code folders
 //! (the newest ticked), one permission choice, and Start, which starts the default agent in each ticked project and
 //! opens the first. Skip saves only that the guide was seen; the permission and the default agent are saved on
 //! Start.
 
+use crate::agentcards;
 use crate::page::{self, Look, PageEvent};
 use crate::scanlist::ScanList;
 use crate::setupcheck::{self, Action};
 use bca::launch::Permissions;
 use bca_app_core::AppCore;
 use bca_app_core::clis::Report;
-use gpui::{Context, Entity, EventEmitter, IntoElement, ParentElement, Render, SharedString, Styled, Window, div, prelude::*, px};
+use gpui::{Context, Entity, EventEmitter, IntoElement, ParentElement, Render, Styled, Window, div, prelude::*, px};
 use gpui_component::checkbox::Checkbox;
 use gpui_component::{ActiveTheme, h_flex, v_flex};
 use std::sync::Arc;
@@ -54,7 +55,6 @@ pub struct WelcomePage {
     kind: Option<String>,
     projects: Entity<ScanList>,
     bypass: bool,
-    more_open: bool,
     running: Option<Action>,
     busy: bool,
 }
@@ -81,7 +81,7 @@ impl WelcomePage {
         })
         .detach();
         let bypass = core.permissions_get() == Permissions::Bypass;
-        WelcomePage { core, report: None, kind: None, projects, bypass, more_open: false, running: None, busy: false }
+        WelcomePage { core, report: None, kind: None, projects, bypass, running: None, busy: false }
     }
 
     fn remembered_kind(&self) -> String {
@@ -148,61 +148,26 @@ impl WelcomePage {
         .detach();
     }
 
+    fn pick(&mut self, kind: String, cx: &mut Context<Self>) {
+        self.kind = Some(kind);
+        cx.notify();
+    }
+
     fn agent_box(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let Some(report) = self.report.as_ref() else { return page::note("Looking…", cx) };
-        let agents = guide_agents(Some(report));
         let chosen = self.chosen();
-        let mut col = v_flex().gap(px(8.));
+        let mut col = v_flex().gap(px(10.));
         if report.tmux.is_none() {
             col = col.child(page::error("BC Agents needs tmux. Run in Terminal: brew install tmux"));
         }
-        let more = setupcheck::install_items(report);
-        let links: Vec<(String, String)> = setupcheck::page_only(report).iter().map(|a| (a.name.clone(), a.install_url.clone())).collect();
-        if agents.is_empty() {
-            col = col
-                .child(div().text_color(gpui::rgb(page::WARNING)).child("No agent found. Install one:"))
-                .child(setupcheck::rows("welcome-install", &more, self.running.as_ref(), cx, Self::act));
-            if !links.is_empty() {
-                col = col.child(setupcheck::not_installed_line("welcome-links", &links, cx));
-            }
-            return col.into_any_element();
-        }
-        let mut chips = h_flex().gap(px(6.)).flex_wrap();
-        for (kind, name) in agents {
-            let on = chosen.as_deref() == Some(kind.as_str());
-            let pick = cx.listener(move |p, _, _, cx| {
-                p.kind = Some(kind.clone());
-                cx.notify();
-            });
-            chips = chips.child(page::chip(SharedString::from(format!("agent-{name}")), name, on, cx, pick));
-        }
-        col = col.child(chips);
-        let sign_in = setupcheck::sign_in_items(report);
-        if !sign_in.is_empty() {
-            col = col.child(setupcheck::rows("welcome-sign-in", &sign_in, self.running.as_ref(), cx, Self::act));
-        }
-        if !more.is_empty() || !links.is_empty() {
-            let open = self.more_open;
-            let toggle = cx.listener(|p, _, _, cx| {
-                p.more_open = !p.more_open;
-                cx.notify();
-            });
-            col = col.child(
-                div()
-                    .id("more-agents")
-                    .text_size(px(12.))
-                    .text_color(cx.theme().primary)
-                    .child(if open { "Hide More Agents" } else { "More Agents…" })
-                    .on_click(toggle),
-            );
-            if open {
-                col = col.child(setupcheck::rows("welcome-more", &more, self.running.as_ref(), cx, Self::act));
-                if !links.is_empty() {
-                    col = col.child(setupcheck::not_installed_line("welcome-links", &links, cx));
-                }
-            }
-        }
-        col.into_any_element()
+        col = col.child(if chosen.is_none() {
+            div().text_color(gpui::rgb(page::WARNING)).child("No agent found. Install one:").into_any_element()
+        } else {
+            page::note("Click an installed agent to start your tasks with it.", cx)
+        });
+        let cards = agentcards::cards(report);
+        let grid = agentcards::grid("welcome-agents", &cards, self.running.as_ref(), Some((chosen.as_deref(), Self::pick)), cx, Self::act);
+        col.child(grid).into_any_element()
     }
 }
 
