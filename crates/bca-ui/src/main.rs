@@ -122,6 +122,20 @@ fn main() {
             opened.set(Some(ws.downgrade()));
             let focus = ws.read(cx).focus_handle();
             window.focus(&focus, cx);
+            // A packaged app replaces an installed older Computer Use helper with the one it carries.
+            if cfg!(target_os = "macos") {
+                let cli = core.cfg.bca_bin.clone();
+                window
+                    .spawn(cx, async move |cx| {
+                        let sync = cx.background_executor().spawn(async move { bca_app_core::update::sync_computer_helper(&cli) });
+                        if let Some(notice) = sync.await {
+                            let _ = cx.update(|window, cx| {
+                                let _ = window.prompt(gpui::PromptLevel::Warning, "Computer Use", Some(&notice), &["OK"], cx);
+                            });
+                        }
+                    })
+                    .detach();
+            }
             // A fresh home (no tasks, guide not done) opens the first-run guide; otherwise the Setup Checklist opens
             // when tmux or every agent is missing.
             if welcome::due(&core) {

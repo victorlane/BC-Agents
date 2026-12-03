@@ -15,7 +15,8 @@ to rotate them, and what to do when something fails. The scripts are the source 
    - on Windows runs `package-native-windows.sh`: `bc-agents.exe` and `bca.exe` in an NSIS per-user installer
      (`packaging/windows/bc-agents.nsi`, icon `packaging/icons/icon.ico`);
    - on macOS runs `package-native-mac.sh`: `dist/BC Agents.app` (icon `packaging/icons/icon.icns`, `bca` and the
-     self-built tmux in `Contents/Resources/bin`), its zip and the update package `.app.tar.gz`;
+     self-built tmux in `Contents/Resources/bin`, the Computer Use helper in `Contents/Resources/helpers`), its zip
+     and the update package `.app.tar.gz`;
    - with the updater key, signs each update package (`.sig`) and writes `latest-native.json`;
    - creates a **draft** pre-release with the installers, `SHA256SUMS`, the update packages, their `.sig` and
      `latest-native.json`.
@@ -69,9 +70,17 @@ gh api repos/actions/checkout/git/ref/tags/v4.4.0 --jq '.object.type + " " + .ob
 | `BCA_RELEASE_IDENTITY` | codesign identity; unset or `-` = ad-hoc. A `Developer ID Application: … (TEAMID)` identity also gets `--timestamp`. |
 | `BCA_NOTARY_KEY`, `BCA_NOTARY_KEY_ID`, `BCA_NOTARY_ISSUER` | path of the App Store Connect API key (`.p8`), its key id, its issuer id. All three or none; they require a Developer ID identity. |
 
-With an identity it signs inside out: the executables in `Contents/Resources/bin` (`bca`, `tmux`) with the hardened
-runtime, then `BC Agents.app` with `packaging/macos/BCAgents.entitlements`. With the notary key it submits the app,
-waits for Apple and staples the ticket before zipping.
+It first builds the Computer Use helper (`native/computer-use-macos/build-app.sh`) with the same identity; with the
+notary key the helper is notarized and stapled on its own before it is copied into `Contents/Resources/helpers`, so
+the copy `bca computer install` puts in `~/Applications` is the same stapled bytes. A Developer ID identity's team id
+is built into the app (`BCA_APPLE_TEAM_ID`): after an update the app replaces an installed older helper with the one
+it carries, and only this team's signature may take over from the old BC Agents Release Signing certificate
+(`bca_app_core::update::sync_computer_helper`).
+
+Then it signs inside out, never with `--deep` (the helper keeps its own signature): the executables in
+`Contents/Resources/bin` (`bca`, `tmux`) and `bca-remote` with the hardened runtime, then `BC Agents.app` with
+`packaging/macos/BCAgents.entitlements`. With the notary key it submits the app, waits for Apple and staples the
+ticket before zipping.
 
 ## Secrets
 
@@ -152,7 +161,7 @@ files are empty dictionaries with the reasons written inside:
   `com.apple.security.cs.allow-jit`. No third-party dylibs, so no `disable-library-validation`. The osascript calls
   (closed-lid setting, `crates/bca-app-core/src/lid.rs`) are `do shell script … with administrator privileges` inside
   osascript and send no Apple Event to another app, so no `com.apple.security.automation.apple-events`.
-- `native/computer-use-macos/BcaComputerUse.entitlements`. Accessibility and Screen Recording are TCC permissions,
+- `native/computer-use-macos/BCAgentsComputerUse.entitlements`. Accessibility and Screen Recording are TCC permissions,
   not entitlements. The helper sends no Apple Events. The private symbols it resolves with `dlopen`/`dlsym` come from
   Apple's own frameworks (SkyLight, HIServices), which pass library validation.
 - `bin/bca` and `bin/tmux` are signed with the hardened runtime and no entitlements.
