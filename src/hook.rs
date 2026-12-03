@@ -1,5 +1,5 @@
-//! `bca hook <kind> <事件>`：agent 的 hook 回调。永远 exit 0，不写 stderr。
-//! 默认 stdout 静默；三家新会话的首次启动可收到一次指南入口。
+//! `bca hook <kind> <event>`: the agents' hook callback. Always exits 0 and never writes to stderr.
+//! Stdout stays silent by default; a new conversation's first start can get the guide's entry point once.
 
 use crate::agent::{self, Agent, Res, now_secs};
 use crate::status::{Status, asks_user, next_status};
@@ -12,7 +12,7 @@ use std::process::Stdio;
 const LAST_MESSAGE_CHARS: usize = 300;
 const WAITING_FOR_CHARS: usize = 200;
 
-/// hook 送来的 JSON 里用得到的字段。
+/// The fields of the hook's JSON that are used.
 #[derive(Debug, Default, PartialEq)]
 pub struct HookInput {
     pub tool_name: Option<String>,
@@ -132,7 +132,7 @@ fn answers(key: &str, event: &str, input: &HookInput) -> Answer {
 fn tool_detail(input: &Value) -> Option<String> {
     let questions = input["questions"].as_array().map_or(0, Vec::len);
     let text = if let Some(question) = input["questions"][0]["question"].as_str().or_else(|| input["question"].as_str()) {
-        if questions > 1 { format!("共 {questions} 问：{}", question.trim()) } else { question.trim().to_string() }
+        if questions > 1 { format!("{questions} questions: {}", question.trim()) } else { question.trim().to_string() }
     } else if let Some(command) = input["command"].as_str() {
         command.trim().lines().next().unwrap_or_default().trim().to_string()
     } else if let Some(words) = input["command"].as_array() {
@@ -154,7 +154,7 @@ fn points_elsewhere(line: &str) -> bool {
     let directive = line.starts_with(':') && line.ends_with('}') && line.trim_start_matches(':').starts_with(|c: char| c.is_ascii_alphabetic());
     let link = line.starts_with('[') && line.ends_with(')') && line.matches("](").count() == 1;
     let address = lone && ["http://", "https://", "/", "~/"].iter().any(|start| line.starts_with(start));
-    directive || link || address || line.ends_with([':', '：'])
+    directive || link || address || line.ends_with(':')
 }
 
 /// The reply's last line that says something, without its Markdown marks: where an agent says what it wants next.
@@ -172,8 +172,8 @@ fn closing_line(message: &str) -> Option<String> {
     prose.into_iter().rev().find_map(|line| {
         let line = line.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '>' | '#' | '-' | '*' | '+'));
         let numbered = line.trim_start_matches(|c: char| c.is_ascii_digit());
-        let line = match numbered.strip_prefix(['.', ')', '、']) {
-            Some(rest) if numbered.len() < line.len() && (rest.starts_with(char::is_whitespace) || numbered.starts_with('、')) => rest,
+        let line = match numbered.strip_prefix(['.', ')']) {
+            Some(rest) if numbered.len() < line.len() && rest.starts_with(char::is_whitespace) => rest,
             _ => line,
         };
         let plain = line.replace("**", "").replace("__", "").replace('`', "");
@@ -186,7 +186,7 @@ fn closing_line(message: &str) -> Option<String> {
     })
 }
 
-/// 事件作用到 agent 上，返回新值。状态变了才更新 `status_since`。
+/// Applies an event to the agent and returns the new record. `status_since` changes only when the status does.
 pub fn apply_event(agent: &Agent, event: &str, input: &HookInput, now: u64) -> Agent {
     // A sub-agent working in the background says nothing about whether the agent itself waits for you.
     // Kimi Code's /new ends the old session after the new one started: that end is not the agent's.
@@ -244,17 +244,16 @@ pub fn apply_event(agent: &Agent, event: &str, input: &HookInput, now: u64) -> A
         // An explicit question tool can itself quote the question. Preserve its
         // request context when only this one-line detail reaches the sidebar.
         input.tool_detail.as_ref().map(|detail| {
-            if detail.starts_with(['“', '「', '『', '‘', '"'])
-                || (detail.starts_with("共 ") && detail.split_once('：').is_some_and(|(_, question)| question.starts_with(['“', '「', '『', '‘', '"'])))
-            {
-                format!("请回答{detail}")
+            let question = detail.split_once(" questions: ").map_or(detail.as_str(), |(_, question)| question);
+            if question.starts_with(['“', '‘', '"']) {
+                format!("Answer {detail}")
             } else {
                 detail.clone()
             }
         })
     } else if event == "PermissionRequest" {
         match (tool, &input.tool_detail) {
-            (Some(tool), Some(detail)) => Some(format!("{tool}：{detail}")),
+            (Some(tool), Some(detail)) => Some(format!("{tool}: {detail}")),
             (tool, detail) => tool.map(str::to_string).or_else(|| detail.clone()),
         }
     } else if event == "Stop" && !input.from_sub_agent {
@@ -268,13 +267,13 @@ pub fn apply_event(agent: &Agent, event: &str, input: &HookInput, now: u64) -> A
 }
 
 pub fn run(kind: &str, event: &str) {
-    // 错误只记本地日志；不能污染 CLI 的 hook 协议输出。
+    // Errors go only to the local log; they must not pollute the hook protocol's output.
     std::panic::set_hook(Box::new(|_| {}));
     let outcome = std::panic::catch_unwind(|| handle(kind, event));
     let error = match outcome {
         Ok(Ok(())) => return,
         Ok(Err(e)) => e,
-        Err(_) => crate::lang::tr("hook 内部 panic", "panic inside the hook").to_string(),
+        Err(_) => "panic inside the hook".to_string(),
     };
     log_error(event, &error);
 }
@@ -284,11 +283,11 @@ fn handle(kind: &str, event: &str) -> Res<()> {
         return Ok(());
     };
     if !agent::is_safe_name(&name) {
-        return Err(crate::trf!("BCA_ID 不是合法名字: {name:?}", "BCA_ID is not a valid name: {name:?}"));
+        return Err(format!("BCA_ID is not a valid name: {name:?}"));
     }
     let mut raw = String::new();
     if let Err(e) = std::io::stdin().read_to_string(&mut raw) {
-        log_error(event, &crate::trf!("读 stdin 失败: {e}", "Reading stdin failed: {e}"));
+        log_error(event, &format!("Reading stdin failed: {e}"));
     }
     let input = parse_input(&raw);
     let lock = agent::lock()?;
@@ -309,7 +308,7 @@ fn handle(kind: &str, event: &str) -> Res<()> {
         announce_status(updated.status)?;
     }
     if let Some(context) = guide_context(kind, event, &name, &agent, &input)? {
-        writeln!(std::io::stdout().lock(), "{context}").map_err(|e| crate::trf!("写指南上下文失败: {e}", "Writing the guide context failed: {e}"))?;
+        writeln!(std::io::stdout().lock(), "{context}").map_err(|e| format!("Writing the guide context failed: {e}"))?;
     }
     Ok(())
 }
@@ -383,20 +382,14 @@ fn guide_context(kind: &str, event: &str, name: &str, registered: &Agent, input:
 fn computer_note() -> Res<String> {
     // `bca` is spelled out once, at the start of the context (`talk_note`).
     let (command, browser, find) = ("bca computer guide", "bca browser guide", "bca find");
-    Ok(crate::trf!(
-        "优先用已有 API/CLI；网页先读 {browser}，本机窗口先读 {command}；用户提到“我发的、之前那份、微信里的”文件时先用 {find} 查候选。BC Agents 自带后台截图、点击、输入和滚动，不依赖 Orca；前台操作遇 user_active 改走后台，不绕过。--background-only 仅允许读取和文本框赋值，不得去掉限制重试。截图路径须打开查看；不扩大前台接管、发送或交易授权。",
-        "Prefer existing APIs and CLIs; for web pages read {browser} first, for windows on this Mac {command}; when the user mentions a file they sent, an earlier one or one from WeChat, look for candidates with {find} first. BC Agents has its own background screenshots, clicks, typing and scrolling, without Orca; when a foreground action meets user_active, switch to the background, do not work around it. --background-only allows only reading and setting text fields; do not retry without the limit. Open every screenshot path to look at it; do not widen foreground takeover, sending or transaction permission.",
-    ))
+    Ok(format!("Prefer existing APIs and CLIs; for web pages read {browser} first, for windows on this Mac {command}; when the user mentions a file they sent, an earlier one or one from WeChat, look for candidates with {find} first. BC Agents has its own background screenshots, clicks, typing and scrolling, without Orca; when a foreground action meets user_active, switch to the background, do not work around it. --background-only allows only reading and setting text fields; do not retry without the limit. Open every screenshot path to look at it; do not widen foreground takeover, sending or transaction permission."))
 }
 
 /// How to reach the other conversations. Without it agents opened them by clicking through the window.
 fn talk_note() -> Res<String> {
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
-    let bca = crate::launch::sh_quote(executable.to_str().ok_or_else(|| crate::lang::tr("BC Agents 程序路径不是 UTF-8", "the BC Agents program path is not UTF-8"))?);
-    Ok(crate::trf!(
-        "下面的 bca 指 {bca}。找 BC Agents 里别的对话用命令，别截图点开：bca status 看有谁；bca read <对话> 看它最近输出；bca ask <对话> <问题> 问并等回复；bca tell <对话> <话> 只通知。收到带「编号 ask-…」的提问，答完用 bca reply <编号> <答复>。",
-        "Below, bca means {bca}. Reach the other conversations in BC Agents with commands, not by screenshots and clicks: bca status shows who is there; bca read <conversation> shows its recent output; bca ask <conversation> <question> asks and waits for the answer; bca tell <conversation> <message> only tells. When a question comes with \"id ask-…\", answer it with bca reply <id> <answer>.",
-    ))
+    let bca = crate::launch::sh_quote(executable.to_str().ok_or("the BC Agents program path is not UTF-8")?);
+    Ok(format!("Below, bca means {bca}. Reach the other conversations in BC Agents with commands, not by screenshots and clicks: bca status shows who is there; bca read <conversation> shows its recent output; bca ask <conversation> <question> asks and waits for the answer; bca tell <conversation> <message> only tells. When a question comes with \"id ask-…\", answer it with bca reply <id> <answer>."))
 }
 
 #[derive(serde::Deserialize)]
@@ -419,8 +412,8 @@ struct TaskEntry {
 /// (`goals/<id>.md`, the app's `taskgoals.rs`). Told at every start, so a conversation never works without it.
 fn task_note(home: &std::path::Path, name: &str) -> Res<Option<String>> {
     let Some(text) = crate::app_session::read_optional_text(&home.join("tasks.json"))
-        .map_err(|e| crate::trf!("读 tasks.json 失败: {e}", "Reading tasks.json failed: {e}"))? else { return Ok(None) };
-    let list: TaskList = serde_json::from_str(&text).map_err(|e| crate::trf!("tasks.json 解析失败: {e}", "Parsing tasks.json failed: {e}"))?;
+        .map_err(|e| format!("Reading tasks.json failed: {e}"))? else { return Ok(None) };
+    let list: TaskList = serde_json::from_str(&text).map_err(|e| format!("Parsing tasks.json failed: {e}"))?;
     let Some(task) = list.tasks.into_iter().find(|t| t.agents.iter().any(|a| a == name)) else {
         return Ok(None);
     };
@@ -433,21 +426,12 @@ fn task_note(home: &std::path::Path, name: &str) -> Res<Option<String>> {
     let (task_name, path) = (task.name, file.display());
     let goal = match crate::app_session::read_optional_text(&file) {
         Ok(text) => text.unwrap_or_default(),
-        Err(e) => return Ok(Some(crate::trf!(
-            "你在 BC Agents 里属于任务「{task_name}」，你的名字是 `{name}`。任务文件 {path} 暂时无法读取（{e}）。保留原文件，继续处理用户当前交代的工作。",
-            "In BC Agents you belong to the task \"{task_name}\", and your name is `{name}`. The task file {path} cannot be read right now ({e}). Leave the file as it is and carry on with what the user asked.",
-        ))),
+        Err(e) => return Ok(Some(format!("In BC Agents you belong to the task \"{task_name}\", and your name is `{name}`. The task file {path} cannot be read right now ({e}). Leave the file as it is and carry on with what the user asked."))),
     };
     Ok(Some(if written(&goal) {
-        crate::trf!(
-            "你在 BC Agents 里属于任务「{task_name}」，你的名字是 `{name}`。这个任务的终点、重点和清单在 {path}，动手前先读。做完清单里的一步，把那一行的 `- [ ]` 改成 `- [x]`；行末标了别的 `@名字` 的不要做，没标的等我交给你再做。别的对话需要知道的发现和决定，在「# 记录」下面追加一行 `- 日期 内容`。要改终点或重点，先跟我说。用户交代的工作和这个终点对不上时，照用户说的做，不按文件推进也不改它，并告诉我一声。",
-            "In BC Agents you belong to the task \"{task_name}\", and your name is `{name}`. The task's end point, focus and checklist are in {path}; read it before you start. When you finish a checklist step, change that line's `- [ ]` to `- [x]`; leave steps marked with another `@name` at the end, and wait for me to hand you the unmarked ones. Findings and decisions other conversations need go under \"# 记录\" as one line `- date content`. Ask me before changing the end point or focus. When what the user asks does not match this end point, do as the user says, do not follow or change the file, and tell me.",
-        )
+        format!("In BC Agents you belong to the task \"{task_name}\", and your name is `{name}`. The task's end point, focus and checklist are in {path}; read it before you start. When you finish a checklist step, change that line's `- [ ]` to `- [x]`; leave steps marked with another `@name` at the end, and wait for me to hand you the unmarked ones. Findings and decisions other conversations need go under \"# 记录\" as one line `- date content`. Ask me before changing the end point or focus. When what the user asks does not match this end point, do as the user says, do not follow or change the file, and tell me.")
     } else {
-        crate::trf!(
-            "你在 BC Agents 里属于任务「{task_name}」，你的名字是 `{name}`。这个任务的终点、重点和清单还没写，文件是 {path}（可能还不存在）。等你从对话里弄清这个任务要做成什么样，就起草它：「# 终点」一两句写做完是什么样子，「# 重点」写现在最该推的一件事，「# 清单」每步一行 `- [ ] `，「# 记录」先留空。起草前再读一次这个文件，别的对话已经写了就照它做，不要覆盖。写完告诉我，我来确认；不要为了起草打断我交代的事。如果别的对话已经写了，而你手上的工作和它对不上，照用户说的做，不改它，告诉我一声。",
-            "In BC Agents you belong to the task \"{task_name}\", and your name is `{name}`. The task's end point, focus and checklist are not written yet; the file is {path} (it may not exist yet). Once the conversation makes clear what this task should achieve, draft it: \"# 终点\" says in a sentence or two what done looks like, \"# 重点\" the one thing to push now, \"# 清单\" one step per line `- [ ] `, and \"# 记录\" stays empty. Read the file again just before drafting; if another conversation has written it, follow that and do not overwrite it. Tell me when it is written and I will confirm; do not interrupt what I asked you to do for the draft. If another conversation wrote it and your work does not match it, do as the user says, leave it unchanged and tell me.",
-        )
+        format!("In BC Agents you belong to the task \"{task_name}\", and your name is `{name}`. The task's end point, focus and checklist are not written yet; the file is {path} (it may not exist yet). Once the conversation makes clear what this task should achieve, draft it: \"# 终点\" says in a sentence or two what done looks like, \"# 重点\" the one thing to push now, \"# 清单\" one step per line `- [ ] `, and \"# 记录\" stays empty. Read the file again just before drafting; if another conversation has written it, follow that and do not overwrite it. Tell me when it is written and I will confirm; do not interrupt what I asked you to do for the draft. If another conversation wrote it and your work does not match it, do as the user says, leave it unchanged and tell me.")
     }))
 }
 
@@ -456,9 +440,9 @@ fn written(text: &str) -> bool {
     text.lines().map(str::trim).any(|l| !l.is_empty() && !l.starts_with('#'))
 }
 
-/// 状态真的变了才写窗格选项 `@bca_status`，标签栏靠它画圆点。
-/// 用环境里 `TMUX` 指的那个服务（`-S <socket 路径>`）；没有 TMUX 或 TMUX_PANE 就跳过。
-/// 这是 hook 唯一会调的 tmux 命令。
+/// Writes the pane option `@bca_status` (the tab bar draws its dot from it) only when the status really changed.
+/// Uses the server `TMUX` in the environment names (`-S <socket path>`); skipped without TMUX or TMUX_PANE.
+/// This is the only tmux command the hook runs.
 fn announce_status(status: Status) -> Res<()> {
     let var = |key: &str| std::env::var(key).ok().filter(|v| !v.is_empty());
     let (Some(tmux_var), Some(mut pane)) = (var("TMUX"), var("TMUX_PANE")) else {
@@ -484,7 +468,7 @@ fn announce_status(status: Status) -> Res<()> {
 fn log_error(event: &str, message: &str) {
     let path = agent::bca_home().join("hook-errors.log");
     let _ = std::fs::create_dir_all(agent::bca_home());
-    // 写日志本身失败时没有别的地方可报，只能放弃
+    // When writing the log itself fails there is nowhere else to report it.
     if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(path) {
         let _ = writeln!(f, "{} {event}: {}", now_secs(), message.replace('\n', " "));
     }
@@ -548,7 +532,7 @@ mod tests {
         let a3 = step(&a2, "UserPromptSubmit", r#"{"session_id":"ses_1"}"#);
         assert_eq!(a3.status, Status::Running);
         let a4 = step(&a3, "PermissionRequest", r#"{"session_id":"ses_1","tool_name":"bash","tool_input":{"command":"echo bca-mock"}}"#);
-        assert_eq!((a4.status, a4.waiting_for.as_deref()), (Status::NeedsApproval, Some("bash：echo bca-mock")));
+        assert_eq!((a4.status, a4.waiting_for.as_deref()), (Status::NeedsApproval, Some("bash: echo bca-mock")));
         let a5 = step(&a4, "PermissionResult", r#"{"session_id":"ses_1","tool_name":"permission"}"#);
         assert_eq!(a5.status, Status::Running);
         let a6 = step(&a5, "Stop", r#"{"session_id":"ses_1","last_assistant_message":"I can do either.\n\nWhich option do you prefer?"}"#);
@@ -573,10 +557,10 @@ mod tests {
 
     #[test]
     fn parse_input_reads_fields() {
-        let i = parse_input(r#"{"tool_name":"Bash","session_id":"abc","last_assistant_message":"好了","x":1}"#);
+        let i = parse_input(r#"{"tool_name":"Bash","session_id":"abc","last_assistant_message":"Done","x":1}"#);
         assert_eq!(i.tool_name.as_deref(), Some("Bash"));
         assert_eq!(i.session_id.as_deref(), Some("abc"));
-        assert_eq!(i.last_message.as_deref(), Some("好了"));
+        assert_eq!(i.last_message.as_deref(), Some("Done"));
         assert_eq!(parse_input(""), HookInput::default());
         assert_eq!(parse_input("not json"), HookInput::default());
         assert_eq!(parse_input(r#"{"tool_name":5}"#), HookInput::default());
@@ -590,12 +574,12 @@ mod tests {
         let changed = apply_event(&a, "Stop", &HookInput::default(), 500);
         assert_eq!(changed.status, Status::NeedsReply);
         assert_eq!(changed.status_since, 500);
-        assert_eq!(a.status_since, 100, "原值不被改");
+        assert_eq!(a.status_since, 100, "the original is left unchanged");
     }
 
     #[test]
     fn stop_records_last_message_truncated_to_300_chars() {
-        let long: String = "字".repeat(400);
+        let long: String = "é".repeat(400);
         let input = HookInput { last_message: Some(long), ..Default::default() };
         let out = apply_event(&agent(Status::Running), "Stop", &input, 5);
         assert_eq!(out.last_message.as_ref().unwrap().chars().count(), 300);
@@ -605,19 +589,19 @@ mod tests {
 
     #[test]
     fn a_waiting_agent_records_what_it_waits_for() {
-        let asks = parse_input(r#"{"tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"用哪个数据库？"},{"question":"要不要迁移？"}]}}"#);
+        let asks = parse_input(r#"{"tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Which database?"},{"question":"Migrate?"}]}}"#);
         let asked = apply_event(&agent(Status::Running), "PreToolUse", &asks, 5);
-        assert_eq!(asked.waiting_for.as_deref(), Some("共 2 问：用哪个数据库？"));
+        assert_eq!(asked.waiting_for.as_deref(), Some("2 questions: Which database?"));
         let answered = apply_event(&asked, "PostToolUse", &asks, 6);
         assert_eq!((answered.status, answered.waiting_for), (Status::Running, None));
 
         let shell = parse_input(r#"{"tool_name":"Bash","tool_input":{"command":"npm publish \\\n  --tag next"}}"#);
         let approval = apply_event(&agent(Status::Running), "PermissionRequest", &shell, 5);
-        assert_eq!(approval.waiting_for.as_deref(), Some("Bash：npm publish \\"));
+        assert_eq!(approval.waiting_for.as_deref(), Some("Bash: npm publish \\"));
         let edit = parse_input(r#"{"tool_name":"Edit","tool_input":{"file_path":"/repo/app/config.toml"}}"#);
-        assert_eq!(apply_event(&agent(Status::Running), "PermissionRequest", &edit, 5).waiting_for.as_deref(), Some("Edit：config.toml"));
+        assert_eq!(apply_event(&agent(Status::Running), "PermissionRequest", &edit, 5).waiting_for.as_deref(), Some("Edit: config.toml"));
         let codex = parse_input(r#"{"tool_name":"shell","tool_input":{"command":["bash","-lc","git push"]}}"#);
-        assert_eq!(apply_event(&agent(Status::Running), "PermissionRequest", &codex, 5).waiting_for.as_deref(), Some("shell：bash -lc git push"));
+        assert_eq!(apply_event(&agent(Status::Running), "PermissionRequest", &codex, 5).waiting_for.as_deref(), Some("shell: bash -lc git push"));
         let bare = parse_input(r#"{"tool_name":"Bash"}"#);
         assert_eq!(apply_event(&agent(Status::Running), "PermissionRequest", &bare, 5).waiting_for.as_deref(), Some("Bash"));
         assert_eq!(apply_event(&approval, "PostToolUse", &shell, 6).waiting_for, None);
@@ -625,56 +609,56 @@ mod tests {
 
     #[test]
     fn quoted_examples_and_explicit_question_tools_keep_their_context() {
-        let reply = format!("{}\n可以这样问管理员：\n“设备 A 的使用编号是多少？”", "说明。".repeat(200));
+        let reply = format!("{}\nYou could ask the admin:\n“What is device A's usage number?”", "Background. ".repeat(200));
         let input = HookInput { last_message: Some(reply), ..HookInput::default() };
         let stopped = apply_event(&agent(Status::Running), "Stop", &input, 5);
         assert_eq!(stopped.status, Status::NeedsReply);
-        assert_eq!(stopped.waiting_for.as_deref(), Some("“设备 A 的使用编号是多少？”"));
-        let input = HookInput { tool_name: Some("AskUserQuestion".into()), tool_detail: Some("“设备 A 的编号是多少？”".into()), ..HookInput::default() };
+        assert_eq!(stopped.waiting_for.as_deref(), Some("“What is device A's usage number?”"));
+        let input = HookInput { tool_name: Some("AskUserQuestion".into()), tool_detail: Some("“What is device A's number?”".into()), ..HookInput::default() };
         let asked = apply_event(&agent(Status::Running), "PreToolUse", &input, 5);
         assert_eq!(asked.status, Status::NeedsReply);
-        assert_eq!(asked.waiting_for.as_deref(), Some("请回答“设备 A 的编号是多少？”"));
-        let input = HookInput { tool_detail: Some("共 2 问：“编号是多少？”".into()), ..input };
+        assert_eq!(asked.waiting_for.as_deref(), Some("Answer “What is device A's number?”"));
+        let input = HookInput { tool_detail: Some("2 questions: “What is the number?”".into()), ..input };
         let asked = apply_event(&agent(Status::Running), "PreToolUse", &input, 5);
-        assert_eq!(asked.waiting_for.as_deref(), Some("请回答共 2 问：“编号是多少？”"));
+        assert_eq!(asked.waiting_for.as_deref(), Some("Answer 2 questions: “What is the number?”"));
     }
 
     #[test]
     fn a_finished_turn_keeps_its_closing_line_even_when_the_reply_is_long() {
-        let reply = format!("{}\n\n- 改好了三处\n\n**要我现在合并吗？**\n", "前文。".repeat(200));
+        let reply = format!("{}\n\n- Fixed three places\n\n**Shall I merge now?**\n", "Earlier text. ".repeat(200));
         let input = HookInput { last_message: Some(reply), ..Default::default() };
         let stopped = apply_event(&agent(Status::Running), "Stop", &input, 5);
-        assert_eq!(stopped.waiting_for.as_deref(), Some("要我现在合并吗？"));
-        let list = HookInput { last_message: Some("做完了：\n1. 第一步\n> - `cargo test` 通过".into()), ..Default::default() };
-        assert_eq!(apply_event(&agent(Status::Running), "Stop", &list, 5).waiting_for.as_deref(), Some("cargo test 通过"));
-        let long = HookInput { last_message: Some(format!("{}结尾？", "长".repeat(400))), ..Default::default() };
+        assert_eq!(stopped.waiting_for.as_deref(), Some("Shall I merge now?"));
+        let list = HookInput { last_message: Some("Done:\n1. First step\n> - `cargo test` passes".into()), ..Default::default() };
+        assert_eq!(apply_event(&agent(Status::Running), "Stop", &list, 5).waiting_for.as_deref(), Some("cargo test passes"));
+        let long = HookInput { last_message: Some(format!("{}the end?", "é".repeat(400))), ..Default::default() };
         let kept = apply_event(&agent(Status::Running), "Stop", &long, 5).waiting_for.unwrap();
-        assert!(kept.chars().count() == 200 && kept.ends_with("结尾？"), "{kept}");
-        let fenced = HookInput { last_message: Some("装好了，重启后生效。\n\n要看的话跑这条：\n```sh\nopen -a Preview '/tmp/a.pdf'\n```\n---\n".into()), ..Default::default() };
-        assert_eq!(apply_event(&agent(Status::Running), "Stop", &fenced, 5).waiting_for.as_deref(), Some("装好了，重启后生效。"));
+        assert!(kept.chars().count() == 200 && kept.ends_with("the end?"), "{kept}");
+        let fenced = HookInput { last_message: Some("Installed; it takes effect after a restart.\n\nTo look, run this:\n```sh\nopen -a Preview '/tmp/a.pdf'\n```\n---\n".into()), ..Default::default() };
+        assert_eq!(apply_event(&agent(Status::Running), "Stop", &fenced, 5).waiting_for.as_deref(), Some("Installed; it takes effect after a restart."));
         // Replies often end on citations, sources or file paths; the closing line is the sentence before them.
         let closing = |reply: &str| {
             let input = HookInput { last_message: Some(reply.into()), ..Default::default() };
             apply_event(&agent(Status::Running), "Stop", &input, 5).waiting_for
         };
         assert_eq!(
-            closing("表格已更新，当前 4/5 位。\n\n::codex-file-citation{path=\"/Users/example/out/进度.xlsx\" artifact_kind=\"workbook\"}").as_deref(),
-            Some("表格已更新，当前 4/5 位。")
+            closing("The sheet is updated, now at 4/5.\n\n::codex-file-citation{path=\"/Users/example/out/progress.xlsx\" artifact_kind=\"workbook\"}").as_deref(),
+            Some("The sheet is updated, now at 4/5.")
         );
         assert_eq!(
-            closing("数据都核过了，要继续写第二节吗？\n\nSources:\n- [月活（某站）](https://example.com/a)\n- https://example.com/b").as_deref(),
-            Some("数据都核过了，要继续写第二节吗？")
+            closing("The data is all checked; shall I go on with section two?\n\nSources:\n- [Monthly actives (a site)](https://example.com/a)\n- https://example.com/b").as_deref(),
+            Some("The data is all checked; shall I go on with section two?")
         );
-        assert_eq!(closing("对照写好了，先看结论一节。\n\n文件在这里：\n/Users/example/项目/对照与借鉴.md\n~/notes/b.md").as_deref(), Some("对照写好了，先看结论一节。"));
-        assert_eq!(closing("见 [设计稿](https://example.com/d) 和 /tmp/a.png 两处").as_deref(), Some("见 [设计稿](https://example.com/d) 和 /tmp/a.png 两处"));
-        assert_eq!(closing("来源：\n- https://example.com/a"), None);
-        let version = HookInput { last_message: Some("3.2 版已发布".into()), ..Default::default() };
-        assert_eq!(apply_event(&agent(Status::Running), "Stop", &version, 5).waiting_for.as_deref(), Some("3.2 版已发布"));
+        assert_eq!(closing("The comparison is written; read the conclusion first.\n\nThe files are here:\n/Users/example/project/comparison.md\n~/notes/b.md").as_deref(), Some("The comparison is written; read the conclusion first."));
+        assert_eq!(closing("See [the design](https://example.com/d) and /tmp/a.png").as_deref(), Some("See [the design](https://example.com/d) and /tmp/a.png"));
+        assert_eq!(closing("Sources:\n- https://example.com/a"), None);
+        let version = HookInput { last_message: Some("Version 3.2 is released".into()), ..Default::default() };
+        assert_eq!(apply_event(&agent(Status::Running), "Stop", &version, 5).waiting_for.as_deref(), Some("Version 3.2 is released"));
         // The next prompt, a sub-agent's events and background work leave nothing stale behind.
         assert_eq!(apply_event(&stopped, "UserPromptSubmit", &HookInput::default(), 6).waiting_for, None);
         let sub = parse_input(r#"{"tool_name":"Bash","agent_id":"a80d08fb6413ebdaf"}"#);
-        assert_eq!(apply_event(&stopped, "PostToolUse", &sub, 6).waiting_for.as_deref(), Some("要我现在合并吗？"));
-        let busy = HookInput { last_message: Some("还在跑".into()), background_work: true, ..Default::default() };
+        assert_eq!(apply_event(&stopped, "PostToolUse", &sub, 6).waiting_for.as_deref(), Some("Shall I merge now?"));
+        let busy = HookInput { last_message: Some("Still running".into()), background_work: true, ..Default::default() };
         assert_eq!(apply_event(&agent(Status::Running), "Stop", &busy, 5).waiting_for, None);
         assert_eq!(apply_event(&agent(Status::Running), "Stop", &HookInput::default(), 5).waiting_for, None);
     }
@@ -708,7 +692,7 @@ mod tests {
         use std::collections::HashMap;
         let mut original = agent(Status::Running);
         original.session_id = Some("same-conversation".into());
-        original.label = Some("双人 IM".into());
+        original.label = Some("Two-person IM".into());
         let ended = apply_event(&original, "SessionEnd", &HookInput::default(), 200);
         let own = parse_input(r#"{"tool_name":"exec_command","session_id":"same-conversation"}"#);
         let active = apply_event(&ended, "PostToolUse", &own, 300);
@@ -753,7 +737,7 @@ mod tests {
     fn a_sub_agents_approval_request_puts_the_conversation_in_the_waiting_list() {
         // Claude Code and Codex mark a sub-agent's hooks with agent_id, PermissionRequest included (Claude's common
         // hook fields carry `agent_id`; Codex's permission-request schema lists it). The prompt still blocks on the
-        // user: before, BC Agents dropped the event and kept showing 运行中.
+        // user: before, BC Agents dropped the event and kept showing it as running.
         for (kind, raw) in [
             (Kind::Claude, r#"{"session_id":"s","hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"git push"},"agent_id":"a7f","agent_type":"general-purpose"}"#),
             (Kind::Codex, r#"{"session_id":"s","turn_id":"t","hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"git push"},"agent_id":"a7f","agent_type":"worker"}"#),
@@ -762,7 +746,7 @@ mod tests {
             a.kind = kind;
             a.session_id = Some("s".into());
             let asked = apply_event(&a, "PermissionRequest", &parse_input(raw), 5);
-            assert_eq!((asked.status, asked.waiting_for.as_deref()), (Status::NeedsApproval, Some("Bash：git push")), "{kind:?}");
+            assert_eq!((asked.status, asked.waiting_for.as_deref()), (Status::NeedsApproval, Some("Bash: git push")), "{kind:?}");
             // Another sub-agent's or the agent's own other tools finishing do not answer it.
             let other_sub = apply_event(&asked, "PostToolUse", &parse_input(r#"{"tool_name":"Read","tool_input":{"file_path":"/r/a"},"agent_id":"b22"}"#), 6);
             assert_eq!(other_sub.status, Status::NeedsApproval, "{kind:?}");
@@ -775,10 +759,10 @@ mod tests {
     #[test]
     fn claudes_question_tool_also_asks_for_permission_and_stays_a_question() {
         // Claude Code's AskUserQuestion answers checkPermissions with `ask`, so PermissionRequest follows its
-        // PreToolUse. It was shown as 等你批准「AskUserQuestion：…」, sorted with approvals.
-        let question = r#"{"tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"用哪个数据库？","options":[]}]}}"#;
+        // PreToolUse. It was shown as needing approval for "AskUserQuestion: …", sorted with approvals.
+        let question = r#"{"tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Which database?","options":[]}]}}"#;
         let asked = walk(&agent(Status::Running), &[("PreToolUse", question), ("PermissionRequest", question)]);
-        assert_eq!((asked.status, asked.waiting_for.as_deref()), (Status::NeedsReply, Some("用哪个数据库？")));
+        assert_eq!((asked.status, asked.waiting_for.as_deref()), (Status::NeedsReply, Some("Which database?")));
         assert_eq!(walk(&asked, &[("PostToolUse", question)]).status, Status::Running);
     }
 
@@ -791,7 +775,7 @@ mod tests {
             ("PermissionRequest", r#"{"tool_name":"Read","tool_input":{"file_path":"/etc/hosts"}}"#),
             ("PostToolUse", r#"{"tool_name":"Read","tool_input":{"file_path":"/repo/a.rs"}}"#),
         ]);
-        assert_eq!((a.status, a.waiting_for.as_deref()), (Status::NeedsApproval, Some("Read：hosts")));
+        assert_eq!((a.status, a.waiting_for.as_deref()), (Status::NeedsApproval, Some("Read: hosts")));
         let approved = walk(&a, &[("PostToolUse", r#"{"tool_name":"Read","tool_input":{"file_path":"/etc/hosts"}}"#)]);
         assert_eq!(approved.status, Status::Running);
         // Codex reports no PreToolUse; a parallel command finishing after the request is the same story.
@@ -814,15 +798,15 @@ mod tests {
         assert_eq!(walk(&asked, &[("PreToolUse", r#"{"tool_name":"Bash","tool_input":{"command":"npm test"}}"#)]).status, Status::NeedsApproval);
         assert_eq!(walk(&asked, &[("PreToolUse", r#"{"tool_name":"Bash","tool_input":{"command":"ls"},"agent_id":"s1"}"#)]).status, Status::NeedsApproval);
         // Moving on to a question is a question.
-        let ask = walk(&asked, &[("PreToolUse", r#"{"tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"继续吗？"}]}}"#)]);
-        assert_eq!((ask.status, ask.waiting_for.as_deref()), (Status::NeedsReply, Some("继续吗？")));
+        let ask = walk(&asked, &[("PreToolUse", r#"{"tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Continue?"}]}}"#)]);
+        assert_eq!((ask.status, ask.waiting_for.as_deref()), (Status::NeedsReply, Some("Continue?")));
     }
 
     #[test]
     fn a_sub_agents_approval_ends_with_that_sub_agent_or_the_turn() {
         let sub = r#"{"tool_name":"WebFetch","tool_input":{"url":"https://example.com"},"agent_id":"a7f"}"#;
         let asked = walk(&agent(Status::Running), &[("PermissionRequest", sub)]);
-        assert_eq!((asked.status, asked.waiting_for.as_deref()), (Status::NeedsApproval, Some("WebFetch：https://example.com")));
+        assert_eq!((asked.status, asked.waiting_for.as_deref()), (Status::NeedsApproval, Some("WebFetch: https://example.com")));
         // Denied: the sub-agent carries on with something else.
         assert_eq!(walk(&asked, &[("PreToolUse", r#"{"tool_name":"Grep","tool_input":{"pattern":"x"},"agent_id":"a7f"}"#)]).status, Status::Running);
         // The agent's own tools do not answer a sub-agent's prompt, but the sub-agent's result coming back does.
@@ -842,7 +826,7 @@ mod tests {
     fn a_record_from_an_older_bca_keeps_the_plain_rules() {
         // Written before `approval` existed: any tool result ends the approval, as it used to.
         let mut old = agent(Status::NeedsApproval);
-        old.waiting_for = Some("Bash：git push".into());
+        old.waiting_for = Some("Bash: git push".into());
         assert_eq!(walk(&old, &[("PostToolUse", r#"{"tool_name":"Read"}"#)]).status, Status::Running);
         assert_eq!(walk(&old, &[("PreToolUse", r#"{"tool_name":"Read"}"#)]).status, Status::NeedsApproval);
         let raw = serde_json::to_string(&walk(&agent(Status::Running), &[("PermissionRequest", r#"{"tool_name":"Bash","tool_input":{"command":"git push"}}"#)])).unwrap();

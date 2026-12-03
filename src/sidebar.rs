@@ -1,4 +1,4 @@
-//! `bca sidebar`：每个 tmux 窗口左边的 agent 列表。
+//! `bca sidebar`: the agent list on the left of each tmux window.
 
 use crate::actions::{self, Action};
 use crate::agent::{self, Entry, Res, now_secs};
@@ -20,8 +20,9 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 const REFRESH: Duration = Duration::from_millis(500);
-/// 不在屏幕上的侧栏（别的页、或没人 attach）只隔这么久看一眼自己是否露出来，不读状态、不调 git。
-/// 11-06 实测 18 个侧栏都按 500 毫秒刷新时合计占 CPU 约 7%，每 5 秒还要各自对每个目录跑一次 git。
+/// A sidebar not on screen (another page, or nobody attached) only checks this often whether it is showing again,
+/// without reading statuses or running git. Measured 11-06: 18 sidebars all refreshing every 500 ms took about 7%
+/// CPU together, plus a git run per folder each every 5 seconds.
 const HIDDEN_CHECK: Duration = Duration::from_secs(1);
 const BRANCH_TTL: Duration = Duration::from_secs(5);
 const KILL_CONFIRM: Duration = Duration::from_secs(2);
@@ -29,14 +30,14 @@ const NOTICE_SHOW: Duration = Duration::from_secs(4);
 const NARROW: usize = 20;
 const CURSOR_BG: Color = Color::Indexed(236);
 
-/// 侧栏里的一个 agent：校正后的状态 + git 分支。
+/// One agent in the sidebar: its corrected status and git branch.
 #[derive(Clone, Debug)]
 pub struct Item {
     pub entry: Entry,
     pub branch: Option<String>,
 }
 
-/// 渲染好的一行，记着它属于第几个 agent（点击用）。
+/// A rendered line, with the index of the agent it belongs to (for clicks).
 pub struct BodyLine {
     pub line: Line<'static>,
     pub item: usize,
@@ -56,12 +57,11 @@ fn text_width(s: &str) -> usize {
     Span::raw(s).width()
 }
 
-/// 按显示宽度截断，超出时末尾放 `…`。
-/// The keys hint at the bottom. The English one fits the sidebar's default width whole (tmux::SIDEBAR_WIDTH),
-/// so no key loses its action; the Chinese one was written for it and ends with what may be cut.
-const FOOTER: &str = "⏎ 跳  v 右  b 下  u 拆  n 新建  右键 更多";
-const FOOTER_EN: &str = "⏎ go v right b down u own n new";
+/// The keys hint at the bottom. It fits the sidebar's default width whole (tmux::SIDEBAR_WIDTH), so no key loses
+/// its action.
+const FOOTER: &str = "⏎ go v right b down u own n new";
 
+/// Truncates to a display width, ending with `…` when cut.
 pub fn fit(s: &str, max: usize) -> String {
     if text_width(s) <= max {
         return s.to_string();
@@ -91,7 +91,7 @@ fn dir_name(cwd: &str) -> &str {
     cwd.rsplit('/').find(|p| !p.is_empty()).unwrap_or(cwd)
 }
 
-/// 每个 agent 2–3 行（太窄时 1 行）。
+/// Two or three lines per agent (one when too narrow).
 pub fn build_lines(items: &[Item], cursor: usize, current_window: &str, width: usize, now: u64) -> Vec<BodyLine> {
     let mut lines = Vec::new();
     for (idx, item) in items.iter().enumerate() {
@@ -113,7 +113,7 @@ pub fn build_lines(items: &[Item], cursor: usize, current_window: &str, width: u
         }
         let mut push = |line: Line<'static>| lines.push(BodyLine { line: line.style(row_style), item: idx });
 
-        // 标记 1 列 + 圆点 1 列 + 空格 1 列
+        // One column each for the marker, the dot and a space
         let name = fit(&a.name, width.saturating_sub(3));
         push(Line::from(vec![
             marker.clone(),
@@ -152,7 +152,7 @@ pub fn build_lines(items: &[Item], cursor: usize, current_window: &str, width: u
     lines
 }
 
-/// 让光标所在的 agent 整块可见的滚动偏移。
+/// The scroll offset that keeps the whole block of the agent under the cursor visible.
 pub fn scroll_offset(lines: &[BodyLine], cursor: usize, height: usize) -> usize {
     let Some(first) = lines.iter().position(|l| l.item == cursor) else {
         return 0;
@@ -165,7 +165,7 @@ pub fn scroll_offset(lines: &[BodyLine], cursor: usize, height: usize) -> usize 
 struct App {
     tmux: Tmux,
     bca: String,
-    /// 侧栏自己的窗格，菜单靠它定位
+    /// The sidebar's own pane, which menus are positioned from
     own_pane: String,
     items: Vec<Item>,
     cursor: usize,
@@ -175,7 +175,7 @@ struct App {
     branches: HashMap<String, (Instant, Option<String>)>,
 }
 
-/// 一帧要画的东西。
+/// What one frame draws.
 struct View {
     lines: Vec<BodyLine>,
     offset: usize,
@@ -230,14 +230,14 @@ impl App {
                 Item { entry, branch }
             })
             .collect();
-        // 光标跟着名字走；名字没了就停在原来的行号附近
+        // The cursor follows the name; when the name is gone it stays near its old row
         self.cursor = keep
             .and_then(|n| items.iter().position(|i| i.entry.agent.name == n))
             .unwrap_or_else(|| self.cursor.min(items.len().saturating_sub(1)));
         self.items = items;
     }
 
-    /// 光标移到这一页自己的 agent 上，并取消没确认完的关闭。
+    /// Moves the cursor to this page's own agent and cancels an unconfirmed close.
     fn focus_own_page(&mut self) {
         if let Some(idx) = cursor_on_page(&self.items, &self.current_window) {
             self.cursor = idx;
@@ -264,17 +264,18 @@ impl App {
         let offset = scroll_offset(&lines, self.cursor, (height as usize).saturating_sub(2));
         let waiting = self.items.iter().filter(|i| i.entry.status.is_waiting()).count();
         let footer = match (&self.pending_kill, &self.notice) {
-            (Some((name, _)), _) => Line::styled(fit(&crate::trf!("再按 X 关闭 {name}", "Press X again to close {name}"), width as usize), Style::default().fg(Color::Yellow)),
+            (Some((name, _)), _) => Line::styled(fit(&format!("Press X again to close {name}"), width as usize), Style::default().fg(Color::Yellow)),
             (None, Some((msg, _))) => Line::styled(fit(msg, width as usize), Style::default().fg(Color::Red)),
-            _ => Line::styled(fit(crate::lang::tr(FOOTER, FOOTER_EN), width as usize), Style::default().fg(Color::DarkGray)),
+            _ => Line::styled(fit(FOOTER, width as usize), Style::default().fg(Color::DarkGray)),
         };
         View { lines, offset, waiting, footer }
     }
 
-    /// 侧栏所在的页正显示在某个已 attach 的终端上。查不到就当看得见，宁可多刷。
+    /// Whether the sidebar's page is showing in an attached terminal. When that cannot be found out it counts as
+    /// visible: better to refresh too often.
     fn is_visible(&self) -> bool {
         let out = self.tmux.run(["display-message", "-p", "-t", &self.own_pane, "#{window_active}#{session_attached}"]);
-        // 输出是 window_active（0/1）紧跟 session_attached（attach 的终端数）
+        // The output is window_active (0/1) followed by session_attached (the number of attached terminals)
         out.map(|s| s.starts_with('1') && s.get(1..).is_some_and(|n| !n.is_empty() && n != "0")).unwrap_or(true)
     }
 
@@ -289,7 +290,7 @@ impl App {
         self.cursor = (self.cursor as isize + delta).clamp(0, max) as usize;
     }
 
-    /// 对光标所在的 agent 做一个动作；出错在底部提示，成功后立刻刷新。
+    /// Runs an action on the agent under the cursor; an error shows at the bottom, success refreshes at once.
     fn act(&mut self, action: Action) {
         let Some(name) = self.selected_name().map(str::to_string) else { return };
         let result = actions::run(&self.tmux, &self.bca, action, &name, &self.current_window);
@@ -302,14 +303,15 @@ impl App {
         self.act(Action::Jump);
     }
 
-    /// 侧栏窗格左上角在终端里的位置，菜单坐标要加上它。
+    /// The sidebar pane's top-left corner in the terminal, added to menu coordinates.
     fn origin(&self) -> (u16, u16) {
         let out = self.tmux.run(["display-message", "-p", "-t", &self.own_pane, "#{pane_left} #{pane_top}"]).unwrap_or_default();
         let mut parts = out.split(' ').filter_map(|n| n.parse().ok());
         (parts.next().unwrap_or(0), parts.next().unwrap_or(0))
     }
 
-    /// 「新建 agent」菜单。`at` 是侧栏里的（列，行），None 表示键盘调出，放在侧栏底部。
+    /// The new-agent menu. `at` is the (column, row) in the sidebar; None means opened from the keyboard, placed at the
+    /// sidebar's bottom.
     fn open_new_menu(&mut self, at: Option<(u16, u16)>) {
         let base = match self.items.get(self.cursor) {
             Some(i) => i.entry.agent.cwd.clone(),
@@ -320,7 +322,7 @@ impl App {
             Vec::new()
         });
         let items = new_menu(&self.bca, &base, &recent);
-        self.show_menu(crate::lang::tr("新建 agent", "New agent"), at, &items);
+        self.show_menu("New agent", at, &items);
     }
 
     fn open_agent_menu(&mut self, at: (u16, u16)) {
@@ -332,8 +334,8 @@ impl App {
 
     fn show_menu(&mut self, title: &str, at: Option<(u16, u16)>, items: &[crate::menu::MenuItem]) {
         let (x, y) = match at {
-            // display-menu 的 y 是菜单底边的下一行（实测 tmux 3.6a），所以加上菜单高度，菜单就从点击的那一行往下长；
-            // 放不下时 tmux 自己会往上挪
+            // display-menu's y is the line below the menu's bottom edge (measured on tmux 3.6a), so adding the menu's height
+            // makes it grow down from the clicked row; tmux moves it up itself when it does not fit
             Some((col, row)) => {
                 let (left, top) = self.origin();
                 let height = items.len() as u16 + 2;
@@ -345,7 +347,7 @@ impl App {
         self.report(result);
     }
 
-    /// 返回 true 表示退出。
+    /// Returns true to quit.
     fn on_key(&mut self, key: KeyEvent) -> bool {
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             return true;
@@ -376,7 +378,7 @@ impl App {
     }
 
     fn on_mouse(&mut self, m: MouseEvent, view: &View, height: u16) {
-        // 点在哪个 agent 的行上；标题、底部提示和空白处都是 None
+        // Which agent's row was clicked; the title, the bottom hint and empty space are None
         let body_rows = (height as usize).saturating_sub(2);
         let row = m.row as usize;
         let hit = if (1..=body_rows).contains(&row) { view.lines.get(view.offset + row - 1).map(|l| l.item) } else { None };
@@ -399,7 +401,7 @@ fn draw(frame: &mut Frame, view: &View) {
     let [header, body, footer] = Layout::vertical([Constraint::Length(1), Constraint::Min(0), Constraint::Length(1)]).areas(frame.area());
     let mut head = vec![Span::styled("bca", Style::default().add_modifier(Modifier::BOLD))];
     if view.waiting > 0 {
-        head.push(Span::styled(crate::trf!("  {} 个在等你", "  {} waiting for you", view.waiting), Style::default().fg(Color::Yellow)));
+        head.push(Span::styled(format!("  {} waiting for you", view.waiting), Style::default().fg(Color::Yellow)));
     }
     frame.render_widget(Paragraph::new(Line::from(head)), header);
     let visible: Vec<Line> = view.lines.iter().skip(view.offset).take(body.height as usize).map(|l| l.line.clone()).collect();
@@ -407,10 +409,10 @@ fn draw(frame: &mut Frame, view: &View) {
     frame.render_widget(Paragraph::new(view.footer.clone()), footer);
 }
 
-/// 侧栏循环为什么结束。
+/// Why the sidebar loop ended.
 enum LoopEnd {
     Quit,
-    /// bca 程序文件被换过（重新安装）：用新程序重开侧栏，用户不用重启 tmux。
+    /// The bca binary was replaced (reinstalled): reopen the sidebar with the new one, without restarting tmux.
     Upgraded,
 }
 
@@ -418,7 +420,7 @@ pub fn run() -> Res<()> {
     let bca = crate::commands::bca_exe()?.to_string_lossy().to_string();
     let mut app = App::new(Tmux::from_env(), bca.clone());
     let mut terminal = ratatui::init();
-    execute!(std::io::stdout(), EnableMouseCapture).map_err(|e| crate::trf!("开启鼠标失败: {e}", "Could not turn on the mouse: {e}"))?;
+    execute!(std::io::stdout(), EnableMouseCapture).map_err(|e| format!("Could not turn on the mouse: {e}"))?;
     let result = event_loop(&mut app, &mut terminal);
     let _ = execute!(std::io::stdout(), DisableMouseCapture);
     ratatui::restore();
@@ -427,12 +429,12 @@ pub fn run() -> Res<()> {
         // Windows has no exec: a restarted sidebar would run as a child of this one, in the same pane, and a file that
         // keeps changing (an install in progress) could stack them. Ask for a restart instead.
         LoopEnd::Upgraded if cfg!(windows) => {
-            println!("{}", crate::lang::tr("BC Agents 已更新，请重新打开工作台（bca workbench）。", "BC Agents was updated: reopen the workbench (bca workbench)."));
+            println!("BC Agents was updated: reopen the workbench (bca workbench).");
             Ok(())
         }
         LoopEnd::Upgraded => {
             let err = crate::platform::exec(Command::new(&bca).arg("sidebar"));
-            Err(crate::trf!("换新版侧栏失败: {err}", "Could not restart the sidebar on the new version: {err}"))
+            Err(format!("Could not restart the sidebar on the new version: {err}"))
         }
     }
 }
@@ -441,22 +443,24 @@ fn exe_mtime(path: &str) -> Option<std::time::SystemTime> {
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
-/// 这一页自己的第一个 agent 在列表里的位置。切到某一页时，那一页侧栏的光标落在这里，
-/// 免得光标还停在别的 agent 上、按 X 关错（11-06 用模拟终端测出来的）。
+/// The position of this page's first own agent in the list. Switching to a page puts its sidebar's cursor here, so
+/// the cursor is not left on another agent where X would close the wrong one (found 11-06 with a simulated
+/// terminal).
 pub fn cursor_on_page(items: &[Item], current_window: &str) -> Option<usize> {
     items.iter().position(|i| !current_window.is_empty() && i.entry.window.as_deref() == Some(current_window))
 }
 
-/// 还没有 agent 时侧栏里的提示。行不属于任何 agent（item 越界），点了不会跳。
+/// The sidebar's hint when there are no agents yet. Its lines belong to no agent (item out of range), so clicking
+/// them jumps nowhere.
 fn empty_hint(width: usize) -> Vec<BodyLine> {
-    ["", crate::lang::tr("还没有 agent", "No agents yet"), crate::lang::tr("按 n 或右键新建", "Press n or right-click to add one")]
+    ["", "No agents yet", "Press n or right-click to add one"]
         .iter()
         .map(|t| BodyLine { line: Line::styled(fit(t, width), Style::default().fg(Color::DarkGray)), item: usize::MAX })
         .collect()
 }
 
 fn event_loop(app: &mut App, terminal: &mut ratatui::DefaultTerminal) -> Res<LoopEnd> {
-    let io = |e: std::io::Error| crate::trf!("终端出错: {e}", "Terminal error: {e}");
+    let io = |e: std::io::Error| format!("Terminal error: {e}");
     let started_mtime = exe_mtime(&app.bca);
     let mut visible = true;
     let mut first_round = true;
@@ -466,7 +470,7 @@ fn event_loop(app: &mut App, terminal: &mut ratatui::DefaultTerminal) -> Res<Loo
         if last_refresh.elapsed() >= interval {
             let was_visible = visible;
             visible = app.is_visible();
-            // 第一轮总是读一次：页刚建好就被切过去时，不至于先空着一秒
+            // The first round always reads once, so a page switched to right after it was made is not empty for a second
             if visible || first_round {
                 app.refresh();
                 if !was_visible || first_round {
@@ -526,8 +530,8 @@ mod cursor_tests {
     #[test]
     fn the_english_keys_hint_fits_the_sidebar() {
         let width: usize = crate::tmux::SIDEBAR_WIDTH.parse().unwrap();
-        assert!(text_width(FOOTER_EN) <= width, "{} columns", text_width(FOOTER_EN));
-        assert_eq!(fit(FOOTER_EN, width), FOOTER_EN);
+        assert!(text_width(FOOTER) <= width, "{} columns", text_width(FOOTER));
+        assert_eq!(fit(FOOTER, width), FOOTER);
     }
 
     #[test]
@@ -586,10 +590,10 @@ mod tests {
 
     #[test]
     fn block_has_three_lines_with_message() {
-        let items = vec![item("claude-myproj", Status::NeedsReply, "/w/myproj", Some("main"), Some("已经把 README\n改好了"), "@1")];
-        let lines = build_lines(&items, 0, "@9", 32, 1000 + 180);
+        let items = vec![item("claude-myproj", Status::NeedsReply, "/w/myproj", Some("main"), Some("Updated the README\nfile"), "@1")];
+        let lines = build_lines(&items, 0, "@9", 34, 1000 + 180);
         let text: Vec<String> = lines.iter().map(plain).collect();
-        assert_eq!(text, [" ● claude-myproj", "   myproj · main · 等你回复 3分", "   已经把 README 改好了"]);
+        assert_eq!(text, [" ● claude-myproj", "   myproj · main · needs reply 3m", "   Updated the README file"]);
         assert!(lines.iter().all(|l| l.item == 0));
     }
 
@@ -597,7 +601,7 @@ mod tests {
     fn no_message_means_two_lines_and_no_branch_ok() {
         let items = vec![item("a", Status::Running, "/w/p", None, None, "@1")];
         let text: Vec<String> = build_lines(&items, 0, "", 32, 1010).iter().map(plain).collect();
-        assert_eq!(text, [" ● a", "   p · 运行中 刚刚"]);
+        assert_eq!(text, [" ● a", "   p · running just now"]);
     }
 
     #[test]
@@ -636,9 +640,9 @@ mod tests {
     #[test]
     fn scroll_keeps_cursor_block_visible() {
         let items: Vec<Item> = (0..5).map(|i| item(&format!("a{i}"), Status::Idle, "/x", None, None, "@1")).collect();
-        let lines = build_lines(&items, 0, "", 32, 1000); // 每个 2 行，共 10 行
+        let lines = build_lines(&items, 0, "", 32, 1000); // 2 lines each, 10 in all
         assert_eq!(scroll_offset(&lines, 0, 4), 0);
-        assert_eq!(scroll_offset(&lines, 4, 4), 6); // 最后一块占 8..10，窗口 4 行 → 从 6 开始
-        assert_eq!(scroll_offset(&lines, 2, 4), 2); // 块 4..6 → 偏移 2 即可看到
+        assert_eq!(scroll_offset(&lines, 4, 4), 6); // the last block is 8..10; a 4-line window starts at 6
+        assert_eq!(scroll_offset(&lines, 2, 4), 2); // block 4..6 is visible at offset 2
     }
 }

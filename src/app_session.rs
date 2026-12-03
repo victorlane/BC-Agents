@@ -235,10 +235,10 @@ pub fn attachment_target(tmux: &Tmux, agent: &Agent) -> Res<(String, String)> {
     }
     let target = format!("{}:", exact_target(&agent.name));
     let actual = tmux.run(["display-message", "-p", "-t", &target, "#{session_id} #{pane_id}"])?;
-    let (session, pane) = actual.trim().split_once(' ').ok_or("会话还未接回")?;
+    let (session, pane) = actual.trim().split_once(' ').ok_or("The session is not reattached yet")?;
     // `$3` from tmux; psmux's session-qualified `=name` (`tmux::ids`).
     if !(session.starts_with('$') || session.starts_with('=')) || Some(pane) != agent.pane_id.as_deref() {
-        return Err("会话窗格已经改变，请重新连接".into());
+        return Err("The session's pane has changed; reconnect".into());
     }
     Ok((session.to_string(), pane.to_string()))
 }
@@ -569,7 +569,7 @@ fn create_agent_in(
         last_message: None, waiting_for: None, approval: None,
         model: model.map(str::to_string),
         effort: effort.map(str::to_string),
-        label: (command == "terminal").then(|| "终端".to_string()),
+        label: (command == "terminal").then(|| "Terminal".to_string()),
     })?;
     let name = record.name.clone();
     let started = write_settings(cfg, kind).and_then(|settings| {
@@ -718,15 +718,12 @@ pub fn send_shift_enter(name: &str) -> Res<()> {
 /// pane only: two names can share a session name (`claude-my.proj` and `claude-my_proj`, from before `make_name`
 /// kept them apart), and then the session found by name may be the other conversation's.
 fn own_pane(tmux: &Tmux, name: &str) -> Res<String> {
-    let record = agent::load(name)?.ok_or_else(|| crate::trf!("没有叫 {name} 的对话", "No conversation named {name}"))?;
-    let pane = record.pane_id.ok_or_else(|| crate::trf!("{name} 没有窗格", "{name} has no pane"))?;
+    let record = agent::load(name)?.ok_or_else(|| format!("No conversation named {name}"))?;
+    let pane = record.pane_id.ok_or_else(|| format!("{name} has no pane"))?;
     let target = format!("{}:", exact_target(name));
     let active = tmux.run(["display-message", "-p", "-t", &target, "#{pane_id}"]).unwrap_or_default();
     if active.trim() != pane {
-        return Err(crate::trf!(
-            "{name} 的会话里不是它自己的窗格，按键没有发出",
-            "{name}'s session does not hold its own pane; no keys were sent"
-        ));
+        return Err(format!("{name}'s session does not hold its own pane; no keys were sent"));
     }
     Ok(pane)
 }

@@ -147,9 +147,9 @@ impl Pressure {
 
     pub fn label(self) -> &'static str {
         match self {
-            Pressure::Normal => crate::lang::tr("正常", "normal"),
-            Pressure::Warning => crate::lang::tr("紧张", "tight"),
-            Pressure::Critical => crate::lang::tr("告急", "critical"),
+            Pressure::Normal => "normal",
+            Pressure::Warning => "tight",
+            Pressure::Critical => "critical",
         }
     }
 }
@@ -226,12 +226,12 @@ impl Host {
     /// One line for `bca status`: "Mac memory tight: 70% of 24.0 GB in use, swap 5.7 of 7.0 GB".
     pub fn summary(&self) -> String {
         let swap = if self.swap_total > 0 {
-            crate::trf!("，交换 {} / {}", ", swap {} of {}", format_bytes(self.swap_used), format_bytes(self.swap_total))
+            format!(", swap {} of {}", format_bytes(self.swap_used), format_bytes(self.swap_total))
         } else {
             String::new()
         };
         let (level, total, used) = (self.pressure.label(), format_bytes(self.total), self.used_percent);
-        crate::trf!("本机内存{level}：{total} 用了 {used}%{swap}", "Mac memory {level}: {used}% of {total} in use{swap}")
+        format!("Mac memory {level}: {used}% of {total} in use{swap}")
     }
 }
 
@@ -378,7 +378,7 @@ mod tests {
         assert_eq!(h.pressure, Pressure::Warning);
         assert_eq!(h.pressure_level, 2);
         assert_eq!(h.used_percent, 70);
-        assert_eq!(h.summary(), "本机内存紧张：24.0 GB 用了 70%，交换 5.5 GB / 7.0 GB");
+        assert_eq!(h.summary(), "Mac memory tight: 70% of 24.0 GB in use, swap 5.5 GB of 7.0 GB");
         let unknown = Host::from_sysctls(None, None, None, None);
         assert_eq!((unknown.pressure, unknown.used_percent, unknown.swap_total), (Pressure::Normal, 0, 0));
         assert_eq!(Host::from_sysctls(Some(1), Some(gb), Some(250), None).used_percent, 0);

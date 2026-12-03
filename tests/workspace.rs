@@ -41,7 +41,7 @@ impl Repo {
                 name,
                 path.to_str().unwrap(),
                 "--goal",
-                "修改指定文件",
+                "change the named file",
                 "--scope",
                 "src.txt",
                 "--json",
@@ -125,7 +125,7 @@ fn real_worktree_handoff_keeps_versions_and_references_without_copying_payloads(
     );
     assert!(!tree.join("target").exists());
     let initial = json(&tree, &["brief", "--json"]);
-    assert_eq!(initial["task"]["goal"], "修改指定文件");
+    assert_eq!(initial["task"]["goal"], "change the named file");
     assert_eq!(initial["task"]["scope"][0], "src.txt");
     assert_eq!(initial["branch"], "bca/worker-a");
     assert_eq!(initial["head"], initial["task"]["base_commit"]);
@@ -135,9 +135,9 @@ fn real_worktree_handoff_keeps_versions_and_references_without_copying_payloads(
         &[
             "handoff",
             "--done",
-            "已修改 src.txt",
+            "changed src.txt",
             "--next",
-            "检查行为，再提交",
+            "check the behaviour, then commit",
             "--artifact",
             "src.txt",
             "--json",
@@ -147,8 +147,8 @@ fn real_worktree_handoff_keeps_versions_and_references_without_copying_payloads(
         &repo.root,
         &["brief", "--path", tree.to_str().unwrap(), "--json"],
     );
-    assert_eq!(next["task"]["done"], "已修改 src.txt");
-    assert_eq!(next["task"]["next"], "检查行为，再提交");
+    assert_eq!(next["task"]["done"], "changed src.txt");
+    assert_eq!(next["task"]["next"], "check the behaviour, then commit");
     assert_eq!(next["task"]["artifacts"][0], "src.txt");
     assert!(
         next["changes"]
@@ -190,7 +190,7 @@ fn list_shows_each_goal_and_marks_workspaces_nobody_registered() {
             .unwrap()["goal"]
             .clone()
     };
-    assert_eq!(goal("bca/recorded"), "修改指定文件");
+    assert_eq!(goal("bca/recorded"), "change the named file");
     assert!(goal("bare").is_null());
 
     let text = String::from_utf8(run(&repo.root, &["list"]).stdout).unwrap();
@@ -200,9 +200,9 @@ fn list_shows_each_goal_and_marks_workspaces_nobody_registered() {
             .unwrap()
             .to_string()
     };
-    assert!(line("bca/recorded").ends_with("\t修改指定文件"));
-    assert!(line("bare").ends_with("\t（没有任务记录）"));
-    assert!(text.trim_end().ends_with("workspace init --goal … --scope … 补登记。"));
+    assert!(line("bca/recorded").ends_with("\tchange the named file"));
+    assert!(line("bare").ends_with("\t(no task note)"));
+    assert!(text.trim_end().ends_with("workspace init --goal … --scope … in that folder to register one."));
 }
 
 #[test]
@@ -379,7 +379,7 @@ fn source_workspaces_stay_outside_build_output_and_notes_remain_small() {
     assert!(
         String::from_utf8(run(&tree, &["brief"]).stdout)
             .unwrap()
-            .contains("提交已变化")
+            .contains("commits changed after the handoff note")
     );
 }
 
@@ -391,7 +391,7 @@ fn existing_checkout_can_keep_one_task_note_without_creating_a_new_worktree() {
         &[
             "init",
             "--goal",
-            "接续现有任务",
+            "continue the existing task",
             "--scope",
             "src.txt",
             "--json",
@@ -402,15 +402,15 @@ fn existing_checkout_can_keep_one_task_note_without_creating_a_new_worktree() {
         &[
             "handoff",
             "--done",
-            "材料已看",
+            "read the material",
             "--next",
-            "修复后检查",
+            "check after the fix",
             "--json",
         ],
     );
     let brief = json(&repo.root, &["brief", "--json"]);
-    assert_eq!(brief["task"]["goal"], "接续现有任务");
-    assert_eq!(brief["task"]["next"], "修复后检查");
+    assert_eq!(brief["task"]["goal"], "continue the existing task");
+    assert_eq!(brief["task"]["next"], "check after the fix");
     assert_eq!(git(&repo.root, &["status", "--porcelain"]), "");
     assert_eq!(
         json(&repo.root, &["list", "--json"])
@@ -422,14 +422,14 @@ fn existing_checkout_can_keep_one_task_note_without_creating_a_new_worktree() {
     assert!(
         !run(
             &repo.root,
-            &["init", "--goal", "覆盖", "--scope", "src.txt"]
+            &["init", "--goal", "overwrite", "--scope", "src.txt"]
         )
         .status
         .success()
     );
     assert_eq!(
         json(&repo.root, &["brief", "--json"])["task"]["goal"],
-        "接续现有任务"
+        "continue the existing task"
     );
 }
 
@@ -441,7 +441,7 @@ fn commit_all(tree: &Path, message: &str) {
 fn ready(tree: &Path) {
     json(
         tree,
-        &["handoff", "--done", "已提交", "--next", "等合并", "--ready", "--json"],
+        &["handoff", "--done", "committed", "--next", "waiting for merge", "--ready", "--json"],
     );
 }
 
@@ -460,7 +460,7 @@ impl Repo {
                 name,
                 path.to_str().unwrap(),
                 "--goal",
-                "并行修改",
+                "parallel change",
                 "--scope",
                 scope,
                 "--json",
@@ -472,7 +472,7 @@ impl Repo {
     fn with_changelog(self) -> Self {
         fs::write(
             self.root.join("CHANGELOG.md"),
-            "# 改动记录\n\n说明。\n\n## 01-01\n\n- 旧条目\n",
+            "# Changelog\n\nNotes.\n\n## 01-01\n\n- Old entry\n",
         )
         .unwrap();
         commit_all(&self.root, "changelog");
@@ -532,7 +532,7 @@ fn merge_lands_every_ready_branch_and_folds_their_changelog_notes_without_touchi
     let (a, _) = repo.scoped("feat-a", "a.txt");
     let (b, _) = repo.scoped("feat-b", "b.txt");
     let (c, _) = repo.scoped("feat-c", "c.txt");
-    for (tree, file, note) in [(&a, "a.txt", "- 新增 A"), (&b, "b.txt", "- 新增 B")] {
+    for (tree, file, note) in [(&a, "a.txt", "- Adds A"), (&b, "b.txt", "- Adds B")] {
         fs::write(tree.join(file), "work\n").unwrap();
         fs::create_dir_all(tree.join("changelog.d")).unwrap();
         let branch = git(tree, &["branch", "--show-current"]).replace('/', "-");
@@ -556,7 +556,7 @@ fn merge_lands_every_ready_branch_and_folds_their_changelog_notes_without_touchi
     let head = format!("## {}\n", today());
     let at = log.find(&head).expect("today's heading");
     assert!(at < log.find("## 01-01").unwrap());
-    assert!(log[at..].contains("- 新增 A") && log[at..].contains("- 新增 B"), "{log}");
+    assert!(log[at..].contains("- Adds A") && log[at..].contains("- Adds B"), "{log}");
     assert!(!repo.root.join("changelog.d").join("bca-feat-a.md").exists());
     // Running again finds nothing new to merge.
     let again = json(&repo.root, &["merge", "--json"]);
@@ -630,14 +630,14 @@ fn changelog_notes_follow_the_existing_heading_style_and_new_workspaces_get_the_
     assert_eq!(git(&a, &["status", "--porcelain"]), "");
     fs::write(a.join("a.txt"), "work\n").unwrap();
     fs::create_dir_all(a.join("changelog.d")).unwrap();
-    fs::write(a.join("changelog.d/bca-feat-a.md"), "- 新增 A\n- Adds A\n").unwrap();
+    fs::write(a.join("changelog.d/bca-feat-a.md"), "- Adds A\n").unwrap();
     commit_all(&a, "a");
     ready(&a);
     json(&repo.root, &["merge", "--json"]);
     let log = fs::read_to_string(repo.root.join("CHANGELOG.md")).unwrap();
     let out = Command::new("date").arg("+%Y-%m-%d").output().unwrap();
     let day = String::from_utf8(out.stdout).unwrap().trim().to_owned();
-    let heading = format!("## Source update — {day} (not in preview downloads)\n\n- 新增 A\n- Adds A\n");
+    let heading = format!("## Source update — {day} (not in preview downloads)\n\n- Adds A\n");
     assert!(log.contains(&heading), "{log}");
     assert!(log.find(&heading).unwrap() < log.find("2001-01-01").unwrap());
 }

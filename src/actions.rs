@@ -1,7 +1,8 @@
-//! 侧栏按键和右键菜单共用的动作：跳转、并排、拆出、平均排列、Finder、恢复会话、关闭。
+//! The actions shared by the sidebar keys and the context menu: jump, split, own page, even out, Finder, resume,
+//! close.
 //!
-//! 一页 = 一个 tmux 窗口，第 0 个窗格是侧栏。agent 的身份是 pane_id，
-//! 它在哪一页每次都从 tmux 现查（`Tmux::panes`），不看 agent 文件里存的 window_id。
+//! A page is a tmux window, and pane 0 is the sidebar. An agent is identified by its pane_id; which page it is on
+//! is looked up from tmux each time (`Tmux::panes`), never from the window_id in the agent's file.
 
 use crate::agent::{self, Agent, PaneInfo, Res, now_secs};
 use crate::commands::{open_agent_window, write_claude_hooks};
@@ -39,7 +40,7 @@ impl Action {
     }
 }
 
-/// 「当前页」：从 `bca act` 跑起来的这一刻，用户正在看的那个窗口。
+/// The current page: the window the user is looking at when `bca act` starts.
 pub fn current_window(tmux: &Tmux) -> Res<String> {
     let mut args = vec!["display-message".to_string(), "-p".to_string()];
     if let Some(pane) = crate::tmux::own_pane(tmux) {
@@ -49,10 +50,10 @@ pub fn current_window(tmux: &Tmux) -> Res<String> {
     tmux.run(args)
 }
 
-/// 对名叫 `name` 的 agent 做 `action`；`page` 是当前页（窗口 id）。
+/// Runs `action` on the agent called `name`; `page` is the current page (window id).
 pub fn run(tmux: &Tmux, bca: &str, action: Action, name: &str, page: &str) -> Res<()> {
     agent::check_name(name)?;
-    let agent = agent::load(name)?.ok_or_else(|| crate::trf!("没有叫 {name} 的 agent", "No agent named {name}"))?;
+    let agent = agent::load(name)?.ok_or_else(|| format!("No agent named {name}"))?;
     match action {
         Action::Jump => jump(tmux, window_of(&agent, &tmux.panes()), &agent),
         Action::Right => join(tmux, &agent, &tmux.panes(), page, "-h"),
@@ -69,19 +70,19 @@ fn window_of<'a>(agent: &Agent, panes: &'a HashMap<String, PaneInfo>) -> Option<
     agent.pane_id.as_ref().and_then(|p| panes.get(p)).map(|info| info.window_id.as_str())
 }
 
-/// agent 的窗格此刻的位置；窗格已经没了就报错。
+/// Where the agent's pane is right now; an error when the pane is gone.
 fn live<'a>(agent: &'a Agent, panes: &'a HashMap<String, PaneInfo>) -> Res<(&'a str, &'a PaneInfo)> {
     agent
         .pane_id
         .as_deref()
         .and_then(|p| panes.get(p).map(|info| (p, info)))
-        .ok_or_else(|| crate::trf!("{} 的窗格已经没了", "The pane of {} is gone", agent.name))
+        .ok_or_else(|| format!("The pane of {} is gone", agent.name))
 }
 
-/// 跳到某个 agent：先选窗口再选窗格。`window` 是从 tmux 查到的，不是文件里存的。
+/// Jumps to an agent: selects the window, then the pane. `window` comes from tmux, not from the file.
 pub fn jump(tmux: &Tmux, window: Option<&str>, agent: &Agent) -> Res<()> {
     let (Some(window), Some(pane)) = (window, agent.pane_id.as_deref()) else {
-        return Err(crate::trf!("{} 的窗格已经没了", "The pane of {} is gone", agent.name));
+        return Err(format!("The pane of {} is gone", agent.name));
     };
     tmux.run(["select-window", "-t", window])?;
     tmux.run(["select-pane", "-t", pane])?;
@@ -92,16 +93,17 @@ fn restore_sidebar(tmux: &Tmux, sidebar: &str) -> Res<()> {
     tmux.run(["resize-pane", "-t", sidebar, "-x", SIDEBAR_WIDTH]).map(|_| ())
 }
 
-/// 把 agent 并排到当前页：`direction` 是 `-h`（右边）或 `-v`（下面）。
-/// 目标是当前页里除侧栏外 pane_index 最大的窗格；页里只有侧栏就并到侧栏右边。
+/// Moves the agent beside others on the current page: `direction` is `-h` (right) or `-v` (below).
+/// The target is the page's highest pane_index pane other than the sidebar; on a page with only the sidebar, it
+/// goes to the sidebar's right.
 fn join(tmux: &Tmux, agent: &Agent, panes: &HashMap<String, PaneInfo>, page: &str, direction: &str) -> Res<()> {
     let (pane, info) = live(agent, panes)?;
     if info.window_id == page {
-        return Err(crate::lang::tr("已经在这一页了", "Already on this page").to_string());
+        return Err("Already on this page".to_string());
     }
     let here = page_panes(panes, page);
     let Some((_, sidebar)) = here.first() else {
-        return Err(crate::trf!("{page} 这一页没有侧栏，不能并排", "Page {page} has no sidebar, so nothing can join it"));
+        return Err(format!("Page {page} has no sidebar, so nothing can join it"));
     };
     let target = if here.len() > 1 { &here[here.len() - 1].1 } else { sidebar };
     tmux.run(["join-pane", direction, "-d", "-s", pane, "-t", target])?;
@@ -111,12 +113,12 @@ fn join(tmux: &Tmux, agent: &Agent, panes: &HashMap<String, PaneInfo>, page: &st
     Ok(())
 }
 
-/// 单独成页：拆成新窗口，左边开侧栏，切过去。
+/// Own page: breaks the pane out into a new window, opens a sidebar on its left, and switches to it.
 fn own(tmux: &Tmux, bca: &str, agent: &Agent, panes: &HashMap<String, PaneInfo>) -> Res<()> {
     let (pane, info) = live(agent, panes)?;
     let neighbours = page_panes(panes, &info.window_id).iter().filter(|(index, id)| *index != 0 && id != pane).count();
     if neighbours == 0 {
-        return Err(crate::lang::tr("已经是单独一页", "Already on its own page").to_string());
+        return Err("Already on its own page".to_string());
     }
     let new_window = tmux.run(["break-pane", "-d", "-P", "-F", "#{window_id}", "-s", pane])?;
     tmux.run(["set-option", "-w", "-t", &new_window, "allow-rename", "off"])?;
@@ -128,7 +130,7 @@ fn own(tmux: &Tmux, bca: &str, agent: &Agent, panes: &HashMap<String, PaneInfo>)
     Ok(())
 }
 
-/// 一个窗格的位置和大小（终端格数）。
+/// A pane's position and size (in terminal cells).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Geometry {
     pub pane: String,
@@ -138,25 +140,26 @@ pub struct Geometry {
     pub height: u32,
 }
 
-/// 平均排列的做法。
+/// How to even out the panes.
 #[derive(Debug, PartialEq, Eq)]
 pub enum EvenPlan {
-    /// 并排成一行：除最后一个外，每个窗格的目标宽度（最后一个自动拿剩下的）。
+    /// Side by side in a row: each pane's target width except the last (which takes what is left).
     Widths(Vec<(String, u32)>),
-    /// 叠成一列：除最后一个外，每个窗格的目标高度。
+    /// Stacked in a column: each pane's target height except the last.
     Heights(Vec<(String, u32)>),
-    /// 既有并排又有叠放，交给 tmux 自己的 `select-layout -E`。
+    /// Both side by side and stacked: left to tmux's own `select-layout -E`.
     Mixed,
 }
 
-/// 把 `total` 格分给 `count` 个窗格，窗格之间各占 1 格分隔线；余数给靠前的。
+/// Splits `total` cells among `count` panes, with a 1-cell divider between panes; the remainder goes to the first
+/// ones.
 pub fn even_sizes(total: u32, count: u32) -> Vec<u32> {
     let usable = total.saturating_sub(count.saturating_sub(1));
     (0..count).map(|i| usable / count + u32::from(i < usable % count)).collect()
 }
 
-/// 页里除侧栏外的窗格怎么平均：全在同一行就均分宽度，全在同一列就均分高度。
-/// 侧栏占左边 `sidebar_width` 格加一条分隔线。
+/// How to even out the page's panes other than the sidebar: equal widths when all are in one row, equal heights
+/// when all are in one column. The sidebar takes `sidebar_width` cells on the left plus a divider.
 pub fn plan_even(agents: &[Geometry], window_width: u32, window_height: u32, sidebar_width: u32) -> EvenPlan {
     let same = |f: fn(&Geometry) -> u32| agents.iter().all(|g| f(g) == f(&agents[0]));
     let take_all_but_last = |ordered: Vec<&Geometry>, sizes: Vec<u32>| -> Vec<(String, u32)> {
@@ -178,7 +181,7 @@ pub fn plan_even(agents: &[Geometry], window_width: u32, window_height: u32, sid
     }
 }
 
-/// `list-panes` 每行 `pane_id left top width height`。
+/// `list-panes`, one `pane_id left top width height` per line.
 fn parse_geometry(listing: &str) -> Vec<Geometry> {
     listing
         .lines()
@@ -191,12 +194,12 @@ fn parse_geometry(listing: &str) -> Vec<Geometry> {
         .collect()
 }
 
-/// 平均排列当前页的 agent 窗格，侧栏保持 32 列。
+/// Evens out the current page's agent panes, keeping the sidebar at 32 columns.
 fn even(tmux: &Tmux, page: &str) -> Res<()> {
     let panes = tmux.panes();
     let here = page_panes(&panes, page);
     let Some((_, sidebar)) = here.first() else {
-        return Err(crate::trf!("{page} 这一页没有侧栏", "Page {page} has no sidebar"));
+        return Err(format!("Page {page} has no sidebar"));
     };
     let listing = tmux.run(["list-panes", "-t", page, "-F", "#{pane_id} #{pane_left} #{pane_top} #{pane_width} #{pane_height}"])?;
     let agents: Vec<Geometry> = parse_geometry(&listing).into_iter().filter(|g| g.pane != *sidebar).collect();
@@ -204,8 +207,8 @@ fn even(tmux: &Tmux, page: &str) -> Res<()> {
     let (width, height) = size
         .split_once(' ')
         .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
-        .ok_or_else(|| crate::trf!("看不懂窗口大小: {size:?}", "Could not read the window size: {size:?}"))?;
-    let sidebar_width = SIDEBAR_WIDTH.parse().expect("侧栏宽度是常量");
+        .ok_or_else(|| format!("Could not read the window size: {size:?}"))?;
+    let sidebar_width = SIDEBAR_WIDTH.parse().expect("the sidebar width is a constant");
     match plan_even(&agents, width, height, sidebar_width) {
         EvenPlan::Widths(sizes) => resize_in_order(tmux, "-x", &sizes)?,
         EvenPlan::Heights(sizes) => resize_in_order(tmux, "-y", &sizes)?,
@@ -216,7 +219,7 @@ fn even(tmux: &Tmux, page: &str) -> Res<()> {
     restore_sidebar(tmux, sidebar)
 }
 
-/// 从前往后逐个设大小：每次调整都是从后一个窗格那里匀空间。
+/// Sets sizes front to back: each resize takes its room from the next pane.
 fn resize_in_order(tmux: &Tmux, axis: &str, sizes: &[(String, u32)]) -> Res<()> {
     for (pane, size) in sizes {
         tmux.run(["resize-pane", "-t", pane, axis, &size.to_string()])?;
@@ -228,23 +231,24 @@ fn open_in_finder(agent: &Agent) -> Res<()> {
     crate::platform::open_target(&agent.cwd).map_err(Into::into)
 }
 
-/// 恢复已退出的会话。窗格还在（remain-on-exit 留下的死窗格）就原地重开，pane_id 不变；窗格没了就新开一页。
+/// Resumes an exited session. If the pane is still there (a dead pane kept by remain-on-exit) it restarts in place
+/// with the same pane_id; if the pane is gone it opens a new page.
 fn resume(tmux: &Tmux, bca: &str, agent: &Agent) -> Res<()> {
     // One launch at a time, decided on what is there now (see `agent::Launch`): what the caller saw may predate a
     // create or another Resume that has since given this agent a live pane.
     let _launch = agent::Launch::begin(&agent.name)?;
     let _starting = tmux.start_lock()?;
-    let agent = &agent::load(&agent.name)?.ok_or_else(|| crate::trf!("{} 已不在", "{} is gone", agent.name))?;
+    let agent = &agent::load(&agent.name)?.ok_or_else(|| format!("{} is gone", agent.name))?;
     let panes = &tmux.known_panes()?;
     let abandoned = agent.pane_id.is_none() && agent.status == Status::Starting;
     if !abandoned && agent.effective_status(panes) != Status::Exited {
-        return Err(crate::trf!("{} 还在运行", "{} is still running", agent.name));
+        return Err(format!("{} is still running", agent.name));
     }
     let settings = write_claude_hooks(agent.kind, bca)?;
     let pick = model_flags(agent.kind, agent.model.as_deref(), agent.effort.as_deref());
     let memory = crate::hindsight::for_dir(&agent.cwd);
     let launch = resume_command(agent.kind, &agent.command, bca, &settings, agent.session_id.as_deref(), &pick, crate::launch::permissions(), memory.as_ref());
-    // 先写文件再起进程：新进程的第一个 hook 不能被这次写入盖掉
+    // Write the file before starting the process, so this write cannot overwrite the new process's first hook
     let restarted = Agent { status: Status::Starting, status_since: now_secs(), ..agent.clone() };
     agent::save(&restarted)?;
     match agent.pane_id.as_ref().filter(|p| panes.contains_key(*p)) {
@@ -262,7 +266,7 @@ fn resume(tmux: &Tmux, bca: &str, agent: &Agent) -> Res<()> {
 fn close(tmux: &Tmux, name: &str) -> Res<()> {
     let _launch = agent::Launch::begin(name)?;
     let _starting = tmux.start_lock()?;
-    let agent = agent::load(name)?.ok_or_else(|| crate::trf!("{name} 已不在", "{name} is gone"))?;
+    let agent = agent::load(name)?.ok_or_else(|| format!("{name} is gone"))?;
     let window = if let Some(pane) = agent.pane_id.as_deref()
         && let Some(info) = tmux.known_panes()?.remove(pane)
     {
@@ -285,7 +289,8 @@ fn close(tmux: &Tmux, name: &str) -> Res<()> {
     Ok(())
 }
 
-/// 动过窗格的页收尾：只剩侧栏的页关掉，其余的按里面的 agent 重算页名。
+/// Tidies pages whose panes moved: a page with only the sidebar left is closed, the others get their names
+/// recomputed from their agents.
 fn settle_pages(tmux: &Tmux, windows: &[&str]) -> Res<()> {
     let panes = tmux.panes();
     let (agents, _) = agent::list();
@@ -354,7 +359,7 @@ mod tests {
 
     #[test]
     fn two_side_by_side_get_equal_widths() {
-        // 窗口 120 列：侧栏 32 + 分隔线 1 + 左 60 + 分隔线 1 + 右 26
+        // A 120-column window: sidebar 32 + divider 1 + left 60 + divider 1 + right 26
         let agents = [g("%2", 33, 0, 60, 29), g("%3", 94, 0, 26, 29)];
         assert_eq!(plan_even(&agents, 120, 30, 32), EvenPlan::Widths(sized(&[("%2", 43)])));
     }

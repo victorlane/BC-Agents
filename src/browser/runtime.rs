@@ -14,10 +14,10 @@ fn home() -> Result<PathBuf, String> {
     let path = if let Some(path) = std::env::var_os("BCA_BROWSER_HOME") {
         PathBuf::from(path)
     } else {
-        PathBuf::from(std::env::var_os("HOME").ok_or(crate::lang::tr("找不到用户目录", "Cannot find the home folder"))?).join(".bca/browser")
+        PathBuf::from(std::env::var_os("HOME").ok_or("Cannot find the home folder")?).join(".bca/browser")
     };
     if !path.is_absolute() {
-        return Err(crate::lang::tr("BCA_BROWSER_HOME 必须是绝对路径", "BCA_BROWSER_HOME must be an absolute path").into());
+        return Err("BCA_BROWSER_HOME must be an absolute path".into());
     }
     Ok(path)
 }
@@ -47,10 +47,9 @@ fn private_dir(path: &Path) -> Result<(), String> {
 const PACKAGE_JSON: &str = include_str!("../../browser/package.json");
 const PACKAGE_LOCK: &str = include_str!("../../browser/package-lock.json");
 const INSTALL: &str = "bca browser install";
-const NEEDS_NODE: &str = "浏览器功能需要 Node.js 20+：运行 bca node install 让 BC Agents 下载一份（或从 https://nodejs.org 安装），再运行 bca browser install";
-const NEEDS_NODE_EN: &str = "The browser needs Node.js 20+: run bca node install to have BC Agents download one (or install it from https://nodejs.org), then run bca browser install";
+const NEEDS_NODE: &str = "The browser needs Node.js 20+: run bca node install to have BC Agents download one (or install it from https://nodejs.org), then run bca browser install";
 
-fn needs_node() -> &'static str { crate::lang::tr(NEEDS_NODE, NEEDS_NODE_EN) }
+fn needs_node() -> &'static str { NEEDS_NODE }
 
 /// `node` and `npm` (Node 20+) on PATH or in the usual install folders; `None` when either is missing or too old.
 fn system_node() -> Option<(PathBuf, PathBuf)> {
@@ -98,7 +97,7 @@ fn install_locked() -> Result<Value, String> {
     let Some((node_src, npm)) = system_node() else {
         return Ok(json!({"ok":false,"error":{"code":"node_missing","message":needs_node()}}));
     };
-    let license = node_license(&node_src).ok_or(crate::lang::tr("找不到 Node 的 LICENSE；请使用官方 Node.js 安装包或 Homebrew 的 node", "Cannot find Node's LICENSE; use the official Node.js installer or Homebrew's node"))?;
+    let license = node_license(&node_src).ok_or("Cannot find Node's LICENSE; use the official Node.js installer or Homebrew's node")?;
     let home = home()?;
     let target = runtime(&home);
     private_dir(&home)?;
@@ -110,7 +109,7 @@ fn install_locked() -> Result<Value, String> {
         fs::create_dir_all(stage.join("licenses")).map_err(|e| e.to_string())?;
         fs::write(stage.join("package.json"), PACKAGE_JSON).map_err(|e| e.to_string())?;
         fs::write(stage.join("package-lock.json"), PACKAGE_LOCK).map_err(|e| e.to_string())?;
-        eprintln!("{}", crate::lang::tr("正在安装浏览器运行时（首次使用，约需一分钟）…", "Installing the browser runtime (first use, about a minute)..."));
+        eprintln!("Installing the browser runtime (first use, about a minute)...");
         let node_dir = node_src.parent().unwrap_or(Path::new("/"));
         let status = crate::platform::command(&npm)
             .args(["ci", "--ignore-scripts", "--omit=dev", "--no-audit", "--no-fund"])
@@ -120,17 +119,17 @@ fn install_locked() -> Result<Value, String> {
             .stdin(Stdio::null())
             .stdout(std::io::stderr())
             .status()
-            .map_err(|e| crate::trf!("无法运行 npm：{e}", "Cannot run npm: {e}"))?;
+            .map_err(|e| format!("Cannot run npm: {e}"))?;
         if !status.success() {
-            return Err(crate::lang::tr("npm ci 没有完成（见上方输出）；联网后再运行 bca browser install", "npm ci did not finish (see the output above); run bca browser install again once online").into());
+            return Err("npm ci did not finish (see the output above); run bca browser install again once online".into());
         }
-        fs::copy(&node_src, stage.join("bin/node")).map_err(|e| crate::trf!("复制 node 失败：{e}", "Copying node failed: {e}"))?;
+        fs::copy(&node_src, stage.join("bin/node")).map_err(|e| format!("Copying node failed: {e}"))?;
         // Homebrew's node keeps its code in ../lib/libnode.*.dylib (found through @loader_path/../lib).
         if let Some(lib) = crate::platform::canonicalize(&node_src).ok().and_then(|n| n.parent()?.parent().map(|d| d.join("lib"))) {
             for entry in fs::read_dir(&lib).into_iter().flatten().flatten() {
                 if entry.file_name().to_string_lossy().starts_with("libnode") {
                     fs::create_dir_all(stage.join("lib")).map_err(|e| e.to_string())?;
-                    fs::copy(entry.path(), stage.join("lib").join(entry.file_name())).map_err(|e| crate::trf!("复制 libnode 失败：{e}", "Copying libnode failed: {e}"))?;
+                    fs::copy(entry.path(), stage.join("lib").join(entry.file_name())).map_err(|e| format!("Copying libnode failed: {e}"))?;
                 }
             }
         }
@@ -145,7 +144,7 @@ fn install_locked() -> Result<Value, String> {
             .status()
             .map_err(|e| e.to_string())?;
         if !check.success() {
-            return Err(crate::lang::tr("装好的浏览器运行时无法启动", "The installed browser runtime does not start").into());
+            return Err("The installed browser runtime does not start".into());
         }
         Ok(())
     })();
@@ -166,10 +165,10 @@ fn install_locked() -> Result<Value, String> {
             let _ = fs::rename(dir.join("runtime"), &target);
         }
         let _ = fs::remove_dir_all(&stage);
-        return Err(crate::trf!("放置浏览器运行时失败：{e}", "Putting the browser runtime in place failed: {e}"));
+        return Err(format!("Putting the browser runtime in place failed: {e}"));
     }
     Ok(json!({"ok":true,"result":{"runtime":target,"node":target.join("bin/node"),"previous":backup,
-        "nextStep":"bca browser doctor；bca browser open https://example.com"}}))
+        "nextStep":"bca browser doctor; bca browser open https://example.com"}}))
 }
 
 pub(super) fn doctor() -> Result<Value, String> {
@@ -177,7 +176,7 @@ pub(super) fn doctor() -> Result<Value, String> {
     let runtime = runtime(&home);
     let node = node(&runtime);
     if !runtime.is_absolute() || !node.is_absolute() {
-        return Err(crate::lang::tr("浏览器运行时和 Node 必须是绝对路径", "The browser runtime and Node must be absolute paths").into());
+        return Err("The browser runtime and Node must be absolute paths".into());
     }
     let cli = runtime.join(CLI);
     let version = if node.is_file() {
@@ -204,7 +203,7 @@ pub(super) fn doctor() -> Result<Value, String> {
     Ok(
         json!({"ok":ready,"result":{"runtime":runtime,"node":node,"nodeVersion":version,"installed":node.is_file() && cli.is_file(),
         "install":if system_node().is_some() { INSTALL } else { needs_node() },
-        "browser":crate::lang::tr("默认使用本机 Chrome；本检查不启动浏览器、不读取登录信息", "Uses this Mac's Chrome by default; this check does not start a browser or read logins")}}),
+        "browser":"Uses this Mac's Chrome by default; this check does not start a browser or read logins"}}),
     )
 }
 
@@ -216,7 +215,7 @@ pub(super) fn call(request: &Request) -> Result<Value, String> {
     // First use: set the runtime up now when Node is there (the runtime keeps its own copy of Node afterwards).
     if !node.is_file() || !cli.is_file() {
         if std::env::var_os("BCA_BROWSER_RUNTIME").is_some() || std::env::var_os("BCA_BROWSER_NODE").is_some() {
-            return Ok(json!({"ok":false,"error":{"code":"runtime_missing","message":crate::lang::tr("BCA_BROWSER_RUNTIME / BCA_BROWSER_NODE 指向的运行时不存在", "The runtime BCA_BROWSER_RUNTIME / BCA_BROWSER_NODE points to does not exist")}}));
+            return Ok(json!({"ok":false,"error":{"code":"runtime_missing","message":"The runtime BCA_BROWSER_RUNTIME / BCA_BROWSER_NODE points to does not exist"}}));
         }
         // Several first commands at once (parallel agents): one installs, the others wait for it and use its runtime.
         let installed = install_once(&home, || node.is_file() && cli.is_file(), install_locked)?;
@@ -225,7 +224,7 @@ pub(super) fn call(request: &Request) -> Result<Value, String> {
         }
     }
     if !runtime.is_absolute() || !node.is_absolute() {
-        return Err(crate::lang::tr("浏览器运行时和 Node 必须是绝对路径", "The browser runtime and Node must be absolute paths").into());
+        return Err("The browser runtime and Node must be absolute paths".into());
     }
     private_dir(&home)?;
     let workspace = home.join("sessions").join(&request.session);
@@ -244,7 +243,7 @@ pub(super) fn call(request: &Request) -> Result<Value, String> {
         Ok(()) => {}
         Err(std::fs::TryLockError::WouldBlock) => {
             return Ok(
-                json!({"ok":false,"error":{"code":"session_busy","message":crate::lang::tr("该浏览器会话正在执行另一个命令", "This browser session is running another command")},"result":{"recovery":{"automaticRetry":false}}}),
+                json!({"ok":false,"error":{"code":"session_busy","message":"This browser session is running another command"},"result":{"recovery":{"automaticRetry":false}}}),
             );
         }
         Err(e) => return Err(e.to_string()),
@@ -298,7 +297,7 @@ pub(super) fn call(request: &Request) -> Result<Value, String> {
             if ticks.is_multiple_of(5) && let Some(guard) = focus_guard.as_mut() { guard.poll(); }
         }
     })
-    .map_err(|e| crate::trf!("无法启动浏览器运行时：{e}", "Cannot start the browser runtime: {e}"))?;
+    .map_err(|e| format!("Cannot start the browser runtime: {e}"))?;
     #[cfg(target_os = "macos")]
     let focus = focus_guard.as_mut().map(|guard| {
         // Chrome may activate just after the command returns (a window finishing its launch).
@@ -317,14 +316,14 @@ pub(super) fn call(request: &Request) -> Result<Value, String> {
     let crate::subprocess::Captured { status, stdout, stderr, .. } = captured;
     let Some(status) = status else {
         return Ok(
-            json!({"ok":false,"session":request.session,"error":{"code":"result_unknown","message":crate::lang::tr("等待超时；页面动作可能已经发生，请先 snapshot/tab-list 观察，不能盲目重试", "Timed out; the page action may have happened. Observe with snapshot/tab-list first and do not retry blindly")},"result":{"recovery":{"automaticRetry":false}}}),
+            json!({"ok":false,"session":request.session,"error":{"code":"result_unknown","message":"Timed out; the page action may have happened. Observe with snapshot/tab-list first and do not retry blindly"},"result":{"recovery":{"automaticRetry":false}}}),
         );
     };
     let mut raw: Value = match serde_json::from_slice::<Value>(&stdout) {
         Ok(value) if value.is_object() => value,
         _ => {
             return Ok(
-                json!({"ok":false,"error":{"code":"invalid_response","message":crate::lang::tr("浏览器返回的结果无法解析；动作结果未知，请先重新观察", "The browser's result cannot be parsed; the action's result is unknown, observe again first")},"result":{"stderr":String::from_utf8_lossy(&stderr),"recovery":{"automaticRetry":false}}}),
+                json!({"ok":false,"error":{"code":"invalid_response","message":"The browser's result cannot be parsed; the action's result is unknown, observe again first"},"result":{"stderr":String::from_utf8_lossy(&stderr),"recovery":{"automaticRetry":false}}}),
             );
         }
     };
@@ -342,14 +341,14 @@ pub(super) fn call(request: &Request) -> Result<Value, String> {
         response["focus"] = focus;
     }
     if !ok {
-        response["error"] = json!({"code":"browser_error","message":raw["error"].as_str().unwrap_or(crate::lang::tr("浏览器命令未完成；查看 result，先重新观察", "The browser command did not complete; see result and observe again first"))});
+        response["error"] = json!({"code":"browser_error","message":raw["error"].as_str().unwrap_or("The browser command did not complete; see result and observe again first")});
         response["recovery"] = json!({"automaticRetry":false,"nextStep":"observe"});
     }
     Ok(response)
 }
 
 fn too_large() -> String {
-    crate::lang::tr("浏览器结果超过 16 MiB；不要重试动作，请缩小 snapshot 范围后重新观察", "The browser result is over 16 MiB; do not retry the action, narrow the snapshot and observe again").into()
+    "The browser result is over 16 MiB; do not retry the action, narrow the snapshot and observe again".into()
 }
 
 fn prepare_args(args: &[String], caller: &Path) -> Result<Vec<String>, String> {
@@ -359,12 +358,12 @@ fn prepare_args(args: &[String], caller: &Path) -> Result<Vec<String>, String> {
             || index != args.len() - 1
         {
             return Err(
-                crate::lang::tr("--text-stdin 用于 fill <引用> / type / eval / run-code，且放在最后", "--text-stdin is for fill <ref> / type / eval / run-code, and goes last").into(),
+                "--text-stdin is for fill <ref> / type / eval / run-code, and goes last".into(),
             );
         }
         let expected = if args[0] == "fill" { 3 } else { 2 };
         if args.len() != expected {
-            return Err(crate::lang::tr("--text-stdin 不能与已有文字同时使用", "--text-stdin cannot be used together with text already given").into());
+            return Err("--text-stdin cannot be used together with text already given".into());
         }
         let mut text = String::new();
         std::io::stdin()
@@ -372,7 +371,7 @@ fn prepare_args(args: &[String], caller: &Path) -> Result<Vec<String>, String> {
             .read_to_string(&mut text)
             .map_err(|e| e.to_string())?;
         if text.len() > 1024 * 1024 {
-            return Err(crate::lang::tr("标准输入文字超过 1 MiB，未执行任何操作", "Standard input text is over 1 MiB; nothing was done").into());
+            return Err("Standard input text is over 1 MiB; nothing was done".into());
         }
         args[index] = text;
     }
@@ -418,7 +417,7 @@ fn prepare_args(args: &[String], caller: &Path) -> Result<Vec<String>, String> {
             .iter()
             .any(|s| s == "--persistent" || s == "--profile" || s.starts_with("--profile="));
         if (headless && headed) || (ephemeral && profile) {
-            return Err(crate::lang::tr("--headless 不能与 --show/--headed 同用，--ephemeral 不能与持久化配置同用", "--headless cannot be used with --show/--headed, and --ephemeral cannot be used with a persistent profile").into());
+            return Err("--headless cannot be used with --show/--headed, and --ephemeral cannot be used with a persistent profile".into());
         }
         args.retain(|s| !matches!(s.as_str(), "--headless" | "--ephemeral" | "--show" | "--headed"));
         if !args

@@ -1,11 +1,11 @@
-//! 启动命令：shell 引号、Claude 的 hooks 文件、Codex 的 `-c` 覆盖。
+//! Launch commands: shell quoting, Claude's hooks file, Codex's `-c` overrides.
 
 use crate::agent::Kind;
 use crate::agents_spec::{self, AgentSpec, Hooks, Launch};
 use crate::hindsight::Memory;
 use serde_json::{Value, json};
 
-/// shell 单引号转义。On Windows the shell is PowerShell (psmux starts commands with it), where `''` is a quote
+/// Shell single-quote escaping. On Windows the shell is PowerShell (psmux starts commands with it), where `''` is a quote
 /// inside single quotes.
 pub fn sh_quote(s: &str) -> String {
     if cfg!(windows) {
@@ -15,7 +15,7 @@ pub fn sh_quote(s: &str) -> String {
     }
 }
 
-/// 路径里没有特殊字符就原样用，否则加引号。PowerShell gives `@` and `,` meaning, so there they are quoted.
+/// A path without special characters is used as is, otherwise it is quoted. PowerShell gives `@` and `,` meaning, so there they are quoted.
 pub fn sh_word(s: &str) -> String {
     let safe = if cfg!(windows) { "/._-+:=" } else { "/._-+:@=," };
     let plain = !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || safe.contains(c));
@@ -35,7 +35,7 @@ pub fn shell_line(env: &[String], words: &[String]) -> String {
     }
 }
 
-/// tmux 双引号字符串（配置文件里用）。
+/// A tmux double-quoted string (for the config file).
 pub fn tmux_dq(s: &str) -> String {
     let mut out = String::from("\"");
     for c in s.chars() {
@@ -48,7 +48,7 @@ pub fn tmux_dq(s: &str) -> String {
     out
 }
 
-/// TOML 基本字符串（带引号）。
+/// A TOML basic string (with quotes).
 fn toml_basic(s: &str) -> String {
     let mut out = String::from("\"");
     for c in s.chars() {
@@ -65,7 +65,7 @@ fn toml_basic(s: &str) -> String {
     out
 }
 
-/// hook 命令行：`<BCA> hook <kind> <事件>`。
+/// The hook command line: `<BCA> hook <kind> <event>`.
 pub(crate) fn hook_command(bca: &str, kind: &str, event: &str) -> String {
     if cfg!(windows) {
         // Agents run hooks through different shells on Windows (Claude Code: Git Bash; others: cmd or PowerShell).
@@ -87,7 +87,7 @@ const CLAUDE_EVENTS: [&str; 7] = [
     "SessionEnd",
 ];
 
-/// 顺序和文本必须固定：Codex 的信任记录按它们算。
+/// Order and text must stay fixed: Codex's trust records are computed from them.
 const CODEX_EVENTS: [&str; 7] = [
     "SessionStart",
     "UserPromptSubmit",
@@ -139,7 +139,7 @@ const KIMI_EVENTS: [&str; 10] = [
 /// user's own file: `user` (may be empty) with any earlier BC Agents hooks replaced by the current ones, their own
 /// hooks kept. `None` when the file already has exactly these. Outside BC Agents the hooks do nothing (no BCA_ID).
 pub fn kimi_config(user: &str, bca: &str) -> Result<Option<String>, String> {
-    let mut table: toml::Table = user.parse().map_err(|e| crate::trf!("Kimi 的 config.toml 读不懂: {e}", "Cannot read Kimi's config.toml: {e}"))?;
+    let mut table: toml::Table = user.parse().map_err(|e| format!("Cannot read Kimi's config.toml: {e}"))?;
     let existing = match table.remove("hooks") {
         Some(toml::Value::Array(own)) => own,
         _ => Vec::new(),
@@ -177,9 +177,9 @@ fn kimi_hooks(bca: &str) -> Vec<toml::Value> {
 /// mode (`BCA_ID` plus `ANTIGRAVITY_BYPASS_ENV` from the agent table); everywhere else Antigravity asks as usual.
 pub fn antigravity_config(user: &str, bca: &str) -> Result<Option<String>, String> {
     let mut config: Value = if user.trim().is_empty() { json!({}) } else {
-        serde_json::from_str(user).map_err(|e| crate::trf!("Antigravity 的 hooks.json 读不懂: {e}", "Cannot read Antigravity's hooks.json: {e}"))?
+        serde_json::from_str(user).map_err(|e| format!("Cannot read Antigravity's hooks.json: {e}"))?
     };
-    let groups = config.as_object_mut().ok_or(crate::lang::tr("Antigravity 的 hooks.json 必须是 JSON 对象", "Antigravity's hooks.json must be a JSON object"))?;
+    let groups = config.as_object_mut().ok_or("Antigravity's hooks.json must be a JSON object")?;
     let mut group = serde_json::Map::new();
     for event in ["SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "Stop"] {
         let response = if event == "PreToolUse" {
@@ -204,7 +204,7 @@ pub fn antigravity_config(user: &str, bca: &str) -> Result<Option<String>, Strin
     serde_json::to_string_pretty(&config).map(Some).map_err(|e| e.to_string())
 }
 
-/// 每个事件一条 `-c` 的值：`hooks.Stop=[{hooks=[{type="command",command="..."}]}]`。
+/// One `-c` value per event: `hooks.Stop=[{hooks=[{type="command",command="..."}]}]`.
 pub fn codex_overrides(bca: &str) -> Vec<String> {
     CODEX_EVENTS
         .iter()
@@ -215,8 +215,9 @@ pub fn codex_overrides(bca: &str) -> Vec<String> {
         .collect()
 }
 
-/// 每条覆盖一对 `-c '<值>'`，已做 shell 转义；最后是不问批准、不进沙箱（用户 11-09：和 Orca 一样默认 bypass）。
-/// 只加在 hook 覆盖后面，覆盖本身的顺序和文本不变，Codex 已记下的 hooks 信任不受影响。
+/// Each override as a `-c '<value>'` pair, shell-escaped; last come no approvals and no sandbox (user, 11-09:
+/// bypass by default, as Orca does). Added only after the hook overrides, whose order and text stay the same, so
+/// the hooks trust Codex has recorded is unaffected.
 /// Project memory (`hindsight`) adds its MCP server after them, so the hook overrides Codex trusts stay as they were.
 fn codex_flags(bca: &str, perms: Permissions, memory: Option<&Memory>) -> Vec<String> {
     let mut flags: Vec<String> = codex_overrides(bca).iter().flat_map(|o| ["-c".to_string(), sh_quote(o)]).collect();
@@ -229,8 +230,9 @@ fn codex_flags(bca: &str, perms: Permissions, memory: Option<&Memory>) -> Vec<St
     flags
 }
 
-/// 免确认时各家的参数在 `agents_spec::AGENTS`（11-09 起老用户默认 bypass；11-27 起新装先问，见 `Permissions`）。
-/// CodeBuddy 用和 Claude 一样的参数；它的 --help 写明高风险、极高风险的操作仍会问。
+/// Each agent's flags for skipping confirmations are in `agents_spec::AGENTS` (existing users bypass by default
+/// since 11-09; new installs ask first since 11-27, see `Permissions`). CodeBuddy takes the same flags as Claude;
+/// its --help says high-risk and very-high-risk operations still ask.
 const CODEX_BYPASS: &str = "--dangerously-bypass-approvals-and-sandbox";
 
 /// Set (to `1`) only on an Antigravity that BC Agents starts in no-confirmation mode; its PreToolUse hook answers `allow`
@@ -456,7 +458,8 @@ fn permission_words(spec: &AgentSpec, perms: Permissions) -> impl Iterator<Item 
     args.iter().map(|a| sh_word(a))
 }
 
-/// 交给 tmux（再交给 shell）的完整启动命令。各家的参数来自 `agents_spec::AGENTS`；Codex 自己拼（见 `codex_flags`）。
+/// The full launch command handed to tmux (and on to the shell). Each agent's flags come from
+/// `agents_spec::AGENTS`; Codex's are built here (see `codex_flags`).
 /// `claude_settings` is the file `write_claude_hooks` wrote for this kind: Claude's settings, the Pi extension,
 /// the opencode plugin (Kimi and Antigravity take none on the command line).
 pub fn agent_command(kind: Kind, command: &str, bca: &str, claude_settings: &str, extra: &[String], perms: Permissions) -> String {
@@ -535,8 +538,8 @@ pub fn agent_command_with(
     shell_line(&env, &words)
 }
 
-/// 选的模型和思考档位换成各家命令行的参数（未加引号，交给 `agent_command` 的 extra 或 `resume_command`）。
-/// 没选就不加，用命令行自己的默认。Kimi Code takes no effort on the command line (only /model inside it).
+/// The chosen model and reasoning effort as each agent's command-line flags (unquoted, for `agent_command`'s extra
+/// or `resume_command`). Nothing chosen adds nothing, leaving the CLI's own default. Kimi Code takes no effort on the command line (only /model inside it).
 pub fn model_flags(kind: Kind, model: Option<&str>, effort: Option<&str>) -> Vec<String> {
     let Some(spec) = agents_spec::of_kind(kind) else { return Vec::new() };
     let mut words = Vec::new();
@@ -549,9 +552,10 @@ pub fn model_flags(kind: Kind, model: Option<&str>, effort: Option<&str>) -> Vec
     words
 }
 
-/// 恢复已退出的会话：按 `agents_spec` 的 `resume_by_id`（如 Claude `--resume <id>`、Kimi/Pi/opencode `--session <id>`），
-/// 没有 id 用 `resume_latest`（`--continue`；空的就重新开）。Codex 用 `resume` 子命令（没有 id 用 `--last`），
-/// 其他命令原样重开。`pick` 是 `model_flags` 的结果，恢复时照原样再带上。
+/// Resumes an exited session: by `agents_spec`'s `resume_by_id` (such as Claude `--resume <id>`, Kimi/Pi/opencode
+/// `--session <id>`), or `resume_latest` without an id (`--continue`; empty starts afresh). Codex uses its `resume`
+/// subcommand (`--last` without an id); other commands start again as they were. `pick` is `model_flags`' result,
+/// passed again as it was.
 #[allow(clippy::too_many_arguments)]
 pub fn resume_command(
     kind: Kind,
@@ -912,17 +916,17 @@ mod tests {
 
     #[test]
     fn codex_override_escapes_backslash_and_quote_in_toml() {
-        // 路径里带空格 → 先 shell 加引号；带 " 和 \ → TOML 再转义
+        // A space in the path -> shell quoting first; " and \ -> TOML escaping on top
         let got = codex_overrides("/x/a\"b\\c d/bca");
-        // shell 层: '/x/a"b\c d/bca' hook codex Stop
-        // TOML 层: " → \"  \ → \\
+        // shell layer: '/x/a"b\c d/bca' hook codex Stop
+        // TOML layer: " → \"  \ → \\
         let want_stop = r#"hooks.Stop=[{hooks=[{type="command",command="'/x/a\"b\\c d/bca' hook codex Stop"}]}]"#;
         assert_eq!(got[4], want_stop);
     }
 
     #[test]
     fn codex_toml_value_roundtrips_for_tricky_command() {
-        // 取出 command="..." 里的内容，按 TOML 基本字符串规则手工还原，应得到原命令
+        // Take what is inside command="..." and undo the TOML basic string rules by hand: it should be the original command
         let got = codex_overrides("/x/a\"b\\c d/bca");
         let s = &got[0];
         let start = s.find("command=\"").unwrap() + "command=\"".len();
@@ -945,14 +949,14 @@ mod tests {
         let hooks = v["hooks"].as_object().unwrap();
         assert_eq!(hooks.len(), 7);
         for ev in ["SessionStart", "UserPromptSubmit", "PreToolUse", "PermissionRequest", "PostToolUse", "Stop", "SessionEnd"] {
-            let groups = hooks[ev].as_array().unwrap_or_else(|| panic!("缺 {ev}"));
+            let groups = hooks[ev].as_array().unwrap_or_else(|| panic!("missing {ev}"));
             assert_eq!(groups.len(), 1, "{ev}");
             let inner = groups[0]["hooks"].as_array().unwrap();
             assert_eq!(inner.len(), 1);
             assert_eq!(inner[0]["type"], "command");
             assert_eq!(inner[0]["command"], format!("/opt/bca hook claude {ev}"));
             // Every tool calls back, not only AskUserQuestion: a tool starting is how a woken agent shows it works.
-            assert!(groups[0].get("matcher").is_none(), "{ev} 不应有 matcher");
+            assert!(groups[0].get("matcher").is_none(), "{ev} should have no matcher");
         }
         assert!(hooks.get("Interrupt").is_none());
     }

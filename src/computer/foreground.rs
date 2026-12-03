@@ -89,14 +89,14 @@ pub fn policy(mode: Option<&str>, idle: Option<&str>, settings: &Value) -> Resul
     let mode = match mode_text.as_deref().map(str::trim) {
         None | Some("" | "idle" | "when-idle" | "when_idle") => Mode::WhenIdle,
         Some("never" | "off" | "0" | "false") => Mode::Never,
-        Some(other) => return Err(crate::trf!("BCA_COMPUTER_FOREGROUND / computer_foreground 只接受 idle 或 never，不认识 {other}", "BCA_COMPUTER_FOREGROUND / computer_foreground only takes idle or never, not {other}")),
+        Some(other) => return Err(format!("BCA_COMPUTER_FOREGROUND / computer_foreground only takes idle or never, not {other}")),
     };
     let idle_seconds = match idle {
-        Some(text) => text.trim().parse::<f64>().map_err(|_| crate::lang::tr("BCA_COMPUTER_IDLE_SECONDS 需要秒数", "BCA_COMPUTER_IDLE_SECONDS needs a number of seconds").to_string())?,
+        Some(text) => text.trim().parse::<f64>().map_err(|_| "BCA_COMPUTER_IDLE_SECONDS needs a number of seconds".to_string())?,
         None => settings["computer_idle_seconds"].as_f64().unwrap_or(DEFAULT_IDLE_SECONDS),
     };
     if !idle_seconds.is_finite() || !(0.0..=86_400.0).contains(&idle_seconds) {
-        return Err(crate::lang::tr("空闲秒数需在 0 到 86400 之间", "Idle seconds must be between 0 and 86400").into());
+        return Err("Idle seconds must be between 0 and 86400".into());
     }
     Ok((mode, idle_seconds))
 }
@@ -113,7 +113,7 @@ pub fn admit(gate: &Gate, reason: &str, budget: Duration) -> Result<Value, Value
     let required = gate.idle_seconds;
     if gate.mode == Mode::Never {
         return Err(refusal("foreground_disabled", reason, None, required, 0,
-            crate::lang::tr("本机设置禁止 Agent 使用前台或剪贴板（BCA_COMPUTER_FOREGROUND / settings.json 的 computer_foreground 为 never）；请改用后台读取、后台点击或 set-value，不要绕过设置", "This Mac's settings forbid agents from using the foreground or the clipboard (BCA_COMPUTER_FOREGROUND / computer_foreground in settings.json is never); use background reads, background clicks or set-value instead, and do not get around the setting")));
+            "This Mac's settings forbid agents from using the foreground or the clipboard (BCA_COMPUTER_FOREGROUND / computer_foreground in settings.json is never); use background reads, background clicks or set-value instead, and do not get around the setting"));
     }
     let start = Instant::now();
     loop {
@@ -125,7 +125,7 @@ pub fn admit(gate: &Gate, reason: &str, budget: Duration) -> Result<Value, Value
         let elapsed = start.elapsed();
         if elapsed >= budget {
             return Err(refusal("user_active", reason, idle, required, elapsed.as_millis() as u64,
-                crate::lang::tr("本人正在使用这台 Mac，未切换前台、未动剪贴板；请改用后台路径（get-app-state、后台 click、set-value、type-text），或稍后再试，不要去掉门槛或换工具绕过", "The person is using this Mac; the foreground and clipboard were left alone. Use a background route (get-app-state, background click, set-value, type-text) or try again later; do not remove the gate or switch tools to get around it")));
+                "The person is using this Mac; the foreground and clipboard were left alone. Use a background route (get-app-state, background click, set-value, type-text) or try again later; do not remove the gate or switch tools to get around it"));
         }
         let wait = idle.map_or(Duration::from_millis(250), |s| Duration::from_secs_f64((required - s).max(0.05)));
         (gate.sleep)(wait.min(Duration::from_millis(250)).min(budget - elapsed));

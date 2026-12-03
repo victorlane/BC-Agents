@@ -71,7 +71,7 @@ fn terminal_opens_in_project_accepts_input_and_restarts() {
     stale.pane_id = Some("%999999".into());
     assert!(app_session::attachment_target(&tmux, &stale).is_err());
     assert_eq!(record.kind, agent::Kind::Other);
-    assert_eq!(record.label.as_deref(), Some("终端"));
+    assert_eq!(record.label.as_deref(), Some("Terminal"));
     assert!(record.model.is_none() && record.effort.is_none());
     let tmux = Tmux::from_env();
     let pane = record.pane_id.as_deref().unwrap();

@@ -31,7 +31,7 @@ else:
 ''')
         self.bca.chmod(0o755)
         self.args = SimpleNamespace(reports=self.reports, first_day=daily.date(2026, 11, 14),
-            through=None, task="每日分析", role_dir=self.root / "role", bca=self.bca,
+            through=None, task="Daily analysis", role_dir=self.root / "role", bca=self.bca,
             state=self.root / "state.json", dry_run=False)
         self.now = daily.datetime(2026, 11, 17, 10, 0, tzinfo=daily.TZ)
         self.report("2026-11-14")
@@ -41,7 +41,7 @@ else:
         self.addCleanup(self.notifier.stop)
 
     def conversations(self, status, extra=None):
-        rows = [{"name": "codex-daily", "task": "每日分析", "cwd": str(self.args.role_dir), "status": status}]
+        rows = [{"name": "codex-daily", "task": "Daily analysis", "cwd": str(self.args.role_dir), "status": status}]
         if extra:
             rows.extend(extra)
         (self.root / "conversations.json").write_text(json.dumps(rows))
@@ -79,12 +79,12 @@ else:
         self.assertEqual(self.check(5)["attempt"], 1)
 
     def test_other_active_agent_prevents_parallel_analysis(self):
-        self.conversations("idle", [{"name": "other-daily", "task": "每日分析", "cwd": str(self.args.role_dir), "status": "running"}])
+        self.conversations("idle", [{"name": "other-daily", "task": "Daily analysis", "cwd": str(self.args.role_dir), "status": "running"}])
         self.assertEqual(self.check()["action"], "busy")
         self.assertEqual(self.tells(), [])
 
     def test_same_name_in_another_directory_is_not_selected(self):
-        self.conversations("starting", [{"name": "wrong", "task": "每日分析", "cwd": "/other", "status": "idle"}])
+        self.conversations("starting", [{"name": "wrong", "task": "Daily analysis", "cwd": "/other", "status": "idle"}])
         self.assertEqual(self.check()["action"], "waiting")
 
     def test_morning_cutoff_and_explicit_backfill(self):

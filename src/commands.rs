@@ -1,4 +1,4 @@
-//! 命令实现：new、ls、jump、打开工作台。
+//! Command implementations: new, ls, jump, opening the workbench.
 
 use crate::platform::Canonical;
 use crate::actions::{self, Action};
@@ -19,23 +19,18 @@ pub struct NewArgs {
     pub extra: Vec<String>,
 }
 
-pub const NEW_USAGE: &str = "用法: bca new <agent> [目录] [--focus] [-- 额外参数...]
-  <agent>   claude、codex 或任意命令名
-  [目录]    默认当前目录
-  --focus   建好后切到它
-  --        之后的参数原样交给 agent";
 
-pub const NEW_USAGE_EN: &str = "usage: bca new <agent> [dir] [--focus] [-- extra args...]
+pub const NEW_USAGE: &str = "usage: bca new <agent> [dir] [--focus] [-- extra args...]
   <agent>   claude, codex or any command name
   [dir]     defaults to the current directory
   --focus   switch to it once it is up
   --        arguments after it go to the agent as they are";
 
 fn new_usage() -> &'static str {
-    crate::lang::tr(NEW_USAGE, NEW_USAGE_EN)
+    NEW_USAGE
 }
 
-/// `Ok(None)` 表示用户要看用法（-h / --help），调用方打印 [`NEW_USAGE`]，不建会话。
+/// `Ok(None)` means the user asked for the usage (-h / --help): the caller prints [`NEW_USAGE`] and starts nothing.
 pub fn parse_new(args: &[String]) -> Res<Option<NewArgs>> {
     let mut positional: Vec<String> = Vec::new();
     let mut focus = false;
@@ -48,9 +43,9 @@ pub fn parse_new(args: &[String]) -> Res<Option<NewArgs>> {
             }
             "--focus" => focus = true,
             "-h" | "--help" => return Ok(None),
-            // 不认识的选项不能当成 agent 名或目录，否则会开出 help-<目录> 这样的会话
+            // An unknown option is never an agent name or folder, or it would start a session like help-<folder>
             a if a.starts_with('-') && a.len() > 1 => {
-                return Err(crate::trf!("bca new 不认识选项 {a:?}；给 agent 的参数请放在 -- 后面\n{}", "bca new does not know the option {a:?}; put arguments for the agent after --\n{}", new_usage()));
+                return Err(format!("bca new does not know the option {a:?}; put arguments for the agent after --\n{}", new_usage()));
             }
             _ => positional.push(arg.clone()),
         }
@@ -59,14 +54,14 @@ pub fn parse_new(args: &[String]) -> Res<Option<NewArgs>> {
     let agent = positional.next().filter(|a| !a.is_empty()).ok_or(new_usage())?;
     let dir = positional.next().filter(|d| !d.is_empty());
     if let Some(extra_arg) = positional.next() {
-        return Err(crate::trf!("多余的参数 {extra_arg:?}；额外参数请放在 -- 后面", "Extra argument {extra_arg:?}; put extra arguments after --"));
+        return Err(format!("Extra argument {extra_arg:?}; put extra arguments after --"));
     }
     Ok(Some(NewArgs { agent, dir, focus, extra }))
 }
 
-/// 相对路径按当前目录解析，`~/` 展开；不存在就报错。
+/// A relative path is resolved against the current folder and `~/` is expanded; a missing one is an error.
 fn resolve_dir(dir: Option<&str>) -> Res<PathBuf> {
-    let cwd = std::env::current_dir().map_err(|e| crate::trf!("取不到当前目录: {e}", "Cannot get the current directory: {e}"))?;
+    let cwd = std::env::current_dir().map_err(|e| format!("Cannot get the current directory: {e}"))?;
     let raw = match dir {
         None => return Ok(cwd),
         Some(d) => d,
@@ -76,12 +71,12 @@ fn resolve_dir(dir: Option<&str>) -> Res<PathBuf> {
         None => PathBuf::from(raw),
     };
     let full = cwd.join(expanded);
-    let canonical = full.canonical().map_err(|e| crate::trf!("目录 {} 不可用: {e}", "Directory {} is not usable: {e}", full.display()))?;
-    if canonical.is_dir() { Ok(canonical) } else { Err(crate::trf!("{} 不是目录", "{} is not a directory", canonical.display())) }
+    let canonical = full.canonical().map_err(|e| format!("Directory {} is not usable: {e}", full.display()))?;
+    if canonical.is_dir() { Ok(canonical) } else { Err(format!("{} is not a directory", canonical.display())) }
 }
 
 pub fn bca_exe() -> Res<PathBuf> {
-    std::env::current_exe().and_then(|p| p.canonical()).map_err(|e| crate::trf!("找不到 bca 自己的路径: {e}", "Cannot find bca's own path: {e}"))
+    std::env::current_exe().and_then(|p| p.canonical()).map_err(|e| format!("Cannot find bca's own path: {e}"))
 }
 
 /// `path` as a shell in `dir` reads it: an empty entry is `dir` itself, a relative one is under `dir`. The new pane
@@ -111,12 +106,12 @@ pub fn missing_agent(command: &str, dir: &std::path::Path, env: &PaneEnv, user_h
                 let runtime = Some(&env.stepfun_runtime).filter(|r| !r.is_empty()).map(std::path::PathBuf::from)
                     .unwrap_or_else(crate::stepfun::default_runtime_path);
                 if let Some(problem) = crate::stepfun::runtime_problem(&runtime) {
-                    let mut text = crate::trf!("{problem}。没有开新对话。", "{problem}. No conversation was started.");
+                    let mut text = format!("{problem}. No conversation was started.");
                     // The default location is the one the table's install fills; a runtime set elsewhere is the person's.
                     if let Some(install) = crate::clis::install_command(spec.id, spec.install_command).filter(|_| env.stepfun_runtime.is_empty()) {
                         let bca_bin = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| "bca".into());
                         let line = crate::clis::install_line_here(&install, &path_in_dir(&env.path, dir), user_home, &bca_bin);
-                        text.push_str(&crate::trf!("\n在终端里运行下面的命令装好它：\n  {line}", "\nInstall it by running this in a terminal:\n  {line}"));
+                        text.push_str(&format!("\nInstall it by running this in a terminal:\n  {line}"));
                     }
                     return Some(text);
                 }
@@ -153,29 +148,25 @@ pub fn missing_agent(command: &str, dir: &std::path::Path, env: &PaneEnv, user_h
     let install = install.map(|c| (crate::clis::install_line_here(&c, &install_path, user_home, &bca_bin), c));
     let url = url.filter(|u| !u.is_empty());
     let mut text = if &label == program {
-        crate::trf!("没找到 {program} 命令，没有开新对话。", "The {program} command was not found; no conversation was started.")
+        format!("The {program} command was not found; no conversation was started.")
     } else {
-        crate::trf!("没找到 {program} 命令：{label} 可能还没装（或不在 PATH 里），没有开新对话。", "The {program} command was not found: {label} may not be installed (or is not on your PATH). No conversation was started.")
+        format!("The {program} command was not found: {label} may not be installed (or is not on your PATH). No conversation was started.")
     };
     match (&install, &url) {
         (Some((line, table)), _) => {
-            text.push_str(&crate::trf!("\n在终端里运行下面的命令装好，再运行 bca new {command}：\n  {line}", "\nInstall it by running this in a terminal, then run bca new {command} again:\n  {line}"));
+            text.push_str(&format!("\nInstall it by running this in a terminal, then run bca new {command} again:\n  {line}"));
             // npm's global folder is not this user's: it goes to the per-user prefix, whose bin is not on PATH yet.
             // (BC Agents' own prefix needs no export: `bca new` adds it to the pane's PATH.)
             if line != table && line.contains(&format!("--prefix {}", crate::clis::USER_NPM_PREFIX)) {
                 let bin = crate::clis::USER_NPM_PREFIX.replacen('~', "$HOME", 1);
-                text.push_str(&crate::trf!(
-                    "\n  export PATH=\"{bin}/bin:$PATH\"\n（它装进 {}，第二行让这个终端找得到它；也把这一行加进 ~/.zshrc，以后的终端才找得到。）",
-                    "\n  export PATH=\"{bin}/bin:$PATH\"\n(It installs into {}; the second line lets this terminal find it. Add that line to ~/.zshrc too, so later terminals do.)",
-                    crate::clis::USER_NPM_PREFIX
-                ));
+                text.push_str(&format!("\n  export PATH=\"{bin}/bin:$PATH\"\n(It installs into {}; the second line lets this terminal find it. Add that line to ~/.zshrc too, so later terminals do.)", crate::clis::USER_NPM_PREFIX));
             }
         }
-        (None, Some(url)) => text.push_str(&crate::trf!("\n按安装说明装好，再运行 bca new {command}：{url}", "\nInstall it as its guide says, then run bca new {command} again: {url}")),
-        (None, None) => text.push_str(crate::lang::tr("\n检查命令名是否拼对；bca agents 列出这台 Mac 上找到的 Agent。", "\nCheck the command's spelling; bca agents lists the agents found on this Mac.")),
+        (None, Some(url)) => text.push_str(&format!("\nInstall it as its guide says, then run bca new {command} again: {url}")),
+        (None, None) => text.push_str("\nCheck the command's spelling; bca agents lists the agents found on this Mac."),
     }
     if let (Some(_), Some(url)) = (&install, &url) {
-        text.push_str(&crate::trf!("\n安装说明：{url}", "\nInstall guide: {url}"));
+        text.push_str(&format!("\nInstall guide: {url}"));
     }
     Some(text)
 }
@@ -235,7 +226,7 @@ pub fn cmd_new(args: &[String]) -> Res<()> {
         // the app makes them, so the app can open it. The workbench layout here left it unopenable.
         let cfg = crate::app_session::cli_config();
         let name = crate::app_session::create_agent_with(&cfg, &parsed.agent, &dir.to_string_lossy(), None, None, &parsed.extra)?;
-        println!("{}", crate::trf!("已开 {name}，在 BC Agents 窗口里打开它。", "Started {name}; open it in the BC Agents window."));
+        println!("Started {name}; open it in the BC Agents window.");
         return Ok(());
     }
     let bca = bca_exe()?;
@@ -282,21 +273,22 @@ pub fn cmd_new(args: &[String]) -> Res<()> {
     };
     drop((starting, launching));
     if let Err(e) = record_recent(&record.cwd) {
-        eprintln!("{}", crate::trf!("bca: 最近目录没记上: {e}", "bca: could not record the recent directory: {e}"));
+        eprintln!("bca: could not record the recent directory: {e}");
     }
 
     if parsed.focus {
         tmux.run(["select-window", "-t", &window_id])?;
     } else {
-        println!("{}", crate::trf!("已开 {name}。运行 bca 打开工作台。", "Started {name}. Run bca to open the workbench."));
+        println!("Started {name}. Run bca to open the workbench.");
     }
     Ok(())
 }
 
-/// Claude 的 hooks 文件（每次启动前重写，内容固定）；返回它的路径。其他 kind 不用，路径照给。
-/// Claude 和 CodeBuddy 各写一份自己的 hooks 文件（Claude 那份应用还会加 statusLine，不能给 CodeBuddy 用）。
-/// opencode 的插件、Pi 的扩展写在 `BCA_HOME` 下，返回那个文件。
-/// Kimi 的 hooks 写进用户自己的 `~/.kimi-code/config.toml`（见 `launch::kimi_config`），返回那个路径。
+/// Claude's hooks file (rewritten before every start, fixed content); returns its path. Other kinds do not use
+/// it, but still get the path. Claude and CodeBuddy each get their own hooks file (the app adds a statusLine to
+/// Claude's, which CodeBuddy cannot use). opencode's plugin and Pi's extension are written under `BCA_HOME`, and that
+/// file is returned. Kimi's hooks go into the user's own `~/.kimi-code/config.toml` (see `launch::kimi_config`),
+/// and that path is returned.
 pub fn write_claude_hooks(kind: Kind, bca: &str) -> Res<String> {
     let (file, text) = match kind {
         Kind::CodeBuddy => ("codebuddy-hooks.json", Some(pretty(&codebuddy_hooks_json(bca))?)),
@@ -321,7 +313,7 @@ pub fn write_claude_hooks(kind: Kind, bca: &str) -> Res<String> {
 fn write_status_script(file: &str, template: &str, bca: &str) -> Res<String> {
     let path = bca_home().join(file);
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| crate::trf!("建 {} 失败: {e}", "Creating {} failed: {e}", dir.display()))?;
+        std::fs::create_dir_all(dir).map_err(|e| format!("Creating {} failed: {e}", dir.display()))?;
     }
     crate::app_session::write_atomic(&path, &status_script(template, bca))?;
     Ok(path.to_string_lossy().to_string())
@@ -337,13 +329,13 @@ fn install_antigravity_hooks(bca: &str) -> Res<String> {
     let user = match std::fs::read_to_string(&path) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(crate::trf!("读 {} 失败: {e}", "Reading {} failed: {e}", path.display())),
+        Err(e) => return Err(format!("Reading {} failed: {e}", path.display())),
     };
     if let Some(text) = antigravity_config(&user, bca)? {
-        std::fs::create_dir_all(&dir).map_err(|e| crate::trf!("建 {} 失败: {e}", "Creating {} failed: {e}", dir.display()))?;
+        std::fs::create_dir_all(&dir).map_err(|e| format!("Creating {} failed: {e}", dir.display()))?;
         keep_first_backup(&dir.join("hooks.json.before-bca"), &user, &path)?;
         crate::app_session::write_atomic(&path, &text)
-            .map_err(|e| crate::trf!("写 {} 失败: {e}", "Writing {} failed: {e}", path.display()))?;
+            .map_err(|e| format!("Writing {} failed: {e}", path.display()))?;
     }
     Ok(path.to_string_lossy().to_string())
 }
@@ -355,7 +347,7 @@ fn keep_first_backup(backup: &std::path::Path, user: &str, of: &std::path::Path)
     if user.is_empty() {
         return Ok(());
     }
-    let failed = |e: std::io::Error| crate::trf!("备份 {} 失败: {e}", "Backing up {} failed: {e}", of.display());
+    let failed = |e: std::io::Error| format!("Backing up {} failed: {e}", of.display());
     let mut file = match std::fs::OpenOptions::new().write(true).create_new(true).open(backup) {
         Ok(file) => file,
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Ok(()),
@@ -377,19 +369,20 @@ fn install_kimi_hooks(bca: &str) -> Res<String> {
     let user = match std::fs::read_to_string(&path) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(crate::trf!("读 {shown} 失败: {e}", "Reading {shown} failed: {e}")),
+        Err(e) => return Err(format!("Reading {shown} failed: {e}")),
     };
     if let Some(text) = kimi_config(&user, bca)? {
-        std::fs::create_dir_all(&dir).map_err(|e| crate::trf!("建 {} 失败: {e}", "Creating {} failed: {e}", dir.display()))?;
+        std::fs::create_dir_all(&dir).map_err(|e| format!("Creating {} failed: {e}", dir.display()))?;
         keep_first_backup(&dir.join("config.toml.before-bca"), &user, &path)?;
         // Kimi reads it at start; another launch may be starting one right now.
-        crate::app_session::write_atomic(&path, &text).map_err(|e| crate::trf!("写 {shown} 失败: {e}", "Writing {shown} failed: {e}"))?;
+        crate::app_session::write_atomic(&path, &text).map_err(|e| format!("Writing {shown} failed: {e}"))?;
     }
     Ok(path.to_string_lossy().to_string())
 }
 
-/// 给 agent 开一个新窗口（§4.2 第 2–5 步）：起命令、设窗格选项、左边开侧栏、把窗口号和窗格号写回文件。
-/// 失败时关掉半成品窗口再返回错误；agent 文件留不留由调用方决定。返回（window_id, pane_id）。
+/// Opens a new window for an agent (§4.2 steps 2-5): starts the command, sets the pane options, opens the sidebar
+/// on the left and writes the window and pane ids back to the file. On failure the half-made window is closed before
+/// the error is returned; the caller decides whether to keep the agent file. Returns (window_id, pane_id).
 /// `env` is set in the pane on top of the server's environment (`bca new` passes the PATH it checked).
 pub fn open_agent_window(tmux: &Tmux, bca: &str, record: &Agent, launch: &str, env: &[(&str, String)]) -> Res<(String, String)> {
     let name = &record.name;
@@ -403,11 +396,11 @@ pub fn open_agent_window(tmux: &Tmux, bca: &str, record: &Agent, launch: &str, e
     let created = tmux.run(args)?;
     let (window_id, pane_id) = match created.split_once(' ') {
         Some((w, p)) => (w.to_string(), p.to_string()),
-        None => return Err(crate::trf!("tmux new-window 输出看不懂: {created:?}", "Cannot make sense of tmux new-window's output: {created:?}")),
+        None => return Err(format!("Cannot make sense of tmux new-window's output: {created:?}")),
     };
 
     let finish = || -> Res<()> {
-        // 锁住再重新读一遍再写：别盖掉 hook 刚写的、正在写的状态
+        // Lock, read again, then write: never overwrite a status a hook has just written or is writing
         {
             let _lock = agent::lock()?;
             let current = agent::load(name)?.unwrap_or_else(|| record.clone());
@@ -422,7 +415,7 @@ pub fn open_agent_window(tmux: &Tmux, bca: &str, record: &Agent, launch: &str, e
         Ok(())
     };
     if let Err(e) = finish() {
-        // 半成品窗口留着只会让侧栏里多一个不能用的 agent
+        // A half-made window left behind would only add an unusable agent to the sidebar
         if tmux.run(["kill-window", "-t", &window_id]).is_ok() {
             // The window is gone: take its ids back off the record (if they are still ours) and say it exited, so
             // a new launch's `agent::release` can remove it and a failed resume can be resumed again.
@@ -431,7 +424,7 @@ pub fn open_agent_window(tmux: &Tmux, bca: &str, record: &Agent, launch: &str, e
                 agent::save(&Agent { pane_id: None, window_id: None, status: Status::Exited, status_since: now_secs(), ..current })?;
             }
         }
-        return Err(crate::trf!("agent 窗口没建好（命令可能一启动就退出了）: {e}", "The agent window was not set up (the command may have exited right after starting): {e}"));
+        return Err(format!("The agent window was not set up (the command may have exited right after starting): {e}"));
     }
     Ok((window_id, pane_id))
 }
@@ -442,7 +435,7 @@ pub(crate) fn write_report(write: impl FnOnce(&mut io::StdoutLock<'_>) -> io::Re
     match write(&mut out).and_then(|()| out.flush()) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
-        Err(error) => Err(crate::trf!("写出会话列表失败：{error}", "Writing the session list failed: {error}")),
+        Err(error) => Err(format!("Writing the session list failed: {error}")),
     }
 }
 
@@ -453,18 +446,16 @@ pub fn cmd_ls() -> Res<()> {
     }
     write_report(|out| {
         if agents.is_empty() {
-            return writeln!(out, "{}", crate::lang::tr("还没有 agent。用 bca new claude 开一个。", "No agents yet. Start one with bca new claude."));
+            return writeln!(out, "No agents yet. Start one with bca new claude.");
         }
         let panes = Tmux::from_env().panes();
         let now = now_secs();
         for entry in agent::sorted_entries(agents, &panes) {
             let a = &entry.agent;
             let label = entry.status.label();
-            // 状态文字是中文，每字占两格，补到 8 格宽对齐
-            let pad = " ".repeat(8usize.saturating_sub(label.chars().count() * 2));
             writeln!(
-                out, "{:<28} {:<6} {}{} {:<6} {}",
-                a.name, a.kind.as_str(), label, pad, format_age(now.saturating_sub(a.status_since)), a.cwd
+                out, "{:<28} {:<6} {:<14} {:<6} {}",
+                a.name, a.kind.as_str(), label, format_age(now.saturating_sub(a.status_since)), a.cwd
             )?;
         }
         Ok(())
@@ -478,7 +469,7 @@ pub fn cmd_jump() -> Res<()> {
     match entries.iter().find(|e| e.status.is_waiting()) {
         Some(entry) => actions::jump(&tmux, entry.window.as_deref(), &entry.agent),
         None => {
-            let message = crate::lang::tr("没有在等你的 agent", "No agent is waiting for you");
+            let message = "No agent is waiting for you";
             if tmux.run(["display-message", message]).is_err() {
                 println!("{message}");
             }
@@ -487,7 +478,7 @@ pub fn cmd_jump() -> Res<()> {
     }
 }
 
-/// 标签栏右边的计数：多少个在等你批准、多少个在等你回复。要快，不查 git。
+/// The count on the right of the tab bar: how many need approval and how many need a reply. Fast: no git.
 pub fn cmd_tally() -> Res<()> {
     let (agents, _) = agent::list();
     let entries = agent::sorted_entries(agents, &Tmux::from_env().panes());
@@ -496,15 +487,15 @@ pub fn cmd_tally() -> Res<()> {
     Ok(())
 }
 
-/// `bca act <动作> <名字>`：菜单和按键共用的动作入口。
+/// `bca act <action> <name>`: the action entry point the menu and keys share.
 pub fn cmd_act(args: &[String]) -> Res<()> {
     let (Some(action), Some(name), None) = (args.first(), args.get(1), args.get(3)) else {
-        return Err(crate::lang::tr("用法: bca act jump|right|below|own|even|finder|resume|close <名字> [页]", "usage: bca act jump|right|below|own|even|finder|resume|close <name> [page]").to_string());
+        return Err("usage: bca act jump|right|below|own|even|finder|resume|close <name> [page]".to_string());
     };
-    let action = Action::parse(action).ok_or_else(|| crate::trf!("不认识的动作 {action:?}", "Unknown action {action:?}"))?;
+    let action = Action::parse(action).ok_or_else(|| format!("Unknown action {action:?}"))?;
     let tmux = Tmux::from_env();
     let bca = bca_exe()?.to_string_lossy().to_string();
-    // 菜单会把打开它的那一页带进来；命令行直接调用时才去问 tmux 当前页
+    // The menu passes the page it was opened from; only a direct command-line call asks tmux for the current page
     let page = match args.get(2) {
         Some(page) => page.clone(),
         None => actions::current_window(&tmux)?,
@@ -533,7 +524,7 @@ pub fn desktop_app() -> Option<std::path::PathBuf> {
 /// installed app, the terminal workbench (`bca workbench`).
 pub fn cmd_app() -> Res<()> {
     let Some(app) = desktop_app() else {
-        eprintln!("{}", crate::lang::tr("没有找到桌面版，打开终端工作台。", "No desktop app found; opening the terminal workbench."));
+        eprintln!("No desktop app found; opening the terminal workbench.");
         return cmd_open();
     };
     let mut cmd = if cfg!(target_os = "macos") && app.extension().is_some_and(|e| e == "app") {
@@ -551,19 +542,19 @@ pub fn cmd_app() -> Res<()> {
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
         cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
     }
-    cmd.spawn().map_err(|e| crate::trf!("无法打开 {}: {e}", "Could not open {}: {e}", app.display()))?;
+    cmd.spawn().map_err(|e| format!("Could not open {}: {e}", app.display()))?;
     Ok(())
 }
 
 pub fn cmd_open() -> Res<()> {
     let tmux = Tmux::from_env();
-    let cwd = std::env::current_dir().map_err(|e| crate::trf!("取不到当前目录: {e}", "Cannot get the current directory: {e}"))?;
+    let cwd = std::env::current_dir().map_err(|e| format!("Cannot get the current directory: {e}"))?;
     {
         let _starting = tmux.start_lock()?;
         tmux.ensure_session(&cwd, &bca_exe()?)?;
     }
     if tmux.inside() {
-        println!("{}", crate::lang::tr("已经在 BC Agents 里了。prefix j 跳到等你的 agent，prefix n 新建。", "Already in BC Agents. prefix j jumps to a waiting agent, prefix n starts a new one."));
+        println!("Already in BC Agents. prefix j jumps to a waiting agent, prefix n starts a new one.");
         return Ok(());
     }
     Err(tmux.exec_attach())

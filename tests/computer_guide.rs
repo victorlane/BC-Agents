@@ -48,7 +48,7 @@ fn background_only_rejects_foreground_routes_without_starting_a_helper() {
         assert!(!output.status.success(), "{args:?}");
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(stderr.contains("--background-only"), "{args:?}: {stderr}");
-        assert!(!stderr.contains("还没安装"), "request reached helper startup: {stderr}");
+        assert!(!stderr.contains("helper is not installed"), "request reached helper startup: {stderr}");
     }
 }
 

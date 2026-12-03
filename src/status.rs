@@ -1,4 +1,4 @@
-//! agent 状态：转换规则、排序分组、显示文字。
+//! Agent status: transition rules, sort groups, display text.
 
 use serde::{Deserialize, Serialize};
 
@@ -16,16 +16,16 @@ pub enum Status {
 impl Status {
     pub fn label(self) -> &'static str {
         match self {
-            Status::Starting => crate::lang::tr("启动中", "starting"),
-            Status::Idle => crate::lang::tr("空闲", "idle"),
-            Status::Running => crate::lang::tr("运行中", "running"),
-            Status::NeedsApproval => crate::lang::tr("等你批准", "needs approval"),
-            Status::NeedsReply => crate::lang::tr("等你回复", "needs reply"),
-            Status::Exited => crate::lang::tr("已退出", "exited"),
+            Status::Starting => "starting",
+            Status::Idle => "idle",
+            Status::Running => "running",
+            Status::NeedsApproval => "needs approval",
+            Status::NeedsReply => "needs reply",
+            Status::Exited => "exited",
         }
     }
 
-    /// 内部值的名字（和 JSON、窗格选项 `@bca_status` 里的写法一致）。
+    /// The internal name (as written in JSON and the pane option `@bca_status`).
     pub fn name(self) -> &'static str {
         match self {
             Status::Starting => "starting",
@@ -37,7 +37,7 @@ impl Status {
         }
     }
 
-    /// 排序组：数字越小越靠上。
+    /// Sort group: lower numbers come first.
     pub fn rank(self) -> u8 {
         match self {
             Status::NeedsApproval => 0,
@@ -58,7 +58,7 @@ pub fn asks_user(tool_name: Option<&str>) -> bool {
     matches!(tool_name, Some("AskUserQuestion" | "ask_question" | "ask_user_question"))
 }
 
-/// 状态转换：返回新状态，不变就返回 `current`。
+/// Status transition: returns the new status, or `current` when unchanged.
 pub fn next_status(current: Status, event: &str, tool_name: Option<&str>) -> Status {
     use Status::*;
     let asks_user = asks_user(tool_name);
@@ -80,13 +80,13 @@ pub fn next_status(current: Status, event: &str, tool_name: Option<&str>) -> Sta
     }
 }
 
-/// 「刚刚」「N分」「N时」「N天」; in English "just now", "Nm", "Nh", "Nd".
+/// "just now", "Nm", "Nh", "Nd".
 pub fn format_age(secs: u64) -> String {
     match secs {
-        0..=59 => crate::lang::tr("刚刚", "just now").to_string(),
-        60..=3599 => crate::trf!("{}分", "{}m", secs / 60),
-        3600..=86399 => crate::trf!("{}时", "{}h", secs / 3600),
-        _ => crate::trf!("{}天", "{}d", secs / 86400),
+        0..=59 => "just now".to_string(),
+        60..=3599 => format!("{}m", secs / 60),
+        3600..=86399 => format!("{}h", secs / 3600),
+        _ => format!("{}d", secs / 86400),
     }
 }
 
@@ -95,12 +95,12 @@ mod tests {
     use super::Status::*;
     use super::*;
 
-    /// 逐步走一段事件序列，每一步之后核对状态。
+    /// Walks a sequence of events, checking the status after each step.
     fn walk(start: Status, steps: &[(&str, Option<&str>, Status)]) {
         let mut cur = start;
         for (i, (event, tool, want)) in steps.iter().enumerate() {
             cur = next_status(cur, event, *tool);
-            assert_eq!(cur, *want, "第 {} 步 {} 之后", i + 1, event);
+            assert_eq!(cur, *want, "after step {} {}", i + 1, event);
         }
     }
 
@@ -250,14 +250,14 @@ mod tests {
 
     #[test]
     fn age_format() {
-        assert_eq!(format_age(0), "刚刚");
-        assert_eq!(format_age(59), "刚刚");
-        assert_eq!(format_age(60), "1分");
-        assert_eq!(format_age(3599), "59分");
-        assert_eq!(format_age(3600), "1时");
-        assert_eq!(format_age(86399), "23时");
-        assert_eq!(format_age(86400), "1天");
-        assert_eq!(format_age(86400 * 5 + 99), "5天");
+        assert_eq!(format_age(0), "just now");
+        assert_eq!(format_age(59), "just now");
+        assert_eq!(format_age(60), "1m");
+        assert_eq!(format_age(3599), "59m");
+        assert_eq!(format_age(3600), "1h");
+        assert_eq!(format_age(86399), "23h");
+        assert_eq!(format_age(86400), "1d");
+        assert_eq!(format_age(86400 * 5 + 99), "5d");
     }
 
     #[test]

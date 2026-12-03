@@ -1,4 +1,4 @@
-//! 和 tmux 打交道：专用 socket、专用配置、起服务、窗格查询。
+//! Talking to tmux: its own socket, its own config, starting the server, querying panes.
 
 use crate::platform::Canonical;
 use crate::agent::{self, Agent, PaneInfo, Res, now_secs, bca_home};
@@ -116,7 +116,8 @@ impl Tmux {
         cmd
     }
 
-    /// 可能起新服务的那条命令：服务里所有窗口都继承这里的环境，所以在这里清掉父会话的标记（见 `server_env_changes`）。
+    /// The command that may start a new server: every window in it inherits this environment, so the parent session's
+    /// markers are cleared here (see `server_env_changes`).
     pub fn server_command(&self) -> Command {
         self.record_server_bin();
         let mut cmd = self.command();
@@ -140,7 +141,7 @@ impl Tmux {
         }
     }
 
-    /// 跑一条 tmux 命令，成功返回去掉末尾换行的 stdout。
+    /// Runs one tmux command; on success returns stdout without its trailing newline.
     pub fn run<I, S>(&self, args: I) -> Res<String>
     where
         I: IntoIterator<Item = S>,
@@ -182,22 +183,22 @@ impl Tmux {
         Ok(file)
     }
 
-    /// 当前进程就在这个 tmux 服务里（`TMUX` 的 socket 路径以 `/<socket>` 结尾）。
+    /// This process runs inside this tmux server (the socket path in `TMUX` ends in `/<socket>`).
     pub fn inside(&self) -> bool {
         let var = std::env::var("TMUX").unwrap_or_default();
         var.split(',').next().is_some_and(|path| path.ends_with(&format!("/{}", self.socket)))
     }
 
-    /// 用 attach 替换当前进程；只在失败时返回错误。清掉 `TMUX` 以允许从别的 tmux 里嵌套打开。
+    /// Replaces this process with attach; returns only on failure. Clears `TMUX` so it can open nested in another tmux.
     pub fn exec_attach(&self) -> String {
         // Interactive: the attach client takes over this terminal, so no hidden-console flags (`platform::command`).
         let mut cmd = Command::new(&self.bin);
         cmd.arg("-L").arg(&self.socket).arg("-f").arg(&self.conf);
         let err = crate::platform::exec(cmd.args(["attach", "-t", &format!("={SESSION}")]).env_remove("TMUX"));
-        crate::trf!("无法 attach tmux: {err}", "Could not attach tmux: {err}")
+        format!("Could not attach tmux: {err}")
     }
 
-    /// 全部窗格；服务没起时返回空表（所有窗格当作不存在）。A failed query also reads as empty here: use
+    /// All panes; an empty table when the server is not running (every pane counts as gone). A failed query also reads as empty here: use
     /// `known_panes` before acting on a pane's absence (rewriting records, restarting an agent).
     pub fn panes(&self) -> HashMap<String, PaneInfo> {
         self.known_panes().unwrap_or_default()
@@ -251,21 +252,22 @@ impl Tmux {
         let bca_str = bca.to_string_lossy();
         let conf = conf_text(&bca_str, &self.bin.to_string_lossy());
         if self.run(["has-session", "-t", &format!("={SESSION}")]).is_ok() {
-            // 服务已在跑：升级后配置变了就写回并重新载入，不用重启 tmux（agent 照跑）
+            // The server is already running: if an upgrade changed the config, write it and reload, without restarting
+            // tmux (the agents keep running)
             if fs::read_to_string(&self.conf).ok().as_deref() != Some(conf.as_str()) {
-                fs::write(&self.conf, &conf).map_err(|e| crate::trf!("写 {} 失败: {e}", "Could not write {}: {e}", self.conf.display()))?;
+                fs::write(&self.conf, &conf).map_err(|e| format!("Could not write {}: {e}", self.conf.display()))?;
                 self.run(["source-file".to_string(), self.conf.to_string_lossy().to_string()])?;
             }
             return Ok(());
         }
         self.forget_lost_panes(None)?;
         let home = bca_home();
-        fs::create_dir_all(&home).map_err(|e| crate::trf!("创建 {} 失败: {e}", "Could not create {}: {e}", home.display()))?;
-        fs::write(&self.conf, &conf).map_err(|e| crate::trf!("写 {} 失败: {e}", "Could not write {}: {e}", self.conf.display()))?;
+        fs::create_dir_all(&home).map_err(|e| format!("Could not create {}: {e}", home.display()))?;
+        fs::write(&self.conf, &conf).map_err(|e| format!("Could not write {}: {e}", self.conf.display()))?;
 
         let mut cmd = self.server_command();
         cmd.args(["new-session", "-d", "-P", "-F", &ids("#{pane_id}"), "-s", SESSION, "-n", "home", "-c"]).arg(cwd);
-        // 用当前终端大小建，之后 attach 时侧栏宽度不会被按比例拉伸
+        // Created at the current terminal size, so attaching later does not stretch the sidebar proportionally
         if let Ok((w, h)) = crossterm_size() {
             cmd.args(["-x", &w.to_string(), "-y", &h.to_string()]);
         }
@@ -276,14 +278,15 @@ impl Tmux {
     }
 }
 
-/// 起 tmux 服务前要清掉的环境：所有窗口都继承服务的环境，所以只在这里清一次。
-/// 返回（要删的变量名，改过的 PATH；PATH 不用改时为 None）。
+/// The environment to clear before starting the tmux server: every window inherits the server's, so it is cleared
+/// once, here. Returns (the variables to remove, the changed PATH; None when PATH needs no change).
 ///
-/// - 从 Claude Code 会话里起服务时会带上 CLAUDECODE、CLAUDE_CODE_CHILD_SESSION、CLAUDE_PID、
-///   CLAUDE_EFFORT 等；新开的 Claude 会因此停存会话记录、沿用父会话的设置（11-06 实测）。
-///   CLAUDE_CONFIG_DIR、CODEX_HOME 是用户自己的配置位置，保留。
-/// - 从 Orca 终端里起服务时会带上 ORCA_AGENT_HOOK_* 等，BC Agents 里的 agent 会把状态报给 Orca 那个窗格；
-///   Orca 的 tmux 替身目录在 PATH 最前面，去掉 ORCA_ 变量后它会直接报错，所以一并从 PATH 拿掉。
+/// - Started from a Claude Code session, the server carries CLAUDECODE, CLAUDE_CODE_CHILD_SESSION, CLAUDE_PID,
+///   CLAUDE_EFFORT and more; a new Claude then stops saving its session records and takes the parent session's
+///   settings (tested 11-06). CLAUDE_CONFIG_DIR and CODEX_HOME are the user's own config locations and stay.
+/// - Started from an Orca terminal, it carries ORCA_AGENT_HOOK_* and more, and the agents in BC Agents would report
+///   their status to that Orca pane. Orca's tmux stand-in directory leads PATH and fails outright once the ORCA_
+///   variables are gone, so it is taken out of PATH too.
 fn server_env_changes(vars: &[(String, String)]) -> (Vec<String>, Option<String>) {
     let drop_var = |key: &str| {
         let claude = key == "CLAUDECODE" || (key.starts_with("CLAUDE_") && key != "CLAUDE_CONFIG_DIR");
@@ -307,7 +310,7 @@ pub fn without_orca_bin(path: &str) -> String {
 
 fn crossterm_size() -> std::io::Result<(u16, u16)> {
     let (w, h) = ratatui::crossterm::terminal::size()?;
-    if w == 0 || h == 0 { Err(std::io::Error::other(crate::lang::tr("终端大小为 0", "The terminal size is 0"))) } else { Ok((w, h)) }
+    if w == 0 || h == 0 { Err(std::io::Error::other("The terminal size is 0")) } else { Ok((w, h)) }
 }
 
 /// tmux ids as the code keeps them. tmux numbers panes (`%3`), windows (`@2`) and sessions (`$1`) once per server.
@@ -370,12 +373,12 @@ pub fn own_pane(tmux: &Tmux) -> Option<String> {
 }
 
 pub fn run_command(mut cmd: Command) -> Res<String> {
-    let out = cmd.output().map_err(|e| crate::trf!("无法运行 {:?}: {e}", "Could not run {:?}: {e}", cmd.get_program()))?;
+    let out = cmd.output().map_err(|e| format!("Could not run {:?}: {e}", cmd.get_program()))?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).trim_end_matches('\n').to_string())
     } else {
         let err = String::from_utf8_lossy(&out.stderr);
-        Err(crate::trf!("{:?} 失败: {}", "{:?} failed: {}", cmd.get_program(), err.trim()))
+        Err(format!("{:?} failed: {}", cmd.get_program(), err.trim()))
     }
 }
 
@@ -383,20 +386,23 @@ pub fn sidebar_command(bca: &str) -> String {
     crate::launch::shell_line(&[], &[sh_quote(bca), "sidebar".into()])
 }
 
-/// `command-prompt` 用的模板：把两个回答交给 `bca new`。
-/// 回答不直接拼进 shell 命令：`%1%` 由 tmux 转义后存进选项，run-shell 再用 `#{q:…}` 取出并按 shell 规则转义，
-/// 所以目录里的 `'` `"` `$` `;` `#` 和空格都原样传到 `bca new`，跑不出 shell。
+/// The `command-prompt` template: hands the two answers to `bca new`.
+/// The answers are never spliced into a shell command: tmux escapes `%1%` into an option, and run-shell reads it
+/// back with `#{q:…}`, shell-escaped, so `'` `"` `$` `;` `#` and spaces in the folder reach `bca new` as they are
+/// and cannot break out into the shell.
 pub fn new_prompt_template(bca: &str) -> String {
     let run = format!("{} new #{{q:@bca_new_agent}} #{{q:@bca_new_dir}} --focus", sh_quote(&bca.replace('#', "##")));
     format!("set -g @bca_new_agent \"%1%\" ; set -g @bca_new_dir \"%2%\" ; run-shell {}", tmux_dq(&run))
 }
 
 pub fn conf_text(bca: &str, tmux_bin: &str) -> String {
-    // 拖标签：tmux 自带的 `MouseDrag1Status swap-window -d -t=` 在 3.6a 里不动（鼠标事件里 -s 和 -t 都是鼠标下那一页）。
-    // 改成按下时记住这一页，松开时用 run-shell 拿鼠标下那一页的 id 对调。11-06 用模拟鼠标实测可用。
+    // Dragging tabs: tmux's own `MouseDrag1Status swap-window -d -t=` does nothing in 3.6a (in mouse events both -s
+    // and -t are the window under the mouse). Instead remember the window on press, and on release swap it with
+    // the id of the window under the mouse via run-shell. Tested with a simulated mouse on 11-06.
     let t = sh_quote(tmux_bin);
-    // 像浏览器标签一样「插到那个位置」：往左拖插在目标前面，往右拖插在后面，其他页顺次挪开。
-    // 不用 shell 变量：tmux 会在双引号里展开 `$`。
+    // Like browser tabs, "insert at that spot": dragged left it goes before the target, dragged right after it,
+    // and the other windows shift along.
+    // No shell variables: tmux expands `$` inside double quotes.
     let tm = format!("{t} -S '#{{socket_path}}'");
     let src = "'#{@bca_drag_src}'";
     let drag_end = format!(
@@ -408,7 +414,7 @@ pub fn conf_text(bca: &str, tmux_bin: &str) -> String {
     let tally = tmux_dq(&format!("#({} tally) ", sh_quote(bca)));
     let tab = tmux_dq(&window_status_format());
     let tab_current = tmux_dq(&window_status_current_format());
-    let dir_prompt = crate::lang::tr("agent:,目录:", "agent:,folder:");
+    let dir_prompt = "agent:,folder:";
     format!(
         r##"set -g mouse on
 set -s escape-time 10
@@ -481,7 +487,7 @@ fn parse_snapshot(out: &str) -> PaneSnapshot {
     snapshot
 }
 
-/// 一页（一个 tmux 窗口）里的窗格，按 pane_index 从小到大。第 0 个永远是侧栏。
+/// The panes of one page (a tmux window), by pane_index ascending. Pane 0 is always the sidebar.
 pub fn page_panes(panes: &HashMap<String, PaneInfo>, window: &str) -> Vec<(u32, String)> {
     let mut found: Vec<(u32, String)> =
         panes.iter().filter(|(_, info)| info.window_id == window).map(|(id, info)| (info.index, id.clone())).collect();
@@ -531,11 +537,11 @@ mod tests {
 
     #[test]
     fn only_a_missing_server_counts_as_no_panes() {
-        assert!(reports_no_server("\"tmux\" 失败: no server running on /private/tmp/tmux-501/bca"));
-        assert!(reports_no_server("\"tmux\" 失败: error connecting to /private/tmp/tmux-501/bca (No such file or directory)"));
-        assert!(!reports_no_server("\"tmux\" 失败: lost server"));
-        assert!(!reports_no_server("\"tmux\" 失败: error connecting to /private/tmp/tmux-501/bca (Resource temporarily unavailable)"));
-        assert!(!reports_no_server("无法运行 \"tmux\": Too many open files (os error 24)"));
+        assert!(reports_no_server("\"tmux\" failed: no server running on /private/tmp/tmux-501/bca"));
+        assert!(reports_no_server("\"tmux\" failed: error connecting to /private/tmp/tmux-501/bca (No such file or directory)"));
+        assert!(!reports_no_server("\"tmux\" failed: lost server"));
+        assert!(!reports_no_server("\"tmux\" failed: error connecting to /private/tmp/tmux-501/bca (Resource temporarily unavailable)"));
+        assert!(!reports_no_server("Could not run \"tmux\": Too many open files (os error 24)"));
     }
 
     #[test]
@@ -550,10 +556,10 @@ mod tests {
 
     #[test]
     fn snapshot_preserves_titles_and_accepts_a_pane_without_one() {
-        let table = parse_snapshot("%1 0 @1 0 501\tReview draft\t第二部分\n%2 1 @2 1\t\ninvalid\ttitle\n%3 0 @3 4");
+        let table = parse_snapshot("%1 0 @1 0 501\tReview draft\tPart two\n%2 1 @2 1\t\ninvalid\ttitle\n%3 0 @3 4");
         assert_eq!(table.panes.len(), 3);
         assert_eq!(table.titles.len(), 1);
-        assert_eq!(table.titles["%1"], "Review draft\t第二部分");
+        assert_eq!(table.titles["%1"], "Review draft\tPart two");
         assert!(table.panes["%2"].dead);
         assert_eq!(table.panes["%3"].index, 4);
         assert_eq!(table.pids["%1"], 501);
@@ -604,23 +610,23 @@ mod tests {
 
     #[test]
     fn prompt_answers_never_land_in_the_shell_command() {
-        // 回答只经 tmux 转义后的选项和 #{q:…} 进入 shell，模板里没有直接拼进去的 %1 %2
+        // The answers reach the shell only through tmux-escaped options and #{q:…}; no %1 %2 spliced into the template
         let t = new_prompt_template("/p/it's #x/bca");
         let run = t.split(" ; ").last().unwrap();
         assert!(run.starts_with("run-shell ") && !run.contains("%1") && !run.contains("%2"), "{run}");
-        // bca 的路径本身也加引号，`#` 不被 run-shell 当成格式
+        // The bca path itself is quoted too, so run-shell does not read `#` as a format
         assert!(run.contains(r#"'/p/it'\\''s ##x/bca' new"#), "{run}");
     }
 
     #[test]
     fn conf_has_required_bindings() {
         let c = conf_text("/p/bca", "/opt/tmux");
-        // 拖标签：按下时记住按的是哪一页，松开时和鼠标下面那一页对调，焦点跟着被拖的页
+        // Dragging tabs: remember the pressed window, swap it with the one under the mouse on release; focus follows it
         assert!(c.contains(
             "bind -n MouseDown1Status select-window -t= \\; set -gF @bca_drag_src \"#{window_id}\" \\; set -gF @bca_drag_idx \"#{window_index}\"\n"
         ));
         let end = c.lines().find(|l| l.starts_with("bind -n MouseDragEnd1Status run-shell ")).expect("drag end binding");
-        // 拖到左边插在前面（-b），拖到右边插在后面（-a），拖回自己不动，焦点跟着被拖的页
+        // Dragged left inserts before (-b), dragged right after (-a), dropped on itself stays; focus follows it
         for part in [
             "[ '#{@bca_drag_src}' = '#{window_id}' ] ||",
             "if [ '#{@bca_drag_idx}' -gt '#{window_index}' ]",
@@ -635,14 +641,15 @@ mod tests {
         assert!(c.contains("bind j run-shell \"'/p/bca' jump\"\n"));
         assert!(c.contains("bind s select-pane -t :.0\n"));
         assert!(c.contains(
-            "bind n command-prompt -p \"agent:,目录:\" -I \"claude,#{pane_current_path}\" \"set -g @bca_new_agent \\\"%1%\\\" ; set -g @bca_new_dir \\\"%2%\\\" ; run-shell \\\"'/p/bca' new #{q:@bca_new_agent} #{q:@bca_new_dir} --focus\\\"\"\n"
+            "bind n command-prompt -p \"agent:,folder:\" -I \"claude,#{pane_current_path}\" \"set -g @bca_new_agent \\\"%1%\\\" ; set -g @bca_new_dir \\\"%2%\\\" ; run-shell \\\"'/p/bca' new #{q:@bca_new_agent} #{q:@bca_new_dir} --focus\\\"\"\n"
         ));
-        // 窗口大小变了（attach、拖动窗口、切到别的 agent 窗口）都把侧栏拉回固定宽度，不按比例拉伸
+        // Whenever the window size changes (attach, resizing, switching to another agent's window) the sidebar goes
+        // back to its fixed width instead of stretching
         for hook in ["client-attached", "window-resized", "after-select-window"] {
             assert!(c.contains(&format!("set-hook -g {hook} \"resize-pane -t :.0 -x 32\"\n")), "{hook}");
         }
         assert!(!c.contains("pane-base-index"));
-        // 标签栏：每页的圆点和页名，右边是「在等你」的数量，每 2 秒刷新
+        // Tab bar: each page's dot and name, the count waiting for you on the right, refreshed every 2 seconds
         assert!(c.contains("set -g status-interval 2\n"));
         assert!(c.contains("set -g status-right \"#('/p/bca' tally) \"\n"));
         let tab_line = c.lines().find(|l| l.starts_with("set -g window-status-format ")).unwrap();

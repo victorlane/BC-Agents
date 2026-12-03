@@ -29,25 +29,18 @@ pub fn run(args: &[String]) -> Res<()> {
         // A path set on purpose is used, or reported; never skipped for another.
         Some(set) if set.is_file() => set,
         Some(set) => {
-            return Err(crate::trf!(
-                "BCA_REMOTE_BIN 指向的远程入口不存在：{}。改成正确的路径，或去掉这个变量。",
-                "BCA_REMOTE_BIN points at no remote gateway: {}. Correct the path, or unset it.",
-                set.display()
-            ));
+            return Err(format!("BCA_REMOTE_BIN points at no remote gateway: {}. Correct the path, or unset it.", set.display()));
         }
         None => match candidates(None, &home, exe.as_deref()).into_iter().find(|p| p.is_file()) {
             Some(found) => found,
             None => {
-                return Err(crate::lang::tr(
-                    "找不到远程入口。用发布版 BC Agents.app（自带远程入口），或在 BC Agents 源码里运行 bash scripts/install-remote.sh。",
-                    "The remote gateway was not found. Use the release BC Agents.app (it carries one), or run bash scripts/install-remote.sh in the BC Agents source.",
-                )
+                return Err("The remote gateway was not found. Use the release BC Agents.app (it carries one), or run bash scripts/install-remote.sh in the BC Agents source."
                 .into());
             }
         },
     };
     let args = with_web_root(&binary, args);
-    Err(crate::trf!("启动远程入口失败: {}", "Starting the remote gateway failed: {}", crate::platform::exec(Command::new(&binary).args(&args))))
+    Err(format!("Starting the remote gateway failed: {}", crate::platform::exec(Command::new(&binary).args(&args))))
 }
 
 /// `start` and `serve` of a gateway that has its web pages beside it (the app's `Resources/remote/web`) get

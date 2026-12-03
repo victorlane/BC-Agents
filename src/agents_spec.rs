@@ -64,7 +64,7 @@ pub struct AgentSpec {
     pub resume_latest: &'static [&'static str],
     pub hooks: Hooks,
     pub launch: Launch,
-    /// A plain agent offered only when it is found: not named under 未安装, so the list of what to install stays
+    /// A plain agent offered only when it is found: not listed as not installed, so the list of what to install stays
     /// the core agents.
     pub extra: bool,
 }
@@ -403,10 +403,7 @@ fn check_offered_in(kind: &str, users: Vec<crate::user_agents::UserAgent>) -> Re
     if offered_with(kind, &users) {
         Ok(users)
     } else {
-        Err(crate::trf!(
-            "不认识的 Agent {kind:?}，或它在 agents.json 里的条目已经没了",
-            "Unknown agent {kind:?}, or its agents.json entry is gone"
-        ))
+        Err(format!("Unknown agent {kind:?}, or its agents.json entry is gone"))
     }
 }
 

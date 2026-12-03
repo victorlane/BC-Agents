@@ -1,5 +1,5 @@
-//! 对话的话题名：Claude、Codex 把对话主题写进终端标题，tmux 记在窗格标题里；这里把它清理成能显示的名字。
-//! 桌面应用的侧栏和命令行的 `bca status` 共用。
+//! A conversation's topic: Claude and Codex write it into the terminal title, tmux keeps it as the pane title; this
+//! cleans it into a name fit to show. Shared by the desktop app's sidebar and the CLI's `bca status`.
 
 use crate::tmux::Tmux;
 use std::collections::HashMap;
@@ -46,12 +46,12 @@ mod tests {
     fn real_titles_are_cleaned_to_the_topic() {
         let host = "developer-host.local";
         let c = |raw: &str, dir: &str| clean_title(raw, dir, host);
-        assert_eq!(c("✳ 相册云端同步与搜索接入", "Workspace").as_deref(), Some("相册云端同步与搜索接入"));
-        assert_eq!(c("检查采购总表 | Workspace", "Workspace").as_deref(), Some("检查采购总表"));
-        assert_eq!(c("⠂ 修仙模拟器", "Workspace").as_deref(), Some("修仙模拟器"));
-        assert_eq!(c("⠐ 修仙模拟器 | Workspace", "Workspace").as_deref(), Some("修仙模拟器"));
+        assert_eq!(c("✳ Photo cloud sync and search", "Workspace").as_deref(), Some("Photo cloud sync and search"));
+        assert_eq!(c("Check the purchasing sheet | Workspace", "Workspace").as_deref(), Some("Check the purchasing sheet"));
+        assert_eq!(c("⠂ Cultivation simulator", "Workspace").as_deref(), Some("Cultivation simulator"));
+        assert_eq!(c("⠐ Cultivation simulator | Workspace", "Workspace").as_deref(), Some("Cultivation simulator"));
         // a bracket or slash is part of the name, not a status symbol
-        assert_eq!(c("(草稿) notes", "w").as_deref(), Some("(草稿) notes"));
+        assert_eq!(c("(draft) notes", "w").as_deref(), Some("(draft) notes"));
         assert_eq!(c("/tmp/a.png", "w").as_deref(), Some("/tmp/a.png"));
     }
 
@@ -64,9 +64,9 @@ mod tests {
     }
 
     #[test]
-    fn titles_are_read_per_pane_even_with_spaces_and_chinese() {
-        let got = parse_titles("%1 ✳ 修仙 模拟器\n%2 host\n%3 \nbad");
-        assert_eq!(got["%1"], "✳ 修仙 模拟器");
+    fn titles_are_read_per_pane_even_with_spaces_and_symbols() {
+        let got = parse_titles("%1 ✳ Cultivation  simulator\n%2 host\n%3 \nbad");
+        assert_eq!(got["%1"], "✳ Cultivation  simulator");
         assert_eq!(got["%2"], "host");
         assert_eq!(got["%3"], "");
         assert_eq!(got.len(), 3);

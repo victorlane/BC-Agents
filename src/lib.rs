@@ -1,4 +1,4 @@
-//! BC Agents 的共用逻辑：命令行（`bca`）和桌面应用（`app/src-tauri`）都用这些模块。
+//! BC Agents' shared logic: both the command line (`bca`) and the desktop app (`app/src-tauri`) use these modules.
 
 /// Fingerprint of this crate's `src/` (see `build.rs`). `bca version` prints it; the desktop app compares it
 /// with its own to notice a CLI built from other source.

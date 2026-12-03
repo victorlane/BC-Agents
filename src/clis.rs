@@ -32,7 +32,7 @@ pub struct Found {
     pub source: String,
     /// How it reports status (`agents_spec::Hooks::name`); `none` for plain agents.
     pub hooks: String,
-    /// Offered only when found: a missing one is not named under 未安装 (extra plain rows, the user's own).
+    /// Offered only when found: a missing one is not listed as not installed (extra plain rows, the user's own).
     pub extra: bool,
 }
 
@@ -153,7 +153,7 @@ pub fn find_program(path: &str, names: &[&str]) -> Option<PathBuf> {
     })
 }
 
-/// The `bca` CLI the app's agents, hooks and 项目经理 call, as a path that runs. Tried in order: `explicit`
+/// The `bca` CLI the app's agents, hooks and project manager call, as a path that runs. Tried in order: `explicit`
 /// (`BCA_APP_BCA`; a bare name is looked up in `path`), `bundled` (the copy inside BC Agents.app, or for the CLI
 /// itself its own executable), `~/.cargo/bin/bca` (where a separately installed CLI goes), then `bca` in `path`.
 /// A candidate that is not an executable file is skipped. `None` when none runs.
@@ -170,7 +170,7 @@ pub fn resolve_bca(explicit: Option<&str>, bundled: Option<&Path>, user_home: &s
 }
 
 /// `bin` (a `Config::bca_bin`) can be run: a path that is an executable file, or a bare name found on the agents'
-/// PATH. What gates the 项目经理, whose instructions start with `bca status`.
+/// PATH. What gates the project manager, whose instructions start with `bca status`.
 pub fn bca_usable(bin: &str) -> bool {
     if crate::platform::looks_like_path(bin) {
         return is_executable(Path::new(bin));
@@ -319,15 +319,8 @@ pub fn signed_in(kind: &str, user_home: &Path, var: impl Fn(&str) -> Option<Stri
     }
 }
 
-pub const AGENTS_USAGE: &str = "用法: bca agents [--json]
-  列出 BC Agents 认识的每个 Agent：在哪里找到（或 not installed）、是否已登录（yes / no / unknown）、
-  状态怎么回报（hook 类型，或 none = 只看窗格是否在运行）、来源（built-in / plain / agents.json）。
-  和桌面应用一样找：登录 shell 的 PATH、当前 PATH、常见安装目录（nvm、volta、bun…）；只看文件，不运行它们。
-  自己的 Agent 写在 <BCA_HOME>/agents.json（桌面应用的是 ~/.bca/app/agents.json）：
-    [{\"id\":\"mybot\",\"label\":\"My Bot\",\"command\":\"mybot\",\"args\":[\"--foo\"],\"install_url\":\"https://…\"}]
-  写错的条目会被跳过，并在这里列出原因。";
 
-pub const AGENTS_USAGE_EN: &str = "usage: bca agents [--json]
+pub const AGENTS_USAGE: &str = "usage: bca agents [--json]
   lists every agent BC Agents knows: where it was found (or not installed), whether it is logged in (yes / no / unknown),
   how it reports status (hook type, or none = only whether its pane is running), and its source (built-in / plain / agents.json).
   Looks where the desktop app does: the login shell's PATH, the current PATH, common install folders (nvm, volta, bun…);
@@ -353,10 +346,10 @@ pub fn cmd_agents(args: &[String]) -> Result<(), String> {
         None => false,
         Some("--json") if args.len() == 1 => true,
         Some("-h" | "--help") => {
-            println!("{}", crate::lang::tr(AGENTS_USAGE, AGENTS_USAGE_EN));
+            println!("{}", AGENTS_USAGE);
             return Ok(());
         }
-        Some(other) => return Err(crate::trf!("bca agents 不认识 {other:?}。{}", "bca agents does not know {other:?}. {}", crate::lang::tr(AGENTS_USAGE, AGENTS_USAGE_EN))),
+        Some(other) => return Err(format!("bca agents does not know {other:?}. {}", AGENTS_USAGE)),
     };
     let file = crate::user_agents::path_in(&crate::agent::bca_home());
     let (users, warnings) = crate::user_agents::load_from(&file);
@@ -372,39 +365,33 @@ pub fn cmd_agents(args: &[String]) -> Result<(), String> {
     }
     print!("{}", agents_table(&agents));
     let shown = if file.is_file() {
-        crate::trf!("{}（{} 个）", "{} ({})", file.display(), users.len())
+        format!("{} ({})", file.display(), users.len())
     } else {
-        crate::trf!("{}（没有这个文件）", "{} (no such file)", file.display())
+        format!("{} (no such file)", file.display())
     };
-    println!("{}", crate::trf!("\n自己的 Agent：{shown}", "\nYour own agents: {shown}"));
+    println!("\nYour own agents: {shown}");
     for warning in &warnings {
         eprintln!("bca: {warning}");
     }
     Ok(())
 }
 
-/// One line per agent: label, path or not installed, signed in, status reporting, source; in the CLI's language.
+/// One line per agent: label, path or not installed, signed in, status reporting, source. Hook types and sources
+/// (`claude-settings`, `built-in`, `agents.json`) are names, as in `--json` and the usage text.
 pub fn agents_table(agents: &[Found]) -> String {
-    agents_table_in(agents, crate::lang::english())
-}
-
-/// `agents_table` in English or Chinese. Hook types and sources (`claude-settings`, `built-in`, `agents.json`) are
-/// names, as in `--json` and the usage text, so they stay as they are.
-pub fn agents_table_in(agents: &[Found], english: bool) -> String {
-    let tr = |zh: &'static str, en: &'static str| if english { en } else { zh };
     let rows: Vec<[String; 5]> = agents
         .iter()
         .map(|a| {
             let signed = match a.signed_in {
-                Some(true) => tr("是", "yes"),
-                Some(false) => tr("否", "no"),
-                None => tr("不确定", "unknown"),
+                Some(true) => "yes",
+                Some(false) => "no",
+                None => "unknown",
             };
             [
                 a.name.clone(),
-                a.path.clone().unwrap_or_else(|| tr("未安装", "not installed").into()),
-                format!("{}{signed}", tr("已登录：", "signed in: ")),
-                format!("{}{}", tr("状态：", "status: "), a.hooks),
+                a.path.clone().unwrap_or_else(|| "not installed".into()),
+                format!("signed in: {signed}"),
+                format!("status: {}", a.hooks),
                 a.source.clone(),
             ]
         })
@@ -608,17 +595,11 @@ mod tests {
         let mut found = detect_with("/nonexistent-bca-path", &[]);
         found[0].path = Some("/bin/claude".into());
         found[0].signed_in = Some(true);
-        let table = agents_table_in(&found[..2], true);
+        let table = agents_table(&found[..2]);
         let lines: Vec<&str> = table.lines().collect();
         assert_eq!(lines.len(), 2);
         assert!(lines[0].starts_with("Claude  /bin/claude    signed in: yes      status: claude-settings  built-in"), "{table}");
         assert!(lines[1].starts_with("Codex   not installed  signed in: unknown  status: codex"), "{table}");
-        // In Chinese the words follow the language (as the footer does); names stay, and columns line up on screen.
-        let table = agents_table_in(&found[..2], false);
-        let lines: Vec<&str> = table.lines().collect();
-        assert!(lines[0].starts_with("Claude  /bin/claude  已登录：是      状态：claude-settings  built-in"), "{table}");
-        assert!(lines[1].starts_with("Codex   未安装       已登录：不确定  状态：codex"), "{table}");
-        assert_eq!(agents_table(&found[..2]), table, "unit tests speak Chinese");
     }
 
     #[test]

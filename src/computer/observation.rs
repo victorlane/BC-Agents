@@ -19,55 +19,55 @@ fn has_any(params: &Value, keys: &[&str]) -> bool {
 pub fn validate(method: &str, params: &Value) -> Result<(), String> {
     if params["backgroundOnly"] == true {
         if params["restoreWindow"] == true || params["foregroundFallback"] == true || params["briefForeground"] == true {
-            return Err(crate::lang::tr("--background-only 不能使用前台恢复或前台读取兜底", "--background-only cannot use foreground restore or the foreground read fallback").into());
+            return Err("--background-only cannot use foreground restore or the foreground read fallback".into());
         }
         if !matches!(method, "handshake" | "listApps" | "listWindows" | "getAppState" | "setValue") {
-            return Err(crate::lang::tr("--background-only 仅支持读取和文本框 set-value；当前动作可能改变焦点、打开窗口或使用合成输入／剪贴板，未执行", "--background-only only supports reads and set-value on text fields; this action may change focus, open windows or use synthetic input/the clipboard, so it was not run").into());
+            return Err("--background-only only supports reads and set-value on text fields; this action may change focus, open windows or use synthetic input/the clipboard, so it was not run".into());
         }
     }
     let waiting = has_any(params, WAIT_OPTIONS);
     if !params["waitFor"].is_null() && params["waitFor"] == params["waitForGone"] {
-        return Err(crate::lang::tr("等待出现和消失的文字不能相同", "The text to wait to appear and to disappear cannot be the same").into());
+        return Err("The text to wait to appear and to disappear cannot be the same".into());
     }
     if matches!(method, "handshake" | "listApps" | "listWindows" | "stop")
         && (has_any(params, OPTIONS) || has_any(params, SCREENSHOT_OPTIONS) || params["fullTree"] == true)
     {
-        return Err(crate::lang::tr("筛选、等待和截图参数只用于窗口读取或窗口操作", "Filter, wait and screenshot options are only for reading or acting on a window").into());
+        return Err("Filter, wait and screenshot options are only for reading or acting on a window".into());
     }
     for key in ["match", "role"].into_iter().chain(WAIT_OPTIONS.iter().copied()) {
-        if params[key].as_str().is_some_and(|s| s.trim().is_empty()) { return Err(crate::trf!("{key} 不能为空", "{key} cannot be empty")); }
+        if params[key].as_str().is_some_and(|s| s.trim().is_empty()) { return Err(format!("{key} cannot be empty")); }
     }
     if params["noScreenshot"] == true && has_any(params, SCREENSHOT_OPTIONS) {
-        return Err(crate::lang::tr("--no-screenshot 不能与截图格式、比例或尺寸一起使用", "--no-screenshot cannot be used with a screenshot format, scale or size").into());
+        return Err("--no-screenshot cannot be used with a screenshot format, scale or size".into());
     }
     if params["screenshotFormat"].as_str().is_some_and(|s| !matches!(s, "png" | "jpeg")) {
-        return Err(crate::lang::tr("--screenshot-format 只支持 png 和 jpeg", "--screenshot-format only supports png and jpeg").into());
+        return Err("--screenshot-format only supports png and jpeg".into());
     }
     if params["screenshotScale"].as_f64() == Some(0.0) || params["screenshotMaxEdge"].as_u64() == Some(0) {
-        return Err(crate::lang::tr("截图比例和尺寸需大于零", "Screenshot scale and size must be greater than zero").into());
+        return Err("Screenshot scale and size must be greater than zero".into());
     }
-    if params["limit"].as_u64().is_some_and(|n| n == 0 || n > 1200) { return Err(crate::lang::tr("--limit 范围是 1 到 1200", "--limit must be 1 to 1200").into()); }
-    if params["ancestors"] == true && params["match"].is_null() && params["role"].is_null() { return Err(crate::lang::tr("--ancestors 需要和 --match 或 --role 一起用", "--ancestors needs --match or --role").into()); }
-    if params["timeoutMs"].as_u64().is_some_and(|n| n > 30000) { return Err(crate::lang::tr("--timeout-ms 最多 30000 毫秒", "--timeout-ms is at most 30000 milliseconds").into()); }
-    if params["idleWaitMs"].as_u64().is_some_and(|n| n > foreground::MAX_IDLE_WAIT_MS) { return Err(crate::lang::tr("--idle-wait-ms 最多 600000 毫秒", "--idle-wait-ms is at most 600000 milliseconds").into()); }
+    if params["limit"].as_u64().is_some_and(|n| n == 0 || n > 1200) { return Err("--limit must be 1 to 1200".into()); }
+    if params["ancestors"] == true && params["match"].is_null() && params["role"].is_null() { return Err("--ancestors needs --match or --role".into()); }
+    if params["timeoutMs"].as_u64().is_some_and(|n| n > 30000) { return Err("--timeout-ms is at most 30000 milliseconds".into()); }
+    if params["idleWaitMs"].as_u64().is_some_and(|n| n > foreground::MAX_IDLE_WAIT_MS) { return Err("--idle-wait-ms is at most 600000 milliseconds".into()); }
     if !params["idleWaitMs"].is_null() && foreground::reason(method, params).is_none() {
-        return Err(crate::lang::tr("--idle-wait-ms 只用于需要前台／剪贴板的请求（等本人空闲的上限）", "--idle-wait-ms is only for requests that need the foreground/clipboard (the most to wait for the person to be idle)").into());
+        return Err("--idle-wait-ms is only for requests that need the foreground/clipboard (the most to wait for the person to be idle)".into());
     }
     if !params["timeoutMs"].is_null() && !waiting && foreground::reason(method, params).is_none() {
-        return Err(crate::lang::tr("--timeout-ms 需要至少一个等待条件，或用于需要前台／剪贴板的请求（等本人空闲的上限）", "--timeout-ms needs at least one wait condition, or a request that needs the foreground/clipboard (the most to wait for the person to be idle)").into());
+        return Err("--timeout-ms needs at least one wait condition, or a request that needs the foreground/clipboard (the most to wait for the person to be idle)".into());
     }
     if params["keepForeground"] == true && params["restoreWindow"] != true {
-        return Err(crate::lang::tr("--keep-foreground 只和 --restore-window 一起用", "--keep-foreground only goes with --restore-window").into());
+        return Err("--keep-foreground only goes with --restore-window".into());
     }
     if params["foregroundFallback"] == true && (method != "getAppState" || !waiting || params["restoreWindow"] == true) {
-        return Err(crate::lang::tr("--foreground-fallback 只用于带等待条件的 get-app-state，且不能和 --restore-window 同用", "--foreground-fallback is only for get-app-state with a wait condition, and cannot be used with --restore-window").into());
+        return Err("--foreground-fallback is only for get-app-state with a wait condition, and cannot be used with --restore-window".into());
     }
     for key in ["expectPath", "expectMissingPath"] {
         if let Some(path) = params[key].as_str()
-            && !Path::new(path).is_absolute() { return Err(crate::trf!("{key} 需要绝对路径", "{key} needs an absolute path")); }
+            && !Path::new(path).is_absolute() { return Err(format!("{key} needs an absolute path")); }
     }
     if !params["expectPath"].is_null() && params["expectPath"] == params["expectMissingPath"] {
-        return Err(crate::lang::tr("存在和不存在条件不能指向同一路径", "The exists and missing conditions cannot name the same path").into());
+        return Err("The exists and missing conditions cannot name the same path".into());
     }
     Ok(())
 }
@@ -126,7 +126,7 @@ fn conditions(options: &Value, response: &Value) -> Result<Vec<Value>, String> {
             let exists = match std::fs::symlink_metadata(path) {
                 Ok(_) => true,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
-                Err(e) => return Err(crate::trf!("无法核对路径 {path}：{e}", "Cannot check the path {path}: {e}")),
+                Err(e) => return Err(format!("Cannot check the path {path}: {e}")),
             };
             checks.push(json!({"kind":"path", "path":path, "exists":exists, "expectedExists":expected, "met":exists == expected}));
         }
@@ -146,7 +146,7 @@ fn window_check(inventory: &Value, title: &str, previous_ids: Option<&HashSet<u6
     } else {
         let windows = inventory["result"]["windows"].as_array()
             .filter(|_| inventory["ok"] == true)
-            .ok_or_else(|| crate::trf!("无法核对窗口：{}", "Cannot check the windows: {}", inventory["error"]["message"].as_str().unwrap_or(crate::lang::tr("辅助程序没有返回窗口列表", "the helper returned no window list"))))?;
+            .ok_or_else(|| format!("Cannot check the windows: {}", inventory["error"]["message"].as_str().unwrap_or("the helper returned no window list")))?;
         windows.iter().find(|window| {
             window["title"].as_str().is_some_and(|name| name.contains(title))
                 && window["id"].as_u64().is_some_and(|id| previous_ids.is_none_or(|ids| !ids.contains(&id)))
@@ -163,13 +163,13 @@ pub fn execute(request: Value, call: impl FnMut(Value) -> Result<Value, String>)
 pub fn execute_gated(mut request: Value, gate: &Gate, mut call: impl FnMut(Value) -> Result<Value, String>) -> Result<Value, String> {
     let params = &request["params"];
     let verification_capabilities = [
-        (params["backgroundOnly"] == true && request["method"] != "handshake", "input", "backgroundOnly", "background_only_unsupported", crate::lang::tr("严格后台模式", "strict background mode")),
-        (has_any(params, SCREENSHOT_OPTIONS), "observation", "screenshotOptions", "feature_unsupported", crate::lang::tr("截图设置", "screenshot settings")),
-        (!params["waitForEnabled"].is_null(), "observation", "enabledElements", "feature_unsupported", crate::lang::tr("控件可用状态核对", "checking whether elements are enabled")),
-        (!params["waitForWindow"].is_null(), "windows", "offscreenDiscovery", "feature_unsupported", crate::lang::tr("窗口核对", "checking windows")),
-        (request["method"] == "typeText" && !params["elementIndex"].is_null(), "actions", "typeTextElement", "feature_unsupported", crate::lang::tr("按控件索引输入文字", "typing text by element index")),
+        (params["backgroundOnly"] == true && request["method"] != "handshake", "input", "backgroundOnly", "background_only_unsupported", "strict background mode"),
+        (has_any(params, SCREENSHOT_OPTIONS), "observation", "screenshotOptions", "feature_unsupported", "screenshot settings"),
+        (!params["waitForEnabled"].is_null(), "observation", "enabledElements", "feature_unsupported", "checking whether elements are enabled"),
+        (!params["waitForWindow"].is_null(), "windows", "offscreenDiscovery", "feature_unsupported", "checking windows"),
+        (request["method"] == "typeText" && !params["elementIndex"].is_null(), "actions", "typeTextElement", "feature_unsupported", "typing text by element index"),
         // Without it an older helper would leave the person's desktop with the target app in front.
-        (params["restoreWindow"] == true || params["foregroundFallback"] == true, "input", "foregroundRestore", "feature_unsupported", crate::lang::tr("前台操作后还原原应用、窗口和鼠标位置", "restoring the previous app, window and mouse position after foreground actions")),
+        (params["restoreWindow"] == true || params["foregroundFallback"] == true, "input", "foregroundRestore", "feature_unsupported", "restoring the previous app, window and mouse position after foreground actions"),
     ];
     if verification_capabilities.iter().any(|&(required, ..)| required) {
         // Older helpers ignore unknown parameters. Verify support before sending the target request.
@@ -181,7 +181,7 @@ pub fn execute_gated(mut request: Value, gate: &Gate, mut call: impl FnMut(Value
             }
             return Ok(json!({"ok":false,"error":{
                 "code":code,
-                "message":crate::trf!("当前辅助程序不支持{label}，目标请求未发送；请使用匹配的新辅助程序", "The current helper does not support {label}; the target request was not sent. Use a matching newer helper")
+                "message":format!("The current helper does not support {label}; the target request was not sent. Use a matching newer helper")
             },"result":{"recovery":{"automaticRetry":false,"actionReported":false,"nextStep":"stop"}}}));
         }
     }
@@ -208,9 +208,9 @@ pub fn execute_gated(mut request: Value, gate: &Gate, mut call: impl FnMut(Value
         let inventory = call(window_query(&request))?;
         if inventory["ok"] != true { return Ok(inventory); }
         let result = &inventory["result"];
-        let pid = result["app"]["pid"].as_u64().ok_or(crate::lang::tr("无法确定窗口所属进程，动作未发送", "Cannot tell which process owns the window; the action was not sent"))?;
-        let windows = result["windows"].as_array().ok_or(crate::lang::tr("无法获取动作前的窗口，动作未发送", "Cannot get the windows before the action; the action was not sent"))?;
-        let ids = windows.iter().map(|w| w["id"].as_u64().ok_or(crate::lang::tr("窗口列表缺少 ID，动作未发送", "A window in the list has no ID; the action was not sent")))
+        let pid = result["app"]["pid"].as_u64().ok_or("Cannot tell which process owns the window; the action was not sent")?;
+        let windows = result["windows"].as_array().ok_or("Cannot get the windows before the action; the action was not sent")?;
+        let ids = windows.iter().map(|w| w["id"].as_u64().ok_or("A window in the list has no ID; the action was not sent"))
             .collect::<Result<HashSet<_>, _>>()?;
         // Use the exact process that supplied the baseline, even if the app's name is shared.
         request["params"]["app"] = json!(format!("pid:{pid}"));
@@ -253,7 +253,7 @@ pub fn execute_gated(mut request: Value, gate: &Gate, mut call: impl FnMut(Value
                 response["ok"] = json!(false);
                 response["error"] = json!({
                     "code":"observation_failed",
-                    "message":crate::lang::tr("观察窗口与动作目标窗口不一致", "The observed window is not the window the action targeted")
+                    "message":"The observed window is not the window the action targeted"
                 });
                 response["result"]["postcondition"] = json!({"state":"observation_failed"});
                 break;
@@ -288,7 +288,7 @@ pub fn execute_gated(mut request: Value, gate: &Gate, mut call: impl FnMut(Value
                 response.as_object_mut().unwrap().remove("error");
             } else if !met {
                 response["ok"] = json!(false);
-                response["error"] = json!({"code":"postcondition_timeout","message":crate::lang::tr("未观察到要求的结果；动作不会自动重做，请检查当前状态", "The required result was not observed; the action is not redone automatically, check the current state")});
+                response["error"] = json!({"code":"postcondition_timeout","message":"The required result was not observed; the action is not redone automatically, check the current state"});
             }
             break;
         }
@@ -335,9 +335,9 @@ pub fn execute_gated(mut request: Value, gate: &Gate, mut call: impl FnMut(Value
     if response["ok"] == false {
         if !response["result"].is_object() { response["result"] = json!({}); }
         let (next_step, message) = match response["error"]["code"].as_str() {
-            Some("permission_denied") => ("check_permissions", crate::lang::tr("请检查辅助功能与屏幕录制权限，完成授权后再决定下一步；不会自动重试", "Check the Accessibility and Screen Recording permissions, and decide the next step once access is granted; nothing is retried automatically")),
-            Some("app_blocked" | "invalid_argument" | "background_only_unsupported") => ("stop", crate::lang::tr("请停止当前请求，检查应用限制、后台模式或修正参数后再决定下一步", "Stop this request; check the app's limits or background mode, or fix the options, before deciding the next step")),
-            _ => ("observe", crate::lang::tr("请先观察当前状态，确认动作是否已执行，再决定下一步；不会自动重试", "Observe the current state first and confirm whether the action ran before deciding the next step; nothing is retried automatically")),
+            Some("permission_denied") => ("check_permissions", "Check the Accessibility and Screen Recording permissions, and decide the next step once access is granted; nothing is retried automatically"),
+            Some("app_blocked" | "invalid_argument" | "background_only_unsupported") => ("stop", "Stop this request; check the app's limits or background mode, or fix the options, before deciding the next step"),
+            _ => ("observe", "Observe the current state first and confirm whether the action ran before deciding the next step; nothing is retried automatically"),
         };
         let action_reported = !response["result"]["action"].is_null();
         response["result"]["recovery"] = json!({
@@ -532,21 +532,21 @@ mod tests {
     }
     #[test]
     fn filtered_output_preserves_indexes_and_reports_omissions() {
-        let r = execute(request("getAppState", json!({"match":"保存","limit":1})), |_| Ok(snapshot("App=x\nWindow: 保存\n\n0 window\n\t17 button 保存\n\t28 button 另存保存\nThe focused UI element is 17 button 保存."))).unwrap();
-        assert_eq!(r["result"]["snapshot"]["treeText"], "\t17 button 保存");
+        let r = execute(request("getAppState", json!({"match":"Save","limit":1})), |_| Ok(snapshot("App=x\nWindow: Save\n\n0 window\n\t17 button Save\n\t28 button Save As\nThe focused UI element is 17 button Save."))).unwrap();
+        assert_eq!(r["result"]["snapshot"]["treeText"], "\t17 button Save");
         assert_eq!(r["result"]["snapshot"]["view"]["matched"], 2);
         assert_eq!(r["result"]["snapshot"]["view"]["shown"], 1);
     }
-    const FORM: &str = "App=x\nWindow: 表单\n\n0 standard window 表单\n\t1 group 账号\n\t\t2 text field 邮箱\n\t\t3 radio button 个人\n\t\t4 button 保存\n\t5 group 页脚\n\t\t6 button 保存草稿\n\t\t7 link 帮助\nThe focused UI element is 2 text field 邮箱.";
+    const FORM: &str = "App=x\nWindow: Form\n\n0 standard window Form\n\t1 group Account\n\t\t2 text field Email\n\t\t3 radio button Personal\n\t\t4 button Save\n\t5 group Footer\n\t\t6 button Save Draft\n\t\t7 link Help\nThe focused UI element is 2 text field Email.";
     fn view(params: Value) -> Value { execute(request("getAppState", params), |_| Ok(snapshot(FORM))).unwrap()["result"]["snapshot"].clone() }
     #[test]
     fn role_filter_keeps_only_controls_of_the_named_types() {
         let s = view(json!({"role":"button"}));
-        assert_eq!(s["treeText"], "\t\t3 radio button 个人\n\t\t4 button 保存\n\t\t6 button 保存草稿");
+        assert_eq!(s["treeText"], "\t\t3 radio button Personal\n\t\t4 button Save\n\t\t6 button Save Draft");
         let r = execute(request("getAppState", json!({"role":"button"})), |_| Ok(snapshot("0 window\n\t1 close button\n\t2 full screen button\n\t3 decrement arrow button\n\t4 text button"))).unwrap();
         assert_eq!(r["result"]["snapshot"]["view"]["matched"], 3);
         let s = view(json!({"role":"text field, link"}));
-        assert_eq!(s["treeText"], "\t\t2 text field 邮箱\n\t\t7 link 帮助");
+        assert_eq!(s["treeText"], "\t\t2 text field Email\n\t\t7 link Help");
         assert_eq!(s["view"]["matched"], 2);
         // A label that merely contains the word is not that type.
         let r = execute(request("getAppState", json!({"role":"link"})), |_| Ok(snapshot("0 window\n\t1 button copy link\n\t2 link Docs"))).unwrap();
@@ -555,21 +555,21 @@ mod tests {
     #[test]
     fn within_reads_only_one_controls_subtree() {
         let s = view(json!({"within":5}));
-        assert_eq!(s["treeText"], "\t5 group 页脚\n\t\t6 button 保存草稿\n\t\t7 link 帮助");
-        let s = view(json!({"within":1,"match":"保存"}));
-        assert_eq!(s["treeText"], "\t\t4 button 保存");
+        assert_eq!(s["treeText"], "\t5 group Footer\n\t\t6 button Save Draft\n\t\t7 link Help");
+        let s = view(json!({"within":1,"match":"Save"}));
+        assert_eq!(s["treeText"], "\t\t4 button Save");
         let s = view(json!({"within":99}));
         assert_eq!(s["treeText"], "");
         assert_eq!(s["view"]["withinFound"], false);
     }
     #[test]
     fn ancestors_show_where_each_match_sits_without_counting_as_matches() {
-        let s = view(json!({"match":"保存","ancestors":true}));
-        assert_eq!(s["treeText"], "0 standard window 表单\n\t1 group 账号\n\t\t4 button 保存\n\t5 group 页脚\n\t\t6 button 保存草稿");
+        let s = view(json!({"match":"Save","ancestors":true}));
+        assert_eq!(s["treeText"], "0 standard window Form\n\t1 group Account\n\t\t4 button Save\n\t5 group Footer\n\t\t6 button Save Draft");
         assert_eq!(s["view"]["matched"], 2);
         assert_eq!(s["view"]["ancestorsShown"], 3);
-        let s = view(json!({"match":"保存","ancestors":true,"limit":1}));
-        assert_eq!(s["treeText"], "0 standard window 表单\n\t1 group 账号\n\t\t4 button 保存");
+        let s = view(json!({"match":"Save","ancestors":true,"limit":1}));
+        assert_eq!(s["treeText"], "0 standard window Form\n\t1 group Account\n\t\t4 button Save");
         assert_eq!(s["view"]["omitted"], 1);
     }
     #[test]

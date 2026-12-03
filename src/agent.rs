@@ -1,4 +1,4 @@
-//! agent 文件：`<BCA_HOME>/agents/<name>.json`，原子写入；命名规则。
+//! Agent files: `<BCA_HOME>/agents/<name>.json`, written atomically; naming rules.
 
 use crate::status::Status;
 use serde::{Deserialize, Serialize};
@@ -83,8 +83,8 @@ pub struct Agent {
 }
 
 impl Agent {
-    /// 显示用状态：用 tmux 窗格校正（窗格没了或已死 → 已退出）。
-    /// 「其他」类命令没有 hook，启动中就当运行中。
+    /// The status to show, corrected by the tmux pane (pane gone or dead -> exited).
+    /// "Other" commands have no hook, so starting counts as running.
     pub fn effective_status(&self, panes: &HashMap<String, PaneInfo>) -> Status {
         // Left by a launch that died before its session existed: nothing runs, and Resume should be offered.
         if abandoned(self) {
@@ -114,8 +114,9 @@ impl Agent {
     }
 }
 
-/// 刚开或刚恢复时写到窗格 `@bca_status` 上的状态（标签栏圆点用）。
-/// 「其他」类命令没有 hook，之后不会再有人改它，所以直接标运行中，和侧栏的 `effective_status` 一致。
+/// The status written to the pane's `@bca_status` when it is just started or resumed (for the tab bar dots).
+/// "Other" commands have no hook and nothing changes it later, so it is marked running, as the sidebar's
+/// `effective_status` does.
 pub fn initial_tab_status(kind: Kind) -> Status {
     match kind {
         Kind::Other => Status::Running,
@@ -124,7 +125,7 @@ pub fn initial_tab_status(kind: Kind) -> Status {
     }
 }
 
-/// tmux 里一个窗格现在的样子。agent 在哪一页，永远以这里的 `window_id` 为准，不看 agent 文件里存的。
+/// A tmux pane as it is now. Which page an agent is on always follows this `window_id`, never the one in its file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PaneInfo {
     pub dead: bool,
@@ -147,7 +148,8 @@ fn agents_dir() -> PathBuf {
     bca_home().join("agents")
 }
 
-/// 名字只留 `[A-Za-z0-9._-]`，其他换成 `-`；连续的 `-` 合并，开头的 `-`、`.` 和结尾的 `-` 去掉，空了用 `agent`。
+/// Names keep only `[A-Za-z0-9._-]`, anything else becomes `-`; runs of `-` merge, a leading `-` or `.` and a
+/// trailing `-` are dropped, and an empty name becomes `agent`.
 /// The result always passes `is_safe_name`.
 pub fn sanitize_name(raw: &str) -> String {
     let mut out = String::new();
@@ -162,7 +164,7 @@ pub fn sanitize_name(raw: &str) -> String {
     if trimmed.is_empty() { "agent".to_string() } else { trimmed.to_string() }
 }
 
-/// `<agent>-<目录名>`，与已有名字重名就加 `-2`、`-3`……
+/// `<agent>-<folder name>`; when taken, `-2`, `-3`, … is added.
 /// A name also counts as taken when its tmux session name (`app_session::session_name`, which turns `.` into `_`) is
 /// another name's: `claude-my.proj` and `claude-my_proj` would share one session.
 pub fn make_name(command: &str, cwd: &Path, taken: &[String]) -> String {
@@ -177,7 +179,7 @@ pub fn make_name(command: &str, cwd: &Path, taken: &[String]) -> String {
     (2..)
         .map(|n| format!("{base}-{n}"))
         .find(free)
-        .expect("无限序列一定有空位")
+        .expect("an endless sequence always has a free name")
 }
 
 /// The one rule for an agent name, wherever it comes from (a hook's `BCA_ID`, the app, the command line, a record
@@ -194,10 +196,7 @@ pub fn check_name(name: &str) -> Res<()> {
     if is_safe_name(name) {
         Ok(())
     } else {
-        Err(crate::trf!(
-            "{name:?} 不是合法的对话名：只能用字母、数字、.、_、-，且不能以 . 或 - 开头",
-            "{name:?} is not a valid conversation name: only letters, digits, ., _ and -, not starting with . or -"
-        ))
+        Err(format!("{name:?} is not a valid conversation name: only letters, digits, ., _ and -, not starting with . or -"))
     }
 }
 
@@ -213,8 +212,8 @@ pub(crate) fn lock_in(dir: &Path) -> Res<fs::File> {
         .truncate(false)
         .write(true)
         .open(dir.join(".lock"))
-        .map_err(|e| crate::trf!("打开 {} 的锁失败: {e}", "Opening the lock of {} failed: {e}", dir.display()))?;
-    file.lock().map_err(|e| crate::trf!("锁 {} 失败: {e}", "Locking {} failed: {e}", dir.display()))?;
+        .map_err(|e| format!("Opening the lock of {} failed: {e}", dir.display()))?;
+    file.lock().map_err(|e| format!("Locking {} failed: {e}", dir.display()))?;
     Ok(file)
 }
 
@@ -224,11 +223,11 @@ pub(crate) fn lock_in(dir: &Path) -> Res<fs::File> {
 /// between the two: every hook of every agent waits here.
 pub fn lock() -> Res<fs::File> {
     let dir = agents_dir();
-    fs::create_dir_all(&dir).map_err(|e| crate::trf!("创建 {} 失败: {e}", "Creating {} failed: {e}", dir.display()))?;
+    fs::create_dir_all(&dir).map_err(|e| format!("Creating {} failed: {e}", dir.display()))?;
     lock_in(&dir)
 }
 
-/// 先写临时文件再 rename，读的人不会读到半个文件。
+/// Writes a temporary file and renames it, so a reader never sees half a file.
 pub fn save(agent: &Agent) -> Res<()> {
     check_name(&agent.name)?;
     save_in(&agents_dir(), agent)
@@ -236,11 +235,11 @@ pub fn save(agent: &Agent) -> Res<()> {
 
 fn save_in(dir: &Path, agent: &Agent) -> Res<()> {
     let dest = dir.join(format!("{}.json", agent.name));
-    fs::create_dir_all(dir).map_err(|e| crate::trf!("创建 {} 失败: {e}", "Creating {} failed: {e}", dir.display()))?;
-    let text = serde_json::to_string_pretty(agent).map_err(|e| crate::trf!("序列化失败: {e}", "Serializing failed: {e}"))?;
+    fs::create_dir_all(dir).map_err(|e| format!("Creating {} failed: {e}", dir.display()))?;
+    let text = serde_json::to_string_pretty(agent).map_err(|e| format!("Serializing failed: {e}"))?;
     // A temporary file of its own per save: two threads of one process saving the same record once shared
     // `.<name>.<pid>.tmp`, so one could rename the other's half-written file into place.
-    crate::app_session::write_atomic(&dest, &text).map_err(|e| crate::trf!("写 {} 失败: {e}", "Writing {} failed: {e}", dest.display()))
+    crate::app_session::write_atomic(&dest, &text).map_err(|e| format!("Writing {} failed: {e}", dest.display()))
 }
 
 /// Like `save`, but only when no record of that name exists yet; `Ok(false)` when one does. The whole file
@@ -248,18 +247,18 @@ fn save_in(dir: &Path, agent: &Agent) -> Res<()> {
 pub fn save_new(agent: &Agent) -> Res<bool> {
     let dest = agent_path(&agent.name)?;
     let dir = agents_dir();
-    fs::create_dir_all(&dir).map_err(|e| crate::trf!("创建 {} 失败: {e}", "Creating {} failed: {e}", dir.display()))?;
-    let text = serde_json::to_string_pretty(agent).map_err(|e| crate::trf!("序列化失败: {e}", "Serializing failed: {e}"))?;
+    fs::create_dir_all(&dir).map_err(|e| format!("Creating {} failed: {e}", dir.display()))?;
+    let text = serde_json::to_string_pretty(agent).map_err(|e| format!("Serializing failed: {e}"))?;
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let tmp = dir.join(format!(".{}.{}.{seq}.new.tmp", agent.name, std::process::id()));
-    fs::write(&tmp, text).map_err(|e| crate::trf!("写 {} 失败: {e}", "Writing {} failed: {e}", tmp.display()))?;
+    fs::write(&tmp, text).map_err(|e| format!("Writing {} failed: {e}", tmp.display()))?;
     let linked = fs::hard_link(&tmp, &dest);
     let _ = fs::remove_file(&tmp);
     match linked {
         Ok(()) => Ok(true),
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
-        Err(e) => Err(crate::trf!("建 {} 失败: {e}", "Creating {} failed: {e}", dest.display())),
+        Err(e) => Err(format!("Creating {} failed: {e}", dest.display())),
     }
 }
 
@@ -303,7 +302,7 @@ impl Launch {
     /// Waits for any other launch of this agent (a create or a Resume) to finish first.
     pub fn begin(name: &str) -> Res<Launch> {
         let (path, file) = Self::open(name)?;
-        file.lock().map_err(|e| crate::trf!("锁 {} 失败: {e}", "Locking {} failed: {e}", path.display()))?;
+        file.lock().map_err(|e| format!("Locking {} failed: {e}", path.display()))?;
         Ok(Launch { _file: file })
     }
 
@@ -313,17 +312,17 @@ impl Launch {
         match file.try_lock() {
             Ok(()) => Ok(Some(Launch { _file: file })),
             Err(fs::TryLockError::WouldBlock) => Ok(None),
-            Err(fs::TryLockError::Error(e)) => Err(crate::trf!("锁 {} 失败: {e}", "Locking {} failed: {e}", path.display())),
+            Err(fs::TryLockError::Error(e)) => Err(format!("Locking {} failed: {e}", path.display())),
         }
     }
 
     fn open(name: &str) -> Res<(PathBuf, fs::File)> {
         check_name(name)?;
         let dir = agents_dir();
-        fs::create_dir_all(&dir).map_err(|e| crate::trf!("创建 {} 失败: {e}", "Creating {} failed: {e}", dir.display()))?;
+        fs::create_dir_all(&dir).map_err(|e| format!("Creating {} failed: {e}", dir.display()))?;
         let path = launch_lock_path(name);
         let file = fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path)
-            .map_err(|e| crate::trf!("打开 {} 失败: {e}", "Opening {} failed: {e}", path.display()))?;
+            .map_err(|e| format!("Opening {} failed: {e}", path.display()))?;
         Ok((path, file))
     }
 }
@@ -363,15 +362,15 @@ pub fn release(reserved: &Agent) -> Res<()> {
     }
 }
 
-/// 文件不存在返回 `Ok(None)`。
+/// `Ok(None)` when the file does not exist.
 pub fn load(name: &str) -> Res<Option<Agent>> {
     let path = agent_path(name)?;
     match fs::read_to_string(&path) {
         Ok(text) => serde_json::from_str(&text)
             .map(Some)
-            .map_err(|e| crate::trf!("{} 格式不对: {e}", "{} is malformed: {e}", path.display())),
+            .map_err(|e| format!("{} is malformed: {e}", path.display())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(crate::trf!("读 {} 失败: {e}", "Reading {} failed: {e}", path.display())),
+        Err(e) => Err(format!("Reading {} failed: {e}", path.display())),
     }
 }
 
@@ -379,11 +378,11 @@ pub fn remove(name: &str) -> Res<()> {
     match fs::remove_file(agent_path(name)?) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(crate::trf!("删 {name} 失败: {e}", "Deleting {name} failed: {e}")),
+        Err(e) => Err(format!("Deleting {name} failed: {e}")),
     }
 }
 
-/// 读全部 agent。坏文件不让整个列表失败，单独返回问题描述。
+/// Reads every agent. A bad file does not fail the whole list; its problem is returned separately.
 pub fn list() -> (Vec<Agent>, Vec<String>) {
     let dir = agents_dir();
     let Ok(entries) = fs::read_dir(&dir) else {
@@ -401,22 +400,18 @@ pub fn list() -> (Vec<Agent>, Vec<String>) {
         match fs::read_to_string(&path) {
             Ok(text) => match serde_json::from_str::<Agent>(&text) {
                 // A record whose name is not one BC Agents makes would be joined into paths and tmux commands: left out.
-                Ok(agent) if !is_safe_name(&agent.name) => problems.push(crate::trf!(
-                    "{} 里的名字 {:?} 不合法，已跳过",
-                    "{} names the conversation {:?}, which is not a valid name; skipped",
-                    path.display(),
-                    agent.name
-                )),
+                Ok(agent) if !is_safe_name(&agent.name) => problems.push(format!("{} names the conversation {:?}, which is not a valid name; skipped", path.display(),
+                    agent.name)),
                 Ok(agent) => agents.push(agent),
-                Err(e) => problems.push(crate::trf!("{} 格式不对: {e}", "{} is malformed: {e}", path.display())),
+                Err(e) => problems.push(format!("{} is malformed: {e}", path.display())),
             },
-            Err(e) => problems.push(crate::trf!("读 {} 失败: {e}", "Reading {} failed: {e}", path.display())),
+            Err(e) => problems.push(format!("Reading {} failed: {e}", path.display())),
         }
     }
     (agents, problems)
 }
 
-/// 排序用的一行：agent + 校正后的状态 + 它的窗格此刻所在的窗口（窗格没了就是 None）。
+/// A row to sort: the agent, its corrected status and the window its pane is in now (None when the pane is gone).
 #[derive(Clone, Debug)]
 pub struct Entry {
     pub agent: Agent,
@@ -424,14 +419,15 @@ pub struct Entry {
     pub window: Option<String>,
 }
 
-/// Within 等你回复, a question to the user comes before a finished turn, as in the app's 在等你: the hook's
+/// Within needs reply, a question to the user comes before a finished turn, as in the app's waiting list: the hook's
 /// `waiting_for` (the question asked, or the reply's closing line) ends on a question mark.
 fn asks_question(agent: &Agent, status: Status) -> bool {
-    let end = |text: &str| text.trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '*' | '_' | '`' | '~' | ')' | '）')).ends_with(['?', '？']);
+    let end = |text: &str| text.trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '*' | '_' | '`' | '~' | ')')).ends_with('?');
     status == Status::NeedsReply && agent.waiting_for.as_deref().is_some_and(end)
 }
 
-/// 等你批准 → 等你回复（先问题、后做完的）→ 运行中 → 启动中/空闲 → 已退出；同组内等得最久的在上。
+/// Needs approval -> needs reply (questions, then finished turns) -> running -> starting/idle -> exited; within a
+/// group, the longest waiting first.
 pub fn sorted_entries(agents: Vec<Agent>, panes: &HashMap<String, PaneInfo>) -> Vec<Entry> {
     let mut entries: Vec<Entry> = agents
         .into_iter()
@@ -618,9 +614,9 @@ mod tests {
     fn a_question_comes_before_an_older_finished_turn() {
         // `bca jump` goes to the first one: the question blocks on the user, the result can wait.
         let mut asking = sample("asking", Status::NeedsReply, 50, "%1");
-        asking.waiting_for = Some("**要我现在合并吗？**".into());
+        asking.waiting_for = Some("**Shall I merge it now?**".into());
         let mut done = sample("done", Status::NeedsReply, 10, "%2");
-        done.waiting_for = Some("改好了。".into());
+        done.waiting_for = Some("Fixed.".into());
         let mut quoted = sample("example", Status::NeedsReply, 20, "%3");
         quoted.waiting_for = Some("Which option do you prefer?".into());
         let approve = sample("approve", Status::NeedsApproval, 99, "%4");
@@ -691,7 +687,7 @@ mod tests {
 
     #[test]
     fn entry_window_comes_from_tmux_not_from_the_stored_id() {
-        // 文件里存的是 @1（开窗时的页），但窗格已经被并排到 @7 了
+        // The file says @1 (the page it opened on), but the pane has since been moved beside @7
         let a = sample("moved", Status::Running, 1, "%1");
         assert_eq!(a.window_id.as_deref(), Some("@1"));
         let mut panes = live(&["%1"]);

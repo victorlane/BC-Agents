@@ -16,25 +16,8 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-const GUIDE: &str = "bca find — 按用户的描述找本机文件，列出候选（只读，不打开、不复制）
 
-用法:
-  bca find [关键词 ...] [--kind 类型] [--since 时间] [--from 来源] [--limit N] [--json]
-
-  关键词      文件名里都要出现的词，不分大小写，例如 简版、报价、Screenshot
-  --kind      图片 image | pdf | 文档 doc | 表格 sheet | 幻灯片 slide | 视频 video | 音频 audio | 压缩包 archive，
-              也可直接写扩展名（docx、png）；多个用逗号分开
-  --since     最近多久：30m、36h、7d，或日期 2026-11-20（本机时间零点起）
-  --from      只查这些来源，逗号分开：sent（拖进 BC Agents 的文件、贴进 Codex 的图）、wechat（微信收到的文件和视频）、
-              downloads（下载文件夹）、spotlight（系统索引，需给关键词）。默认全部
-  --limit     最多列几条，默认 20
-
-用户说“我发给你的那张图”“之前那份简版 PDF”“微信里这周收到的文件”时，先把描述换成上面的条件再查，
-例如：bca find --from sent --kind image --since 2d、bca find 简版 --kind pdf,doc、bca find --from wechat --since 7d。
-结果按时间从新到旧；同一文件可能在多个来源各出现一次（比如拖进 BC Agents 的副本和原件）。
-微信只能看到收到的文件本身，看不出来自哪个聊天；聊天归属仍要在微信里核对。";
-
-const GUIDE_EN: &str = "bca find — find files on this Mac from the user's description and list candidates (read-only: nothing is opened or copied)
+const GUIDE: &str = "bca find — find files on this Mac from the user's description and list candidates (read-only: nothing is opened or copied)
 
 usage:
   bca find [keyword ...] [--kind kind] [--since time] [--from source] [--limit N] [--json]
@@ -81,17 +64,17 @@ impl Source {
     fn parse(s: &str) -> Res<Source> {
         match s {
             "sent" => Ok(Source::Sent),
-            "wechat" | "微信" => Ok(Source::Wechat),
-            "downloads" | "下载" => Ok(Source::Downloads),
+            "wechat" => Ok(Source::Wechat),
+            "downloads" => Ok(Source::Downloads),
             "spotlight" => Ok(Source::Spotlight),
-            other => Err(crate::trf!("不认识的来源 {other:?}：可用 sent、wechat、downloads、spotlight", "Unknown source {other:?}: use sent, wechat, downloads or spotlight")),
+            other => Err(format!("Unknown source {other:?}: use sent, wechat, downloads or spotlight")),
         }
     }
     fn label(self) -> &'static str {
         match self {
-            Source::Sent => crate::lang::tr("发给Agent", "Sent"),
-            Source::Wechat => crate::lang::tr("微信", "WeChat"),
-            Source::Downloads => crate::lang::tr("下载", "Downloads"),
+            Source::Sent => "Sent",
+            Source::Wechat => "WeChat",
+            Source::Downloads => "Downloads",
             Source::Spotlight => "Spotlight",
         }
     }
@@ -114,14 +97,14 @@ struct Roots {
 
 fn kind_exts(kind: &str) -> Vec<String> {
     let list: &[&str] = match kind {
-        "图片" | "image" | "img" | "截图" => &["png", "jpg", "jpeg", "gif", "heic", "webp", "bmp", "tiff"],
+        "image" | "img" => &["png", "jpg", "jpeg", "gif", "heic", "webp", "bmp", "tiff"],
         "pdf" => &["pdf"],
-        "文档" | "doc" | "word" => &["doc", "docx", "pages", "rtf", "md", "txt", "odt"],
-        "表格" | "sheet" | "excel" => &["xls", "xlsx", "csv", "numbers", "ods"],
-        "幻灯片" | "slide" | "ppt" => &["ppt", "pptx", "key", "odp"],
-        "视频" | "video" => &["mp4", "mov", "m4v", "avi", "mkv", "webm"],
-        "音频" | "audio" => &["mp3", "m4a", "wav", "aac", "amr", "flac", "ogg", "opus", "silk"],
-        "压缩包" | "archive" => &["zip", "rar", "7z", "tar", "gz", "tgz"],
+        "doc" | "word" => &["doc", "docx", "pages", "rtf", "md", "txt", "odt"],
+        "sheet" | "excel" => &["xls", "xlsx", "csv", "numbers", "ods"],
+        "slide" | "ppt" => &["ppt", "pptx", "key", "odp"],
+        "video" => &["mp4", "mov", "m4v", "avi", "mkv", "webm"],
+        "audio" => &["mp3", "m4a", "wav", "aac", "amr", "flac", "ogg", "opus", "silk"],
+        "archive" => &["zip", "rar", "7z", "tar", "gz", "tgz"],
         ext => return vec![ext.trim_start_matches('.').to_lowercase()],
     };
     list.iter().map(|s| s.to_string()).collect()
@@ -129,7 +112,7 @@ fn kind_exts(kind: &str) -> Vec<String> {
 
 /// `30m`, `36h`, `7d`, or a local date `2026-11-20`, as an absolute epoch second.
 fn parse_since(text: &str, now: i64) -> Res<i64> {
-    let bad = || crate::trf!("看不懂时间 {text:?}：用 30m、36h、7d 或 2026-11-20", "Cannot read the time {text:?}: use 30m, 36h, 7d or 2026-11-20");
+    let bad = || format!("Cannot read the time {text:?}: use 30m, 36h, 7d or 2026-11-20");
     if let Some((num, unit)) = text.char_indices().last().map(|(i, c)| (&text[..i], c))
         && let (Ok(n), Some(secs)) = (num.parse::<i64>(), match unit { 'm' => Some(60), 'h' => Some(3600), 'd' => Some(86_400), _ => None })
     {
@@ -149,7 +132,7 @@ fn parse(args: &[String], now: i64) -> Res<Query> {
     let mut q = Query { limit: 20, ..Query::default() };
     let mut it = args.iter();
     while let Some(a) = it.next() {
-        let mut value = |name: &str| it.next().cloned().ok_or(crate::trf!("{name} 后面要跟一个值", "{name} needs a value"));
+        let mut value = |name: &str| it.next().cloned().ok_or(format!("{name} needs a value"));
         match a.as_str() {
             "--kind" => {
                 for k in value("--kind")?.split(',').map(str::trim).filter(|k| !k.is_empty()) {
@@ -163,9 +146,9 @@ fn parse(args: &[String], now: i64) -> Res<Query> {
                     if !q.from.contains(&s) { q.from.push(s); }
                 }
             }
-            "--limit" => q.limit = value("--limit")?.parse().ok().filter(|n| *n > 0).ok_or(crate::lang::tr("--limit 要一个正整数", "--limit needs a positive integer"))?,
+            "--limit" => q.limit = value("--limit")?.parse().ok().filter(|n| *n > 0).ok_or("--limit needs a positive integer")?,
             "--json" => q.json = true,
-            flag if flag.starts_with("--") => return Err(crate::trf!("不认识的选项 {flag}；运行 bca find help 看用法", "Unknown option {flag}; run bca find help for usage")),
+            flag if flag.starts_with("--") => return Err(format!("Unknown option {flag}; run bca find help for usage")),
             word => q.words.push(word.to_lowercase()),
         }
     }
@@ -285,7 +268,7 @@ fn spotlight(roots: &Roots, q: &Query, out: &mut Vec<Found>) -> Option<String> {
         match child.try_wait() {
             Ok(Some(_)) => break,
             Ok(None) if start.elapsed() < SPOTLIGHT_TIMEOUT => thread::sleep(Duration::from_millis(50)),
-            _ => { let _ = child.kill(); let _ = child.wait(); return Some(crate::lang::tr("Spotlight 超过 10 秒没有返回，已跳过", "Spotlight gave no answer within 10 seconds; skipped").into()); }
+            _ => { let _ = child.kill(); let _ = child.wait(); return Some("Spotlight gave no answer within 10 seconds; skipped".into()); }
         }
     }
     let text = reader.join().unwrap_or_default();
@@ -306,7 +289,7 @@ fn search(roots: &Roots, q: &Query) -> (Vec<Found>, Vec<String>) {
     for &s in &q.from {
         if s == Source::Spotlight {
             if q.words.is_empty() {
-                if q.from.len() == 1 { notes.push(crate::lang::tr("Spotlight 需要至少一个关键词", "Spotlight needs at least one keyword").into()); }
+                if q.from.len() == 1 { notes.push("Spotlight needs at least one keyword".into()); }
             } else if let Some(n) = spotlight(roots, q, &mut out) {
                 notes.push(n);
             }
@@ -348,12 +331,12 @@ fn size(bytes: u64) -> String {
 
 pub fn run(args: &[String]) -> Res<()> {
     if matches!(args.first().map(String::as_str), Some("help" | "-h" | "--help" | "guide")) {
-        println!("{}", crate::lang::tr(GUIDE, GUIDE_EN));
+        println!("{}", GUIDE);
         return Ok(());
     }
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
     let q = parse(args, now)?;
-    let home = PathBuf::from(std::env::var("HOME").map_err(|_| crate::lang::tr("没有 HOME 环境变量", "HOME is not set"))?);
+    let home = PathBuf::from(std::env::var("HOME").map_err(|_| "HOME is not set")?);
     let bca_home = std::env::var("BCA_HOME").ok().filter(|v| !v.is_empty()).map(PathBuf::from)
         .unwrap_or_else(|| home.join(".bca/app"));
     let (found, notes) = search(&Roots { home, bca_home }, &q);
@@ -365,13 +348,13 @@ pub fn run(args: &[String]) -> Res<()> {
     }
     for n in &notes { eprintln!("{n}"); }
     if shown.is_empty() {
-        println!("{}", crate::lang::tr("没有找到。可以少给一个关键词、放宽 --since，或换 --from 来源。", "Nothing found. Try one keyword fewer, a wider --since, or another --from source."));
+        println!("Nothing found. Try one keyword fewer, a wider --since, or another --from source.");
         return Ok(());
     }
     for f in &shown {
         println!("{}  {:<9} {:>7}  {}", local_time(f.time), f.source.label(), size(f.bytes), f.path);
     }
-    if total > shown.len() { println!("{}", crate::trf!("另有 {} 个，加关键词或 --limit 看更多。", "{} more; add keywords or raise --limit to see them.", total - shown.len())); }
+    if total > shown.len() { println!("{} more; add keywords or raise --limit to see them.", total - shown.len()); }
     Ok(())
 }
 
@@ -422,8 +405,8 @@ mod tests {
 
     #[test]
     fn kinds_words_and_sources_parse() {
-        let q = parse(&args("简版 --kind pdf,文档 --from wechat,sent --limit 5"), 0).unwrap();
-        assert_eq!(q.words, vec!["简版"]);
+        let q = parse(&args("summary --kind pdf,doc --from wechat,sent --limit 5"), 0).unwrap();
+        assert_eq!(q.words, vec!["summary"]);
         assert!(q.exts.contains(&"pdf".into()) && q.exts.contains(&"docx".into()));
         assert_eq!(q.from, vec![Source::Wechat, Source::Sent]);
         assert_eq!(q.limit, 5);
@@ -434,10 +417,10 @@ mod tests {
 
     #[test]
     fn matching_needs_every_word_and_the_kind() {
-        let q = parse(&args("PLTR 简版 --kind pdf"), 0).unwrap();
-        assert!(matches(&q, "1794993140-PLTR-中国企业对标简版-新.pdf"));
-        assert!(!matches(&q, "PLTR-简版.docx"));
-        assert!(!matches(&q, "PLTR-完整版.pdf"));
+        let q = parse(&args("PLTR summary --kind pdf"), 0).unwrap();
+        assert!(matches(&q, "1794993140-PLTR-peer-comparison-summary-new.pdf"));
+        assert!(!matches(&q, "PLTR-summary.docx"));
+        assert!(!matches(&q, "PLTR-full.pdf"));
     }
 
     #[test]
@@ -445,25 +428,25 @@ mod tests {
         let home = temp("home");
         let bca = home.join(".bca/app");
         let sent_at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64 - 3_600;
-        touch(&bca.join(format!("drops/{sent_at}-报价单.pdf")), 30 * 86_400); // old original, sent an hour ago
-        touch(&bca.join("drops/1000000000-很久以前.png"), 10);
+        touch(&bca.join(format!("drops/{sent_at}-quote.pdf")), 30 * 86_400); // old original, sent an hour ago
+        touch(&bca.join("drops/1000000000-long-ago.png"), 10);
         let wx = home.join("Library/Containers/com.tencent.xinWeChat/Data/Documents/xwechat_files/wxid_a/msg");
-        touch(&wx.join("file/2026-11/修改意见.docx"), 2 * 86_400);
+        touch(&wx.join("file/2026-11/review-notes.docx"), 2 * 86_400);
         touch(&wx.join("video/2026-11/abc.mp4"), 86_400);
         touch(&wx.join("video/2026-11/abc_thumb.jpg"), 86_400);
         touch(&wx.join("video/2026-11/abc.jpg"), 86_400);
         touch(&wx.join("video/2026-11/photo.jpg"), 3 * 86_400);
-        touch(&wx.join("file/2026-10/旧文件.pdf"), 40 * 86_400);
+        touch(&wx.join("file/2026-10/old-file.pdf"), 40 * 86_400);
         let roots = Roots { home: home.clone(), bca_home: bca };
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64;
 
         let (sent, _) = search(&roots, &parse(&args("--from sent --since 1d"), now).unwrap());
         assert_eq!(sent.len(), 1);
-        assert!(sent[0].path.ends_with("报价单.pdf") && sent[0].time == sent_at);
+        assert!(sent[0].path.ends_with("quote.pdf") && sent[0].time == sent_at);
 
         let (wechat, _) = search(&roots, &parse(&args("--from wechat --since 7d"), now).unwrap());
         let names: Vec<&str> = wechat.iter().map(|f| f.path.rsplit(['/', std::path::MAIN_SEPARATOR]).next().unwrap()).collect();
-        assert_eq!(names, vec!["abc.mp4", "修改意见.docx", "photo.jpg"], "newest first; video previews and old files left out");
+        assert_eq!(names, vec!["abc.mp4", "review-notes.docx", "photo.jpg"], "newest first; video previews and old files left out");
         fs::remove_dir_all(&home).unwrap();
     }
 

@@ -63,24 +63,16 @@ pub const MAX_TEXT: usize = 16 * 1024;
 /// Longest message typed into a composer as it is; anything longer, or with a line break, goes by file.
 const TYPED_LIMIT: usize = 200;
 
-fn pointer(text: &str, file: &Path) -> Res<String> {
-    pointer_in(text, file, crate::lang::english())
-}
-
-/// The one-line pointer in either language. It stays under `TYPED_LIMIT` (it is typed into the composer and
+/// The one-line pointer to a saved long message. It stays under `TYPED_LIMIT` (it is typed into the composer and
 /// matched there): the quoted start of the message gets what the note and the path leave, up to 60 characters.
 /// A path too long even for the bare note gets a shorter note; one too long for that is refused, before anything
 /// is stored, rather than typing an oversized line.
-fn pointer_in(text: &str, file: &Path, english: bool) -> Res<String> {
+fn pointer(text: &str, file: &Path) -> Res<String> {
     let first = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
     let path = file.display();
-    let notes = if english {
-        [format!("… (full text: {path}; read it first)"), format!("… (full text: {path})")]
-    } else {
-        [format!("…（全文在 {path}，先读完再处理）"), format!("…（全文 {path}）")]
-    };
+    let notes = [format!("… (full text: {path}; read it first)"), format!("… (full text: {path})")];
     let Some(note) = notes.into_iter().find(|n| n.chars().count() + 1 < TYPED_LIMIT) else {
-        return Err(crate::trf!("消息的存放路径太长，没法在输入框里指向它：{path}", "The path to the saved message is too long to point at from the input box: {path}"));
+        return Err(format!("The path to the saved message is too long to point at from the input box: {path}"));
     };
     let room = (TYPED_LIMIT - 1 - note.chars().count()).min(60);
     let head: String = first.chars().take(room).collect();
@@ -89,7 +81,7 @@ fn pointer_in(text: &str, file: &Path, english: bool) -> Res<String> {
 
 /// Where a long message is saved, relative to its conversation's inbox: `<id>.md` as before for an id of up to 24
 /// characters; a longer id gets a short name (its first 16 characters and a hash of the whole) in `full/`, so the
-/// path, and with it the pointer, stays short (`pointer_in`). Ids cannot contain `/`, so nothing in `full/` can be
+/// path, and with it the pointer, stays short (`pointer`). Ids cannot contain `/`, so nothing in `full/` can be
 /// another message's `<id>.md`. Read back through `Input::full_text`.
 fn body_file(id: &str) -> PathBuf {
     if id.len() <= 24 {
@@ -988,25 +980,21 @@ mod tests {
     }
 
     #[test]
-    fn the_pointer_fits_the_typed_limit_in_both_languages() {
+    fn the_pointer_fits_the_typed_limit() {
         let long = format!("Please review the release notes for 0.4.12 and check every link. {}", "detail ".repeat(100));
         let file = Path::new("/Users/someone/.bca/app/inbox/codex-nalu-dev/full/tell-13549-1796106239871254000.md");
-        for english in [false, true] {
-            let p = pointer_in(&long, file, english).unwrap();
-            assert!(p.chars().count() < TYPED_LIMIT, "{} characters: {p}", p.chars().count());
-            assert!(p.starts_with("Please review") && p.contains(&*file.to_string_lossy()), "{p}");
-        }
-        assert!(pointer_in(&long, file, true).unwrap().ends_with("; read it first)"));
-        // The reviewer's case: a 178-character path. Both languages still fit, with the shorter note if needed.
+        let p = pointer(&long, file).unwrap();
+        assert!(p.chars().count() < TYPED_LIMIT, "{} characters: {p}", p.chars().count());
+        assert!(p.starts_with("Please review") && p.contains(&*file.to_string_lossy()), "{p}");
+        assert!(p.ends_with("; read it first)"));
+        // The reviewer's case: a 178-character path still fits, with the shorter note if needed.
         let deep = PathBuf::from(format!("/Users/someone/{}/inbox/codex-nalu-dev/{}.md", "x".repeat(78), "y".repeat(60)));
         assert_eq!(deep.to_string_lossy().chars().count(), 178);
-        for english in [false, true] {
-            let p = pointer_in(&long, &deep, english).unwrap();
-            assert!(p.chars().count() < TYPED_LIMIT && p.contains(&*deep.to_string_lossy()), "{} characters: {p}", p.chars().count());
-        }
+        let p = pointer(&long, &deep).unwrap();
+        assert!(p.chars().count() < TYPED_LIMIT && p.contains(&*deep.to_string_lossy()), "{} characters: {p}", p.chars().count());
         // A path no note can fit is refused rather than stored oversized.
         let too_deep = PathBuf::from(format!("/{}.md", "z".repeat(200)));
-        assert!(pointer_in(&long, &too_deep, true).is_err() && pointer_in(&long, &too_deep, false).is_err());
+        assert!(pointer(&long, &too_deep).is_err());
     }
 
     #[test]
@@ -1345,18 +1333,18 @@ mod tests {
             "name":"demo", "kind":"claude", "command":"claude", "status":"idle", "status_since":10, "cwd":"/work", "created_at":10,
             "session_id":"session", "pane_id":"%1"
         })).unwrap();
-        let long = format!("（组长转来）第一行要点\n{}", "细节".repeat(300));
+        let long = format!("(forwarded by the lead) key point first\n{}", "detail ".repeat(300));
         let row = enqueue(&home, &agent, "long", &long, None, None).unwrap();
         assert!(!row.text.contains('\n') && row.text.chars().count() < 200, "{}", row.text);
-        assert!(row.text.starts_with("（组长转来）第一行要点…") && row.text.contains("long.md"), "{}", row.text);
+        assert!(row.text.starts_with("(forwarded by the lead) key point first…") && row.text.contains("long.md"), "{}", row.text);
         assert_eq!(original_text(&row).unwrap(), long);
         // Re-sending the same id and text is the same message, not a conflict.
         assert_eq!(enqueue(&home, &agent, "long", &long, None, None).unwrap().text, row.text);
-        assert!(enqueue(&home, &agent, "long", "别的话", None, None).is_err());
+        assert!(enqueue(&home, &agent, "long", "something else", None, None).is_err());
         let screen = format!("❯ {}\n───\n  ⏵⏵ bypass permissions on", row.text);
         assert!(composer_contains(Kind::Claude, &screen, &row.text));
-        let short = enqueue(&home, &agent, "short", "（组长转来）测完告诉我", None, None).unwrap();
-        assert_eq!((short.text.as_str(), short.full_text.is_none()), ("（组长转来）测完告诉我", true));
+        let short = enqueue(&home, &agent, "short", "(forwarded by the lead) tell me when tested", None, None).unwrap();
+        assert_eq!((short.text.as_str(), short.full_text.is_none()), ("(forwarded by the lead) tell me when tested", true));
         fs::remove_dir_all(home).unwrap();
     }
     #[test]
@@ -1392,27 +1380,27 @@ mod tests {
         let rule = "─".repeat(40);
         assert!(composer_empty(
             Kind::Claude,
-            &format!("⏺ 每分钟最多 60 次。\n{rule}\n❯ \n{rule}\n  ⏵⏵ bypass permissions on (shift+tab to cycle) · ← 1 agent")
+            &format!("⏺ At most 60 per minute.\n{rule}\n❯ \n{rule}\n  ⏵⏵ bypass permissions on (shift+tab to cycle) · ← 1 agent")
         ));
         assert!(composer_empty(
             Kind::Codex,
-            "› Ask Codex to do anything\n\n  GPT-6.2-Sol xhigh · ~/work/a-long-folder-name-that-\n  wraps · 标题\n  ← for agents · ? for shortcuts      ⚠ 3 warnings · f2 to view"
+            "› Ask Codex to do anything\n\n  GPT-6.2-Sol xhigh · ~/work/a-long-folder-name-that-\n  wraps · title\n  ← for agents · ? for shortcuts      ⚠ 3 warnings · f2 to view"
         ));
-        assert!(!composer_empty(Kind::Claude, &format!("{rule}\n❯ \n  第二行草稿\n{rule}\n  ⏵⏵ bypass permissions on")));
-        assert!(!composer_empty(Kind::Claude, &format!("{rule}\n❯ 写到一半\n{rule}\n  ⏵⏵ bypass permissions on")));
+        assert!(!composer_empty(Kind::Claude, &format!("{rule}\n❯ \n  second-line draft\n{rule}\n  ⏵⏵ bypass permissions on")));
+        assert!(!composer_empty(Kind::Claude, &format!("{rule}\n❯ half-written\n{rule}\n  ⏵⏵ bypass permissions on")));
         assert!(composer_contains(
             Kind::Claude,
-            &format!("{rule}\n❯ 这个任务的终点、重点和清单在 /h/goals/t-1.md。动手前\n  先读它\n{rule}\n  ⏵⏵ bypass permissions on"),
-            "这个任务的终点、重点和清单在 /h/goals/t-1.md。动手前先读它"
+            &format!("{rule}\n❯ This task's goal, focus and checklist are in /h/goals/t-1.md. Read it before\n  you start\n{rule}\n  ⏵⏵ bypass permissions on"),
+            "This task's goal, focus and checklist are in /h/goals/t-1.md. Read it before you start"
         ));
-        assert!(!composer_contains(Kind::Claude, &format!("{rule}\n❯ 别的话\n{rule}\n  ⏵⏵ bypass"), "要送的话"));
+        assert!(!composer_contains(Kind::Claude, &format!("{rule}\n❯ something else\n{rule}\n  ⏵⏵ bypass"), "the message to send"));
         // Captured with colours: a suggested next message (Claude) and the placeholder (Codex) are drawn dim and
         // are not input; typed text is not dim, whatever colour it has.
-        assert!(composer_empty(Kind::Claude, &format!("{rule}\n\x1b[39m❯\u{a0}\x1b[2m确认\x1b[0m\n{rule}\n  ⏵⏵ bypass permissions on")));
+        assert!(composer_empty(Kind::Claude, &format!("{rule}\n\x1b[39m❯\u{a0}\x1b[2mconfirm\x1b[0m\n{rule}\n  ⏵⏵ bypass permissions on")));
         assert!(composer_empty(Kind::Codex, "\x1b[1m›\x1b[0m \x1b[2mAsk Codex to do anything\x1b[0m\n\n  \x1b[2mGPT-6.2-Sol xhigh\x1b[0m"));
-        assert!(!composer_empty(Kind::Claude, &format!("{rule}\n\x1b[39m❯\u{a0}确认\x1b[0m\n{rule}\n  ⏵⏵ bypass permissions on")));
-        assert!(!composer_empty(Kind::Claude, &format!("{rule}\n❯\u{a0}\x1b[38;2;200;200;200m写到一半\x1b[0m\n{rule}")));
-        assert!(!composer_empty(Kind::Claude, &format!("{rule}\n❯\u{a0}\x1b[2m建议\x1b[22m又打了字\x1b[0m\n{rule}")));
+        assert!(!composer_empty(Kind::Claude, &format!("{rule}\n\x1b[39m❯\u{a0}confirm\x1b[0m\n{rule}\n  ⏵⏵ bypass permissions on")));
+        assert!(!composer_empty(Kind::Claude, &format!("{rule}\n❯\u{a0}\x1b[38;2;200;200;200mhalf-written\x1b[0m\n{rule}")));
+        assert!(!composer_empty(Kind::Claude, &format!("{rule}\n❯\u{a0}\x1b[2msuggestion\x1b[22m then typed\x1b[0m\n{rule}")));
         // NO_COLOR=1: the suggestion is plain text; the cursor at its start tells it from a draft.
         let plain = format!("{rule}\n❯\u{a0}continue\n{rule}\n  ⏵⏵ bypass permissions on");
         assert!(composer_empty_at(Kind::Claude, &plain, Some((2, 1))));
@@ -1420,7 +1408,7 @@ mod tests {
         assert!(!composer_empty_at(Kind::Claude, &plain, None));
         assert!(!composer_empty_at(Kind::Claude, &format!("{rule}\n❯\u{a0}continue\n  second line\n{rule}"), Some((2, 1))));
         // With colour on, a normal-coloured word stays a draft wherever the cursor is.
-        assert!(!composer_empty_at(Kind::Claude, &format!("{rule}\n\x1b[39m❯\u{a0}确认\x1b[0m\n{rule}"), Some((2, 1))));
+        assert!(!composer_empty_at(Kind::Claude, &format!("{rule}\n\x1b[39m❯\u{a0}confirm\x1b[0m\n{rule}"), Some((2, 1))));
         for screen in [
             "› my unfinished draft",
             "›\n  second line draft\nGPT-6",

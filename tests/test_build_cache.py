@@ -34,7 +34,7 @@ class BuildCacheTests(unittest.TestCase):
         return subprocess.check_output(['git', '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', *args], cwd=self.root, stderr=subprocess.DEVNULL, text=True).strip()
 
     def command(self, *args, cwd=None, ok=True):
-        self.assertTrue(SCRIPT.is_file(), '缺少可复用、可回收的构建入口')
+        self.assertTrue(SCRIPT.is_file(), 'missing the reusable, reclaimable build entry point')
         out = subprocess.run([sys.executable, str(SCRIPT), *args], cwd=cwd or self.root, capture_output=True, text=True, timeout=15)
         if ok:
             self.assertEqual(out.returncode, 0, out.stderr)
