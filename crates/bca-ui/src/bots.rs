@@ -71,6 +71,8 @@ pub struct BotsPage {
     roles: HashMap<&'static str, (String, Option<String>)>,
     running: HashMap<String, Option<String>>,
     kinds: std::collections::BTreeMap<String, String>,
+    /// Built-in roles the user deleted (`ui.json`).
+    hidden_roles: Vec<String>,
     date: Entity<InputState>,
     editing: Option<EditBot>,
     /// The sidebar's projects, for a custom bot's project.
@@ -94,7 +96,8 @@ impl BotsPage {
     pub fn new(core: Arc<AppCore>, agents: Vec<(String, String)>, projects: Vec<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let today = bca_app_core::daily::today();
         let date = cx.new(|cx| InputState::new(window, cx).default_value(today).placeholder("YYYY-MM-DD"));
-        let kinds = crate::settings::load(&core.cfg.home).kinds;
+        let settings = crate::settings::load(&core.cfg.home);
+        let (kinds, hidden_roles) = (settings.kinds, settings.hidden_roles);
         let mut page = BotsPage {
             core,
             agents,
@@ -102,6 +105,7 @@ impl BotsPage {
             roles: HashMap::new(),
             running: HashMap::new(),
             kinds,
+            hidden_roles,
             date,
             editing: None,
             projects,
@@ -314,6 +318,31 @@ impl BotsPage {
     }
 
     /// Runs `change` off the UI thread, then reads again.
+    /// Deletes (`hidden`) or restores a built-in role's card. The Daily Analysis takes its automation with it.
+    fn set_role_hidden(&mut self, role: Role, hidden: bool, cx: &mut Context<Self>) {
+        if let Err(e) = crate::settings::set_role_hidden(&self.core.cfg.home, role.key(), hidden) {
+            self.error = Some(e.into());
+        }
+        self.hidden_roles.retain(|r| r != role.key());
+        if hidden {
+            self.hidden_roles.push(role.key().to_string());
+        }
+        if role == Role::Daily {
+            self.change(cx, move |core| {
+                if hidden {
+                    core.automation_remove(automation::DAILY_ID).or_else(|e| if e.starts_with("No automation") { Ok(()) } else { Err(e) })
+                } else {
+                    core.automation_restore_builtins()
+                }
+            });
+        }
+        cx.notify();
+    }
+
+    fn role_hidden(&self, role: Role) -> bool {
+        self.hidden_roles.iter().any(|r| r == role.key())
+    }
+
     fn change(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&AppCore) -> Result<(), String> + Send + 'static) {
         let core = self.core.clone();
         self.error = None;
@@ -694,6 +723,14 @@ impl BotsPage {
                         !self.busy,
                         cx,
                         cx.listener(move |p, _, _, cx| p.open_role(role, cx)),
+                    ))
+                    .child(page::button(
+                        SharedString::from(format!("delete-{}", role.key())),
+                        "Delete",
+                        Look::Danger,
+                        true,
+                        cx,
+                        cx.listener(move |p, _, _, cx| p.set_role_hidden(role, true, cx)),
                     )),
             );
         if running.is_none() {
@@ -811,23 +848,24 @@ impl Render for BotsPage {
         if let Some(n) = self.note.clone() {
             body = body.child(page::note(n, cx));
         }
-        body = body
-            .child(page::section("Project Manager", cx))
-            .child(self.role_card(
+        if !self.role_hidden(Role::Pm) {
+            body = body.child(page::section("Project Manager", cx)).child(self.role_card(
                 Role::Pm,
                 "Project Manager",
                 "Watches every conversation for you: what's waiting, what's running, where each task stands. Passes messages on when you ask.",
                 "briefcase",
                 cx,
-            ))
-            .child(page::section("Daily Analysis", cx))
-            .child(self.role_card(
+            ));
+        }
+        if !self.role_hidden(Role::Daily) {
+            body = body.child(page::section("Daily Analysis", cx)).child(self.role_card(
                 Role::Daily,
                 "Daily Analysis",
                 "Sums up each project's progress and blockers for a day; security, cloud machine and usage reports need their sources set up.",
                 "calendar-check",
                 cx,
             ));
+        }
         body = body.child(page::section("Custom Bots", cx)).child(
             h_flex()
                 .gap(px(8.))
@@ -850,6 +888,12 @@ impl Render for BotsPage {
             for bot in others {
                 body = body.child(self.bot_card(bot, cx));
             }
+        }
+        if !self.hidden_roles.is_empty() {
+            body = body.child(page::button("roles-restore", "Restore Built-ins", Look::Plain, true, cx, cx.listener(|p, _, _, cx| {
+                p.set_role_hidden(Role::Pm, false, cx);
+                p.set_role_hidden(Role::Daily, false, cx);
+            })));
         }
         let sheet = self.bot_editor.as_ref().map(|e| self.bot_sheet(e, cx));
         div().relative().size_full().child(body).when_some(sheet, |d, s| d.child(s))

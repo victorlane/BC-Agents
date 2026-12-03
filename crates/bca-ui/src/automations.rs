@@ -51,6 +51,8 @@ pub struct AutomationsPage {
     history: Option<(String, Vec<RunState>)>,
     editor: Option<Editor>,
     running: Vec<String>,
+    /// A built-in automation was deleted, so Restore Built-ins shows.
+    builtins_removed: bool,
     note: Option<SharedString>,
     error: Option<SharedString>,
 }
@@ -59,7 +61,7 @@ impl EventEmitter<PageEvent> for AutomationsPage {}
 
 impl AutomationsPage {
     pub fn new(core: Arc<AppCore>, projects: Vec<String>, cx: &mut Context<Self>) -> Self {
-        let mut page = AutomationsPage { core, projects, machines: Vec::new(), list: Vec::new(), urls: Default::default(), history: None, editor: None, running: Vec::new(), note: None, error: None };
+        let mut page = AutomationsPage { core, projects, machines: Vec::new(), list: Vec::new(), urls: Default::default(), history: None, editor: None, running: Vec::new(), builtins_removed: false, note: None, error: None };
         page.reload(cx);
         runform::follow(&page.core, cx, Self::reload);
         page
@@ -91,7 +93,7 @@ impl AutomationsPage {
                             _ => None,
                         })
                         .collect();
-                    (list, history, core.machine_names(), urls)
+                    (list, history, core.machine_names(), urls, core.automation_builtins_removed())
                 })
                 .await;
             let Some(this) = this.upgrade() else { return };
@@ -105,6 +107,7 @@ impl AutomationsPage {
                 }
                 p.machines = read.2;
                 p.urls = read.3;
+                p.builtins_removed = read.4;
                 cx.notify();
             });
         })
@@ -306,12 +309,12 @@ impl AutomationsPage {
                     let i = id.clone();
                     page::button(key("history"), "History", Look::Plain, true, cx, cx.listener(move |p, _, _, cx| p.toggle_history(i.clone(), cx)))
                 })
-                .when(!def.builtin, |r| {
+                .child({
                     let i = id.clone();
-                    r.child(page::button(key("delete"), "Delete", Look::Danger, true, cx, cx.listener(move |p, _, _, cx| {
+                    page::button(key("delete"), "Delete", Look::Danger, true, cx, cx.listener(move |p, _, _, cx| {
                         let i = i.clone();
                         p.change(cx, move |core| core.automation_remove(&i));
-                    })))
+                    }))
                 }),
         );
         let next = match s.next {
@@ -479,6 +482,11 @@ impl Render for AutomationsPage {
         );
         for s in &self.list {
             body = body.child(self.row(s, cx));
+        }
+        if self.builtins_removed {
+            body = body.child(page::button("auto-restore", "Restore Built-ins", Look::Plain, true, cx, cx.listener(|p, _, _, cx| {
+                p.change(cx, |core| core.automation_restore_builtins());
+            })));
         }
         let sheet = self.editor.as_ref().map(|e| self.editor_sheet(e, cx));
         div().relative().size_full().child(body).when_some(sheet, |d, s| d.child(s))

@@ -398,6 +398,9 @@ pub fn split_words(text: &str) -> Vec<String> {
 struct File {
     #[serde(default)]
     automations: Vec<Automation>,
+    /// Built-in automations the user deleted; they are not made again until restored.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    removed_builtins: Vec<String>,
 }
 
 fn file_path(home: &Path) -> PathBuf {
@@ -477,11 +480,11 @@ fn launch_agents_dir() -> PathBuf {
 /// The automations, the built-in ones first (made on first use).
 pub fn load(home: &Path) -> Res<Vec<Automation>> {
     let mut file = read_file(home)?;
-    if !file.automations.iter().any(|a| a.id == DAILY_ID) {
+    if !file.automations.iter().any(|a| a.id == DAILY_ID) && !file.removed_builtins.iter().any(|id| id == DAILY_ID) {
         file.automations.insert(0, daily_builtin(&launch_agents_dir()));
         let _held = lock(home)?;
         let mut current = read_file(home)?;
-        if !current.automations.iter().any(|a| a.id == DAILY_ID) {
+        if !current.automations.iter().any(|a| a.id == DAILY_ID) && !current.removed_builtins.iter().any(|id| id == DAILY_ID) {
             current.automations.insert(0, file.automations[0].clone());
             write_file(home, &current)?;
         }
@@ -546,11 +549,27 @@ pub fn remove(home: &Path, id: &str) -> Res<()> {
     let _held = lock(home)?;
     let mut file = read_file(home)?;
     let found = file.automations.iter().find(|a| a.id == id).ok_or_else(|| format!("No automation {id}"))?;
-    if found.builtin {
-        return Err(format!("{} is built in: disable it instead", found.name));
+    if found.builtin && !file.removed_builtins.iter().any(|r| r == id) {
+        file.removed_builtins.push(id.to_string());
     }
     file.automations.retain(|a| a.id != id);
     write_file(home, &file)
+}
+
+/// Whether any built-in automation was deleted.
+pub fn builtins_removed(home: &Path) -> Res<bool> {
+    Ok(!read_file(home)?.removed_builtins.is_empty())
+}
+
+/// Brings back the deleted built-in automations (off, as when first made).
+pub fn restore_builtins(home: &Path) -> Res<()> {
+    {
+        let _held = lock(home)?;
+        let mut file = read_file(home)?;
+        file.removed_builtins.clear();
+        write_file(home, &file)?;
+    }
+    load(home).map(|_| ())
 }
 
 // ---- Runs ------------------------------------------------------------------------------------------------------
@@ -1036,11 +1055,17 @@ mod tests {
     }
 
     #[test]
-    fn automations_are_saved_checked_and_built_ins_cannot_be_removed() {
+    fn automations_are_saved_checked_and_built_ins_stay_removed_until_restored() {
         let home = temp_home("store");
         let listed = load(&home).unwrap();
         assert_eq!(listed[0].id, DAILY_ID);
-        assert!(remove(&home, DAILY_ID).unwrap_err().contains("built in"));
+        assert!(!builtins_removed(&home).unwrap());
+        remove(&home, DAILY_ID).unwrap();
+        assert!(load(&home).unwrap().iter().all(|a| a.id != DAILY_ID));
+        assert!(builtins_removed(&home).unwrap());
+        restore_builtins(&home).unwrap();
+        assert_eq!(load(&home).unwrap()[0].id, DAILY_ID);
+        assert!(!builtins_removed(&home).unwrap());
         let project = home.to_string_lossy().into_owned();
         let new = |name: &str| Automation {
             name: name.into(),

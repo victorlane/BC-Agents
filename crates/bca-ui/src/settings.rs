@@ -17,6 +17,18 @@ pub struct UiSettings {
     pub appearance: Appearance,
     /// Which agent each pinned role (`pm`, `daily`) and bot (`bot:<id>`) runs; asked the first time.
     pub kinds: std::collections::BTreeMap<String, String>,
+    /// Built-in roles (`pm`, `daily`) deleted from the Bots page; Restore Built-ins brings them back.
+    pub hidden_roles: Vec<String>,
+}
+
+/// Hides (`hidden`) or shows a built-in role on the Bots page.
+pub fn set_role_hidden(home: &Path, role: &str, hidden: bool) -> Result<(), String> {
+    let mut settings = load(home);
+    settings.hidden_roles.retain(|r| r != role);
+    if hidden {
+        settings.hidden_roles.push(role.to_string());
+    }
+    save(home, &settings)
 }
 
 /// Remembers the agent a role or bot runs.

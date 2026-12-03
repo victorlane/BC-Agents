@@ -386,8 +386,24 @@ impl AppCore {
         Ok(saved)
     }
 
+    /// Deletes automation `id`, or custom bot `bot:<name>`. A built-in one stays deleted until restored.
     pub fn automation_remove(&self, id: &str) -> Result<(), String> {
-        automation::remove(&self.cfg.home, id)?;
+        match id.strip_prefix("bot:") {
+            Some(name) => bot::remove(&self.cfg.home, name)?,
+            None => automation::remove(&self.cfg.home, id)?,
+        }
+        self.bus.emit(Event::Automations);
+        Ok(())
+    }
+
+    /// Whether a built-in automation was deleted (so Restore Built-ins has something to do).
+    pub fn automation_builtins_removed(&self) -> bool {
+        automation::builtins_removed(&self.cfg.home).unwrap_or(false)
+    }
+
+    /// Brings back the deleted built-in automations.
+    pub fn automation_restore_builtins(&self) -> Result<(), String> {
+        automation::restore_builtins(&self.cfg.home)?;
         self.bus.emit(Event::Automations);
         Ok(())
     }
