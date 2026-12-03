@@ -74,15 +74,15 @@ def run_sequence(provider, cli, pid, root, env, session, call=run_command):
         return int(match[1])
     try:
         windows = invoke('windows', 'list-windows')['windows']
-        window = next(w['id'] for w in windows if w['title'] == 'BC Agents Computer Use 测试窗口')
+        window = next(w['id'] for w in windows if w['title'] == 'BC Agents Computer Use Test Window')
         before = invoke('observe-before', 'get-app-state', '--window-id', window)['snapshot']['treeText']
-        assert '点击次数：0' in before, 'fixture did not start at zero'
-        invoke('increment', 'click', '--window-id', window, '--element-index', element(before, 'button', '增加计数'))
+        assert 'Clicks: 0' in before, 'fixture did not start at zero'
+        invoke('increment', 'click', '--window-id', window, '--element-index', element(before, 'button', 'Increment'))
         clicked = invoke('observe-count', 'get-app-state', '--window-id', window)['snapshot']['treeText']
-        assert '点击次数：1' in clicked, 'count did not become one'
-        invoke('set-value', 'set-value', '--window-id', window, '--element-index', element(clicked, 'text field', '测试输入框'), '--value', '中文对照')
+        assert 'Clicks: 1' in clicked, 'count did not become one'
+        invoke('set-value', 'set-value', '--window-id', window, '--element-index', element(clicked, 'text field', 'Test field'), '--value', 'Ünïcödé value')
         changed = invoke('observe-value', 'get-app-state', '--window-id', window)['snapshot']['treeText']
-        assert '中文对照' in changed, 'Chinese value not observed'
+        assert 'Ünïcödé value' in changed, 'non-ASCII value not observed'
         status, message, failed_stage = 'passed', None, None
     except (RuntimeError, AssertionError, KeyError, StopIteration, TypeError) as exc:
         status, message, failed_stage = 'failed', str(exc), stage

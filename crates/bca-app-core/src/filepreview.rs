@@ -237,8 +237,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("bca-filepreview-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let md = dir.join("a.md");
-        std::fs::write(&md, "# 标题\n\n- x\n").unwrap();
-        assert_eq!(load(md.to_str().unwrap()).unwrap(), Preview::Markdown("# 标题\n\n- x\n".into()));
+        std::fs::write(&md, "# Title\n\n- x\n").unwrap();
+        assert_eq!(load(md.to_str().unwrap()).unwrap(), Preview::Markdown("# Title\n\n- x\n".into()));
         let other = dir.join("NOTES");
         std::fs::write(&other, "plain").unwrap();
         assert_eq!(load(other.to_str().unwrap()).unwrap(), Preview::Text("plain".into()));

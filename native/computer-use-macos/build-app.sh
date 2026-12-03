@@ -23,7 +23,7 @@ cat > "$app_dir/Contents/Info.plist" <<'PLIST'
 <key>CFBundleIconFile</key><string>icon.icns</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
-<key>NSScreenCaptureUsageDescription</key><string>让 BC Agents 中的 Agent 查看你指定的应用窗口。</string>
+<key>NSScreenCaptureUsageDescription</key><string>Lets agents in BC Agents see the app windows you choose.</string>
 </dict></plist>
 PLIST
 # A fixed identity keeps macOS permissions across rebuilds; see scripts/local-signing.sh.

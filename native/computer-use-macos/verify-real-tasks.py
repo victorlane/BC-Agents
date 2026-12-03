@@ -90,8 +90,8 @@ threading.Thread(target=server.serve_forever, daemon=True).start()
 def finder_task():
     folder = root / ('Finder-' + root.name)
     folder.mkdir()
-    old = folder / '改名前.txt'
-    new = folder / '改名完成.txt'
+    old = folder / 'before-rename.txt'
+    new = folder / 'renamed.txt'
     old.write_text('BC Agents real Finder task\n')
     subprocess.run(['open', '-R', str(old)], check=True, timeout=10)
     main = await_window('com.apple.finder', folder.name)

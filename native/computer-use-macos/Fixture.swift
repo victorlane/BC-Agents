@@ -4,11 +4,11 @@ import AppKit
 @MainActor
 final class Fixture: NSObject, NSApplicationDelegate {
     var window: NSWindow!
-    let countLabel = NSTextField(labelWithString: "点击次数：0")
+    let countLabel = NSTextField(labelWithString: "Clicks: 0")
     var count = 0
     var otherWindow: NSWindow?
     var resultWindow: NSWindow?
-    let delayedButton = NSButton(title: "延迟完成", target: nil, action: nil)
+    let delayedButton = NSButton(title: "Finish Later", target: nil, action: nil)
     let observationMode = ProcessInfo.processInfo.environment["BCA_FIXTURE_OBSERVATION"] == "1"
     let windowControlsMode = ProcessInfo.processInfo.environment["BCA_FIXTURE_WINDOW_CONTROLS"] == "1"
     let visibility = ProcessInfo.processInfo.environment["BCA_FIXTURE_VISIBILITY"]
@@ -17,19 +17,19 @@ final class Fixture: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         window = NSWindow(contentRect: NSRect(x: 80, y: 120, width: 460, height: 240),
                           styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
-        window.title = "BC Agents Computer Use 测试窗口"
-        let button = NSButton(title: "增加计数", target: self, action: #selector(increment))
+        window.title = "BC Agents Computer Use Test Window"
+        let button = NSButton(title: "Increment", target: self, action: #selector(increment))
         button.frame = NSRect(x: 24, y: 155, width: 120, height: 32)
         countLabel.frame = NSRect(x: 170, y: 160, width: 220, height: 24)
-        let field = NSTextField(string: "初始文字")
-        field.setAccessibilityLabel("测试输入框")
+        let field = NSTextField(string: "Initial text")
+        field.setAccessibilityLabel("Test field")
         field.frame = NSRect(x: 24, y: 90, width: 380, height: 28)
-        let note = NSTextField(labelWithString: "仅测试窗口，不读取或修改其他文件。")
+        let note = NSTextField(labelWithString: "Test window only; reads and changes no other files.")
         note.frame = NSRect(x: 24, y: 32, width: 410, height: 24)
         for view in [button, countLabel, field, note] { window.contentView!.addSubview(view) }
         if ProcessInfo.processInfo.environment["BCA_FIXTURE_INDEXED_TEXT"] == "1" {
-            let target = NSTextField(string: "目标初值")
-            target.setAccessibilityLabel("指定输入框")
+            let target = NSTextField(string: "Target initial")
+            target.setAccessibilityLabel("Target field")
             target.frame = NSRect(x: 24, y: 120, width: 380, height: 28)
             window.contentView!.addSubview(target)
             window.makeFirstResponder(field)
@@ -41,7 +41,7 @@ final class Fixture: NSObject, NSApplicationDelegate {
             window.makeFirstResponder(target)
         }
         if observationMode {
-            let close = NSButton(title: "关闭测试窗口", target: self, action: #selector(closeTestWindows))
+            let close = NSButton(title: "Close Test Windows", target: self, action: #selector(closeTestWindows))
             close.frame = NSRect(x: 24, y: 58, width: 140, height: 28)
             window.contentView!.addSubview(close)
             delayedButton.target = self
@@ -50,15 +50,15 @@ final class Fixture: NSObject, NSApplicationDelegate {
             delayedButton.isEnabled = !windowControlsMode
             window.contentView!.addSubview(delayedButton)
             if windowControlsMode {
-                let open = NSButton(title: "打开结果", target: self, action: #selector(openResult))
+                let open = NSButton(title: "Open Result", target: self, action: #selector(openResult))
                 open.frame = NSRect(x: 24, y: 190, width: 120, height: 32)
                 window.contentView!.addSubview(open)
             }
             let other = NSWindow(contentRect: NSRect(x: 600, y: 120, width: windowControlsMode ? 400 : 460, height: 240),
                                  styleMask: [.titled, .closable], backing: .buffered, defer: false)
-            other.title = "BC Agents Computer Use 另一个测试窗口"
+            other.title = "BC Agents Computer Use Other Test Window"
             other.isReleasedWhenClosed = false
-            let label = NSTextField(labelWithString: "另一个窗口，不接收主窗口的操作结果。")
+            let label = NSTextField(labelWithString: "Another window; it gets no results from the main window.")
             label.frame = NSRect(x: 24, y: 120, width: 400, height: 28)
             other.contentView!.addSubview(label)
             otherWindow = other
@@ -83,7 +83,7 @@ final class Fixture: NSObject, NSApplicationDelegate {
 
     @objc func increment() {
         count += 1
-        countLabel.stringValue = "点击次数：\(count)"
+        countLabel.stringValue = "Clicks: \(count)"
         if observationMode {
             recordCount()
             // The inventory sorts by size. Resize to make the index change
@@ -94,9 +94,9 @@ final class Fixture: NSObject, NSApplicationDelegate {
     }
 
     @objc func completeLater() {
-        countLabel.stringValue = "正在处理"
+        countLabel.stringValue = "Processing"
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
-            self?.countLabel.stringValue = "异步处理完成"
+            self?.countLabel.stringValue = "Async work done"
         }
     }
 
@@ -115,7 +115,7 @@ final class Fixture: NSObject, NSApplicationDelegate {
             delayedButton.isEnabled = true
             let result = NSWindow(contentRect: NSRect(x: 600, y: 380, width: 460, height: 240),
                                   styleMask: [.titled, .closable], backing: .buffered, defer: false)
-            result.title = "BC Agents Computer Use 另一个测试窗口"
+            result.title = "BC Agents Computer Use Other Test Window"
             result.orderBack(nil)
             resultWindow = result
         }
@@ -139,7 +139,7 @@ final class PasteTarget: NSView {
         self.init(frame: frame)
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
-        setAccessibilityLabel("粘贴目标")
+        setAccessibilityLabel("Paste target")
     }
     override var acceptsFirstResponder: Bool { true }
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -147,7 +147,7 @@ final class PasteTarget: NSView {
             return super.performKeyEquivalent(with: event)
         }
         pasted = NSPasteboard.general.string(forType: .string) ?? ""
-        setAccessibilityLabel("已粘贴：" + pasted)
+        setAccessibilityLabel("Pasted: " + pasted)
         return true
     }
 }

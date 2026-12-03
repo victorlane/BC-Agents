@@ -10,7 +10,7 @@ use std::time::Duration;
 pub const INPUT_WAIT: Duration = Duration::from_secs(5);
 
 pub fn not_taking_input() -> String {
-    crate::tr("终端没有在接收输入，这次的按键没有送出", "The terminal is not taking input; these keys were not sent").to_string()
+    "The terminal is not taking input; these keys were not sent".to_string()
 }
 
 /// One pane's input gate. Unlike a `MutexGuard`, the hold ([`GateHeld`]) can move to another thread, so a write that

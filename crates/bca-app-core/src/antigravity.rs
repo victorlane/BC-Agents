@@ -29,10 +29,10 @@ pub struct Bucket {
 }
 
 pub fn parse_report(text: &str, now: u64) -> Result<Usage, String> {
-    let invalid = || crate::tr("Antigravity 返回的额度报告无效", "Antigravity returned an invalid limits report").to_string();
+    let invalid = || "Antigravity returned an invalid limits report".to_string();
     let report: Value = serde_json::from_str(text).map_err(|_| invalid())?;
     if report["status"] != "SUCCESS" || report["command"]["name"] != "usage" {
-        return Err(crate::tr("未取得额度，请在 agy 中运行 /usage 检查登录状态", "No limits received; run /usage in agy to check sign-in").into());
+        return Err("No limits received; run /usage in agy to check sign-in".into());
     }
     let mut groups = Vec::new();
     for group in report.pointer("/command/data/groups").and_then(Value::as_array).ok_or_else(invalid)? {
@@ -53,7 +53,7 @@ pub fn parse_report(text: &str, now: u64) -> Result<Usage, String> {
         }
         if !buckets.is_empty() { groups.push(Group { name:name.into(), buckets }); }
     }
-    if groups.is_empty() { return Err(crate::tr("Antigravity 暂无可读取的额度", "Antigravity has no limits to read yet").into()); }
+    if groups.is_empty() { return Err("Antigravity has no limits to read yet".into()); }
     Ok(Usage { groups, updated_at:now, error:None })
 }
 
@@ -67,8 +67,8 @@ fn run_command(mut command: Command, timeout: Duration) -> Result<Vec<u8>, Strin
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     bca::platform::own_process_group(&mut command);
     let mut child = command.spawn().map_err(|e| if e.kind() == std::io::ErrorKind::NotFound {
-            crate::tr("未找到 agy，请先安装 Antigravity CLI", "agy not found; install the Antigravity CLI first").to_string()
-        } else { crate::tr("无法启动 Antigravity 读取", "Could not start reading Antigravity").to_string() })?;
+            "agy not found; install the Antigravity CLI first".to_string()
+        } else { "Could not start reading Antigravity".to_string() })?;
     let mut pipe = bca::platform::nonblocking(child.stdout.take().unwrap());
     let result = (|| {
         let start = Instant::now();
@@ -81,19 +81,19 @@ fn run_command(mut command: Command, timeout: Duration) -> Result<Vec<u8>, Strin
                     Ok(0) => break,
                     Ok(n) => {
                         bytes.extend_from_slice(&buffer[..n]);
-                        if bytes.len() > 1024*1024 { return Err(crate::tr("Antigravity 输出过大", "Antigravity output is too large").into()); }
+                        if bytes.len() > 1024*1024 { return Err("Antigravity output is too large".into()); }
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => break,
                     Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-                    Err(_) => return Err(crate::tr("无法读取 Antigravity 输出", "Could not read Antigravity output").into()),
+                    Err(_) => return Err("Could not read Antigravity output".into()),
                 }
             }
             if let Some(status) = status {
                 return if std::process::ExitStatus::success(&status) { Ok(bytes) }
-                    else { Err(crate::tr("读取失败，请在 agy 中检查登录与网络", "Read failed; check sign-in and network in agy").into()) };
+                    else { Err("Read failed; check sign-in and network in agy".into()) };
             }
-            status = child.try_wait().map_err(|_| crate::tr("无法读取 Antigravity 进程状态", "Could not read the Antigravity process status"))?;
-            if start.elapsed() >= timeout { return Err(crate::tr("Antigravity 读取超时", "Antigravity read timed out").into()); }
+            status = child.try_wait().map_err(|_| "Could not read the Antigravity process status")?;
+            if start.elapsed() >= timeout { return Err("Antigravity read timed out".into()); }
             if status.is_none() { std::thread::sleep(Duration::from_millis(50)); }
         }
     })();
@@ -109,16 +109,16 @@ impl Drop for ProbeDirectory {
 }
 
 fn probe_directory() -> Result<ProbeDirectory, String> {
-    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|_| crate::tr("系统时间无效", "Invalid system time"))?.as_nanos();
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|_| "Invalid system time")?.as_nanos();
     let directory = std::env::temp_dir().join(format!("bca-agy-{}-{stamp}",std::process::id()));
-    fs::create_dir(&directory).and_then(|_| bca::platform::set_mode(&directory, 0o700)).map_err(|_| crate::tr("无法创建额度读取临时目录", "Could not create a temporary folder for the limits check"))?;
+    fs::create_dir(&directory).and_then(|_| bca::platform::set_mode(&directory, 0o700)).map_err(|_| "Could not create a temporary folder for the limits check")?;
     let directory = ProbeDirectory(directory);
     // agy can open OAuth in a browser when its login expires. Passive polling must
     // report that failure instead of repeatedly opening login windows.
     for name in ["open","xdg-open"] {
         let path = directory.0.join(name);
         fs::write(&path,"#!/bin/sh\nexit 1\n").and_then(|_| bca::platform::set_mode(&path, 0o700))
-            .map_err(|_| crate::tr("无法准备额度读取", "Could not prepare the limits check"))?;
+            .map_err(|_| "Could not prepare the limits check")?;
     }
     Ok(directory)
 }
@@ -133,13 +133,13 @@ pub fn read_models() -> Result<String, String> {
     let mut command = passive_command(Path::new("agy"), &directory.0)?;
     command.arg("models");
     let bytes = run_command(command, Duration::from_secs(40))?;
-    String::from_utf8(bytes).map_err(|_| crate::tr("Antigravity 模型列表编码无效", "Invalid Antigravity model list encoding").into())
+    String::from_utf8(bytes).map_err(|_| "Invalid Antigravity model list encoding".into())
 }
 
 fn passive_command(cli: &Path, directory: &Path) -> Result<Command, String> {
     let mut paths = vec![directory.to_path_buf()];
     paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()));
-    let path = std::env::join_paths(paths).map_err(|_| crate::tr("无法设置 Antigravity 读取路径", "Could not set the Antigravity read path"))?;
+    let path = std::env::join_paths(paths).map_err(|_| "Could not set the Antigravity read path")?;
     let mut command = bca::platform::command(cli);
     command.current_dir(directory).env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
         .env("BROWSER", directory.join("open")).env("PATH", path);
@@ -150,13 +150,13 @@ fn read_with_cli(cli: &Path, directory: &Path) -> Result<Usage, String> {
     let mut version = passive_command(cli, directory)?; version.arg("--version");
     let bytes = run_command(version,Duration::from_secs(3))?;
     if !supports_report(&String::from_utf8_lossy(&bytes)) {
-        return Err(crate::tr("额度监测需要 agy 1.1.11 或更新版本", "Limits tracking needs agy 1.1.11 or later").into());
+        return Err("Limits tracking needs agy 1.1.11 or later".into());
     }
     let mut report = passive_command(cli, directory)?;
     report.args(["-p","/usage","--output-format","json","--print-timeout","30s"]);
     let bytes = run_command(report,Duration::from_secs(40))?;
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|_| crate::tr("系统时间无效", "Invalid system time"))?.as_secs();
-    parse_report(std::str::from_utf8(&bytes).map_err(|_| crate::tr("额度报告编码无效", "Invalid limits report encoding"))?,now)
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|_| "Invalid system time")?.as_secs();
+    parse_report(std::str::from_utf8(&bytes).map_err(|_| "Invalid limits report encoding")?,now)
 }
 
 #[cfg(all(test, unix))] // Unix fixtures: fake sh agents, file modes
@@ -221,10 +221,10 @@ mod tests {
     fn command_timeout_and_output_limit_are_bounded() {
         let mut slow = bca::platform::command("/bin/sh"); slow.args(["-c","sleep 5"]);
         let start = Instant::now();
-        assert_eq!(run_command(slow,Duration::from_millis(100)).unwrap_err(),"Antigravity 读取超时");
+        assert_eq!(run_command(slow,Duration::from_millis(100)).unwrap_err(),"Antigravity read timed out");
         assert!(start.elapsed() < Duration::from_secs(2));
         let mut huge = bca::platform::command("/usr/bin/head"); huge.args(["-c","1048577","/dev/zero"]);
-        assert_eq!(run_command(huge,Duration::from_secs(3)).unwrap_err(),"Antigravity 输出过大");
+        assert_eq!(run_command(huge,Duration::from_secs(3)).unwrap_err(),"Antigravity output is too large");
     }
 
     #[test]

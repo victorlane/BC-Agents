@@ -56,23 +56,23 @@ impl Status {
     /// The one line the settings show (`statusLabel` in remote.ts).
     pub fn label(&self) -> String {
         if !self.available {
-            return crate::tr("远程组件未安装", "Remote component not installed").into();
+            return "Remote component not installed".into();
         }
         if !self.running {
-            return if self.managed { crate::tr("服务恢复中", "Service recovering") } else { crate::tr("未启用", "Off") }.into();
+            return if self.managed { "Service recovering" } else { "Off" }.into();
         }
         if !self.compatible {
-            return crate::tr("服务需要更新", "Service needs an update").into();
+            return "Service needs an update".into();
         }
         if self.relay.is_none() {
-            return crate::tr("中继未配置", "Relay not set up").into();
+            return "Relay not set up".into();
         }
         match &self.status {
-            Some(s) if s.state == "online" => crate::tr("中继已连接", "Relay connected").into(),
+            Some(s) if s.state == "online" => "Relay connected".into(),
             Some(s) if s.state == "offline" => {
-                s.error.clone().unwrap_or_else(|| crate::tr("中继暂时离线", "Relay offline for now").into())
+                s.error.clone().unwrap_or_else(|| "Relay offline for now".into())
             }
-            _ => crate::tr("正在连接中继", "Connecting to relay").into(),
+            _ => "Connecting to relay".into(),
         }
     }
 
@@ -115,38 +115,34 @@ pub fn run(binary: &Path, web: &Path, action: &Value) -> Result<Value, String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| crate::trf!("无法启动远程组件：{e}", "Could not start the remote component: {e}"))?;
+        .map_err(|e| format!("Could not start the remote component: {e}"))?;
     // Credentials must never become process arguments or shell history.
     let written = child
         .stdin
         .take()
         .ok_or("no stdin")?
         .write_all(&serde_json::to_vec(action).map_err(|e| e.to_string())?)
-        .map_err(|e| crate::trf!("无法提交远程设置：{e}", "Could not submit the remote settings: {e}"));
+        .map_err(|e| format!("Could not submit the remote settings: {e}"));
     let output = child.wait_with_output().map_err(|e| e.to_string())?;
     written?;
     if !output.status.success() {
-        return Err(crate::trf!("远程操作失败：{}", "Remote action failed: {}", String::from_utf8_lossy(&output.stderr).trim()));
+        return Err(format!("Remote action failed: {}", String::from_utf8_lossy(&output.stderr).trim()));
     }
     serde_json::from_slice(&output.stdout)
-        .map_err(|_| crate::tr("远程组件返回了无效状态", "The remote component returned an invalid state").into())
+        .map_err(|_| "The remote component returned an invalid state".into())
 }
 
 /// The component of this build, or why there is none.
 fn control(action: Value) -> Result<Value, String> {
     let (binary, web) = runtime();
     if !binary.is_file() {
-        return Err(crate::tr(
-            "本版BC Agents缺少远程组件，请使用包含远程模块的安装包",
-            "This BC Agents build has no remote component; use a package that includes it",
-        )
-        .into());
+        return Err("This BC Agents build has no remote component; use a package that includes it".into());
     }
     run(&binary, &web, &action)
 }
 
 fn status_of(value: Value) -> Result<Status, String> {
-    serde_json::from_value(value).map_err(|_| crate::tr("远程组件返回了无效状态", "The remote component returned an invalid state").into())
+    serde_json::from_value(value).map_err(|_| "The remote component returned an invalid state".into())
 }
 
 pub fn status() -> Result<Status, String> {
@@ -170,7 +166,7 @@ pub fn configure(relay: &str, token: &str) -> Result<(), String> {
 
 pub fn pair() -> Result<Pair, String> {
     serde_json::from_value(control(serde_json::json!({"action": "pair"}))?)
-        .map_err(|_| crate::tr("远程组件返回了无效状态", "The remote component returned an invalid state").into())
+        .map_err(|_| "The remote component returned an invalid state".into())
 }
 
 pub fn approve(id: &str) -> Result<(), String> {
@@ -212,7 +208,7 @@ fn hex(value: &str, length: usize) -> bool {
 }
 
 pub fn validate(mac: &RemoteMac) -> Result<(), String> {
-    let url = url::Url::parse(&mac.relay).map_err(|_| crate::tr("远端地址无效", "Invalid remote address"))?;
+    let url = url::Url::parse(&mac.relay).map_err(|_| "Invalid remote address")?;
     let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
     if !(url.scheme() == "https" || (url.scheme() == "http" && local))
         || !url.username().is_empty()
@@ -227,7 +223,7 @@ pub fn validate(mac: &RemoteMac) -> Result<(), String> {
         || !hex(&mac.credential.id, 32)
         || !hex(&mac.credential.key, 64)
     {
-        return Err(crate::tr("远端连接资料无效，请重新配对", "The remote connection details are invalid; pair again").into());
+        return Err("The remote connection details are invalid; pair again".into());
     }
     Ok(())
 }
@@ -236,10 +232,10 @@ pub fn load(path: &Path) -> Result<Vec<RemoteMac>, String> {
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(crate::trf!("无法读取远端连接：{e}", "Could not read the remote connections: {e}")),
+        Err(e) => return Err(format!("Could not read the remote connections: {e}")),
     };
     let macs: Vec<RemoteMac> = serde_json::from_slice(&bytes)
-        .map_err(|_| crate::tr("远端连接资料损坏，请保留文件并检查", "The remote connection file is damaged; keep it and check it"))?;
+        .map_err(|_| "The remote connection file is damaged; keep it and check it")?;
     for mac in &macs {
         validate(mac)?;
     }
@@ -250,7 +246,7 @@ pub fn load(path: &Path) -> Result<Vec<RemoteMac>, String> {
 fn write(path: &Path, macs: &[RemoteMac]) -> Result<(), String> {
     let text = serde_json::to_string(macs).map_err(|e| e.to_string())?;
     bca::app_session::write_atomic_private(path, &text)
-        .map_err(|e| crate::trf!("无法保存远端连接：{e}", "Could not save the remote connections: {e}"))
+        .map_err(|e| format!("Could not save the remote connections: {e}"))
 }
 
 pub fn save(path: &Path, mac: RemoteMac) -> Result<(), String> {
@@ -293,7 +289,7 @@ mod tests {
 
     fn mac() -> RemoteMac {
         RemoteMac {
-            name: "加州 Mac".into(),
+            name: "California Mac".into(),
             relay: "https://relay.example".into(),
             host: "1".repeat(32),
             credential: Credential { id: "2".repeat(32), key: "3".repeat(64) },
@@ -311,10 +307,10 @@ mod tests {
         second.host = "4".repeat(32);
         save(&path, second).unwrap();
         let mut renamed = mac();
-        renamed.name = "美国 Mac".into();
+        renamed.name = "US Mac".into();
         save(&path, renamed).unwrap();
         assert_eq!(load(&path).unwrap().len(), 2);
-        assert_eq!(load(&path).unwrap()[0].name, "美国 Mac");
+        assert_eq!(load(&path).unwrap()[0].name, "US Mac");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -356,12 +352,12 @@ mod tests {
             "pending": [{"id": "p1", "name": "Tablet"}]
         }))
         .unwrap();
-        assert_eq!(s.label(), "中继已连接");
+        assert_eq!(s.label(), "Relay connected");
         assert_eq!(s.pending[0].name, "Tablet");
         assert!(s.active());
-        assert_eq!(Status::unavailable().label(), "远程组件未安装");
+        assert_eq!(Status::unavailable().label(), "Remote component not installed");
         let off = Status { available: true, compatible: true, ..Default::default() };
-        assert_eq!(off.label(), "未启用");
+        assert_eq!(off.label(), "Off");
         let offline = Status { status: Some(RelayState { state: "offline".into(), error: Some("dns".into()) }), relay: Some("x".into()), ..s };
         assert_eq!(offline.label(), "dns");
     }

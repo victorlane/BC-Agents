@@ -22,7 +22,7 @@ class CompareTests(unittest.TestCase):
         m = load()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            command = [sys.executable, '-c', 'import json,sys;print(json.dumps({"ok":False,"result":{"snapshot":{"treeText":"中文"}},"error":{"code":"refused"}}));print("detail",file=sys.stderr);sys.exit(3)']
+            command = [sys.executable, '-c', 'import json,sys;print(json.dumps({"ok":False,"result":{"snapshot":{"treeText":"naïve"}},"error":{"code":"refused"}}));print("detail",file=sys.stderr);sys.exit(3)']
             record = m.run_command(command, root, 'failed', {}, 2)
             self.assertEqual(record['exitCode'], 3)
             self.assertEqual(record['response']['error']['code'], 'refused')
@@ -45,10 +45,10 @@ class CompareTests(unittest.TestCase):
             calls.append(command)
             method = command[2]
             if method == 'list-windows':
-                response = {'ok':True,'result':{'windows':[{'id':42,'title':'BC Agents Computer Use 测试窗口'}]}}
+                response = {'ok':True,'result':{'windows':[{'id':42,'title':'BC Agents Computer Use Test Window'}]}}
             else:
-                text = '0 window\n1 button 增加计数\n2 text field (settable) 测试输入框\n3 text 点击次数：' + ('0' if name == 'observe-before' else '1')
-                if name == 'observe-value': text += '\n4 text 中文对照'
+                text = '0 window\n1 button Increment\n2 text field (settable) Test field\n3 text Clicks: ' + ('0' if name == 'observe-before' else '1')
+                if name == 'observe-value': text += '\n4 text Ünïcödé value'
                 response = {'ok':True,'result':{'snapshot':{'treeText':text,'window':{'id':42}}}}
             return {'response':response,'exitCode':0,'timedOut':False,'treeBytes':1,'elapsedMs':1}
         for provider in ['bca','orca']:

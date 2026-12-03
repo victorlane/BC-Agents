@@ -165,7 +165,7 @@ mod mac {
 
     pub fn send(agent: String, title: String, body: String, handlers: Handlers) -> Result<(), String> {
         if center().is_none() {
-            return Err(crate::tr("通知只在装好的 BC Agents.app 里能用（现在这份不在 App 包里运行）", "Notifications work only in an installed BC Agents.app (this copy is not running from an app bundle).").to_string());
+            return Err("Notifications work only in an installed BC Agents.app (this copy is not running from an app bundle).".to_string());
         }
         ensure_application()?;
         // One notification per agent: a newer state replaces the older one.
@@ -337,9 +337,9 @@ mod tests {
         let now = Instant::now();
         let mut registry = Registry::new();
         let mut delivered = Vec::new();
-        let a = registry.add("a", "A", "等你批准", now);
-        registry.add("b", "B", "答完了", now);
-        delivered.push(words("B", "答完了"));
+        let a = registry.add("a", "A", "Needs approval", now);
+        registry.add("b", "B", "Done", now);
+        delivered.push(words("B", "Done"));
 
         // A is handled before macOS lists its notification as delivered.
         registry.withdraw(&["a".to_string()], now);
@@ -347,9 +347,9 @@ mod tests {
         assert!(registry.pending());
 
         // It shows up late: the next sweep takes it out, and B, still waiting, keeps its own.
-        delivered.push(words("A", "等你批准"));
+        delivered.push(words("A", "Needs approval"));
         sweep(&mut registry, &mut delivered, now);
-        assert_eq!(delivered, vec![words("B", "答完了")]);
+        assert_eq!(delivered, vec![words("B", "Done")]);
 
         // Its waiter ends with the removal: nothing is left to sweep for.
         registry.finished(a);
@@ -360,22 +360,22 @@ mod tests {
     fn a_newer_notification_replaces_the_agents_older_one() {
         let now = Instant::now();
         let mut registry = Registry::new();
-        let old = registry.add("a", "A", "第一轮", now);
-        let mut delivered = vec![words("A", "第一轮")];
-        let new = registry.add("a", "A", "第二轮", now);
+        let old = registry.add("a", "A", "First round", now);
+        let mut delivered = vec![words("A", "First round")];
+        let new = registry.add("a", "A", "Second round", now);
         assert!(!registry.is_live(old) && registry.is_live(new));
-        delivered.push(words("A", "第二轮"));
+        delivered.push(words("A", "Second round"));
         sweep(&mut registry, &mut delivered, now);
-        assert_eq!(delivered, vec![words("A", "第二轮")]);
+        assert_eq!(delivered, vec![words("A", "Second round")]);
     }
 
     #[test]
     fn the_same_words_sent_for_an_agent_that_stays_are_kept() {
         let now = Instant::now();
         let mut registry = Registry::new();
-        registry.add("a", "同名", "答完了", now);
-        registry.add("b", "同名", "答完了", now);
-        let mut delivered = vec![words("同名", "答完了"), words("同名", "答完了")];
+        registry.add("a", "Same name", "Done", now);
+        registry.add("b", "Same name", "Done", now);
+        let mut delivered = vec![words("Same name", "Done"), words("Same name", "Done")];
         registry.withdraw(&["a".to_string()], now);
         sweep(&mut registry, &mut delivered, now);
         assert_eq!(delivered.len(), 2);
@@ -385,7 +385,7 @@ mod tests {
     fn one_that_never_shows_up_stops_being_looked_for() {
         let now = Instant::now();
         let mut registry = Registry::new();
-        registry.add("a", "A", "等你批准", now);
+        registry.add("a", "A", "Needs approval", now);
         registry.withdraw(&["a".to_string()], now);
         sweep(&mut registry, &mut Vec::new(), now + WITHDRAWN_FOR);
         assert!(!registry.pending());

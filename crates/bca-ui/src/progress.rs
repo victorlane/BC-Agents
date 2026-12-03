@@ -1,4 +1,4 @@
-//! The Progress page (the Tauri app's `progress.ts`): each task's goal file (终点 / 重点 / 清单 / 记录) as a card
+//! The Progress page (the Tauri app's `progress.ts`): each task's goal file (Goal / Focus / Checklist / Notes) as a card
 //! with its checklist, who has which line, and buttons to edit it, tell the task's conversations, or give a line to
 //! one of them; then GOALS.md lists, the Workspace to-dos and WorkBuddy under "Other Lists".
 
