@@ -1,5 +1,3 @@
-// Windows serves no tailnet socket (see server::serve_tailnet), so the tailnet-only parts go unused there.
-#![cfg_attr(windows, allow(dead_code))]
 use axum::{
     Json, Router,
     extract::{
@@ -468,15 +466,9 @@ async fn fleet_join_state(headers: HeaderMap, Path(device): Path<String>) -> Res
     Json(json!({"state": word})).into_response()
 }
 
-/// This computer's name as people know it (`scutil --get ComputerName` on macOS, the host name elsewhere).
+/// This computer's name as people know it (`bca::platform::computer_name`).
 fn machine_name() -> String {
-    let run = |program: &str, args: &[&str]| {
-        std::process::Command::new(program).args(args).output().ok().filter(|o| o.status.success())
-            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|n| !n.is_empty())
-    };
-    (if cfg!(target_os = "macos") { run("scutil", &["--get", "ComputerName"]) } else { None })
-        .or_else(|| run("hostname", &[]))
-        .unwrap_or_else(|| "BC Agents".into())
+    bca::platform::computer_name().unwrap_or_else(|| "BC Agents".into())
 }
 
 /// A controller on the tailnet (or this computer) reaching this gateway directly, the way it reaches a remote one
@@ -604,14 +596,57 @@ fn serve_tailnet(routes: Router<Arc<Gateway>>, g: Arc<Gateway>, shutdown: &watch
     })
 }
 
-/// Windows: Tailscale Serve cannot proxy to a Unix socket here, so tailnet exposure is not offered; the relay and
-/// the local network work as on a Mac.
+/// Windows: Tailscale Serve cannot proxy to a Unix socket here, so it proxies to a second listener on 127.0.0.1 at
+/// `http://127.0.0.1:<proxy_port>/<proxy_secret>` (see `tailnet`). Only requests under the secret prefix reach the
+/// tailnet routes, with the prefix taken off before routing; anything else gets 404, so a local program that finds
+/// the port still cannot present Tailscale's login headers.
 #[cfg(windows)]
-fn serve_tailnet(_routes: Router<Arc<Gateway>>, g: Arc<Gateway>, _shutdown: &watch::Sender<bool>) -> super::Result<Option<tokio::task::JoinHandle<()>>> {
-    if g.exposure.mode == super::tailnet::Mode::Tailnet {
-        return Err("Tailnet exposure is not available on Windows; use bca remote expose lan or off, or the relay.".into());
+fn serve_tailnet(routes: Router<Arc<Gateway>>, g: Arc<Gateway>, shutdown: &watch::Sender<bool>) -> super::Result<Option<tokio::task::JoinHandle<()>>> {
+    if g.exposure.mode != super::tailnet::Mode::Tailnet {
+        return Ok(None);
     }
-    Ok(None)
+    let (Some(port), Some(secret)) = (g.exposure.proxy_port, g.exposure.proxy_secret.clone()) else {
+        return Err("Tailnet access was turned on without its local port: run bca remote expose tailnet again.".into());
+    };
+    let listener = std::net::TcpListener::bind(("127.0.0.1", port)).map_err(|e| format!("Cannot listen on 127.0.0.1:{port} for Tailscale Serve: {e}"))?;
+    listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+    let listener = tokio::net::TcpListener::from_std(listener).map_err(|e| e.to_string())?;
+    let gated = tailnet_routes(routes, g.clone());
+    let prefix = format!("/{secret}");
+    let service = tower::Layer::layer(&middleware::from_fn(move |request: Request, next: Next| {
+        let prefix = prefix.clone();
+        async move {
+            match strip_prefix(request, &prefix) {
+                Some(request) => next.run(request).await,
+                None => StatusCode::NOT_FOUND.into_response(),
+            }
+        }
+    }), gated);
+    let mut stop = shutdown.subscribe();
+    Ok(Some(tokio::spawn(async move {
+        let app = axum::ServiceExt::<Request>::into_make_service(service);
+        let _ = axum::serve(listener, app).with_graceful_shutdown(async move { let _ = stop.changed().await; }).await;
+    })))
+}
+
+/// `request` with `prefix` taken off the front of its path (`/<prefix>` alone becomes `/`), or `None` when its path
+/// does not start with it as a whole segment.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn strip_prefix(mut request: Request, prefix: &str) -> Option<Request> {
+    let uri = request.uri().clone();
+    let rest = uri.path().strip_prefix(prefix)?;
+    if !(rest.is_empty() || rest.starts_with('/')) {
+        return None;
+    }
+    let path = if rest.is_empty() { "/" } else { rest };
+    let with_query = match uri.query() {
+        Some(q) => format!("{path}?{q}"),
+        None => path.to_string(),
+    };
+    let mut parts = uri.into_parts();
+    parts.path_and_query = Some(with_query.parse().ok()?);
+    *request.uri_mut() = axum::http::Uri::from_parts(parts).ok()?;
+    Some(request)
 }
 
 async fn network_get(State(g): State<Arc<Gateway>>, headers: HeaderMap) -> Response {
@@ -645,6 +680,17 @@ async fn network_update(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_requests_under_the_secret_reach_the_tailnet_routes() {
+        let path = |uri: &str| strip_prefix(Request::builder().uri(uri).body(axum::body::Body::empty()).unwrap(), "/s3cret").map(|r| r.uri().to_string());
+        assert_eq!(path("/s3cret").as_deref(), Some("/"));
+        assert_eq!(path("/s3cret/").as_deref(), Some("/"));
+        assert_eq!(path("/s3cret/api/agents?all=1").as_deref(), Some("/api/agents?all=1"));
+        assert_eq!(path("/s3cretx/api/agents"), None, "a longer segment is not the secret");
+        assert_eq!(path("/api/agents"), None);
+        assert_eq!(path("/"), None);
+    }
 
     #[test]
     fn pasted_text_cannot_end_the_paste_early() {

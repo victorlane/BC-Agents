@@ -29,6 +29,43 @@ pub fn looks_like_path(s: &str) -> bool {
     s.contains('/') || (cfg!(windows) && (s.contains('\\') || s.contains(':')))
 }
 
+/// The `tailscale` command: on the PATH, else where the macOS app, the usual packages and the Windows installer
+/// (`%ProgramFiles%\Tailscale\tailscale.exe`) put it.
+pub fn tailscale_bin() -> Option<PathBuf> {
+    let exe = format!("tailscale{}", std::env::consts::EXE_SUFFIX);
+    let on_path = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).map(|d| d.join(&exe)).collect::<Vec<_>>()).unwrap_or_default();
+    let program_files = ["ProgramFiles", "ProgramW6432"]
+        .iter()
+        .filter_map(std::env::var_os)
+        .map(|d| PathBuf::from(d).join("Tailscale").join("tailscale.exe"))
+        .collect::<Vec<_>>();
+    on_path
+        .into_iter()
+        .chain(
+            ["/opt/homebrew/bin/tailscale", "/usr/local/bin/tailscale", "/usr/bin/tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"]
+                .map(PathBuf::from),
+        )
+        .chain(program_files)
+        .find(|p| p.is_file())
+}
+
+/// This computer's name as people know it: the Computer Name on macOS (`scutil`), `COMPUTERNAME` on Windows, else
+/// the host name; at most 80 characters.
+pub fn computer_name() -> Option<String> {
+    let run = |program: &str, args: &[&str]| {
+        command(program).args(args).output().ok().filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|n| !n.is_empty())
+    };
+    let named = if cfg!(target_os = "macos") {
+        run("scutil", &["--get", "ComputerName"])
+    } else if cfg!(windows) {
+        std::env::var("COMPUTERNAME").ok().filter(|n| !n.is_empty())
+    } else {
+        None
+    };
+    named.or_else(|| run("hostname", &[])).map(|n| n.chars().take(80).collect())
+}
+
 /// The user's home folder: `HOME`, else (Windows) `USERPROFILE`.
 pub fn home_dir() -> PathBuf {
     std::env::var_os("HOME")

@@ -21,13 +21,9 @@ pub struct Peer {
     pub url: String,
 }
 
-/// The `tailscale` command: on the PATH, else where the macOS app and the usual packages put it.
+/// The `tailscale` command (`bca::platform::tailscale_bin`: also `tailscale.exe` and the Windows install folder).
 fn tailscale() -> Option<PathBuf> {
-    let on_path = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).map(|d| d.join("tailscale")).collect::<Vec<_>>()).unwrap_or_default();
-    on_path
-        .into_iter()
-        .chain(["/opt/homebrew/bin/tailscale", "/usr/local/bin/tailscale", "/usr/bin/tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"].map(PathBuf::from))
-        .find(|p| p.is_file())
+    bca::platform::tailscale_bin()
 }
 
 /// The online peers of this computer's own Tailscale user, as (name, DNS name, OS), from `tailscale status --json`.
@@ -74,7 +70,7 @@ fn gateway_url(dns: &str) -> Option<String> {
 /// parallel, a few seconds at most.
 pub fn discover(saved: &[RemoteMac]) -> Result<Vec<Peer>, String> {
     let tailscale = tailscale().ok_or("Tailscale is not installed on this computer.")?;
-    let out = Command::new(tailscale).args(["status", "--json"]).output().map_err(|e| format!("Cannot run tailscale: {e}"))?;
+    let out = bca::platform::command(tailscale).args(["status", "--json"]).output().map_err(|e| format!("Cannot run tailscale: {e}"))?;
     if !out.status.success() {
         return Err(format!("tailscale status: {}", String::from_utf8_lossy(&out.stderr).trim()));
     }
@@ -90,14 +86,7 @@ pub fn discover(saved: &[RemoteMac]) -> Result<Vec<Peer>, String> {
 
 /// This computer's name as people know it, for a machine's list of approved devices.
 pub fn this_computer_name() -> String {
-    let run = |program: &str, args: &[&str]| {
-        Command::new(program).args(args).output().ok().filter(|o| o.status.success())
-            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|n| !n.is_empty())
-    };
-    (if cfg!(target_os = "macos") { run("scutil", &["--get", "ComputerName"]) } else { None })
-        .or_else(|| run("hostname", &[]))
-        .map(|n| n.chars().take(80).collect())
-        .unwrap_or_else(|| "BC Agents".into())
+    bca::platform::computer_name().unwrap_or_else(|| "BC Agents".into())
 }
 
 fn random_hex(bytes: usize) -> Result<String, String> {
@@ -194,7 +183,7 @@ pub fn remote_bin() -> Option<PathBuf> {
 
 /// The conversations on `mac`, as `bca remote agents --json` lists them (exited ones included).
 pub fn agents(home: &Path, remote: &Path, mac: &RemoteMac) -> Result<Vec<Value>, String> {
-    let out = Command::new(remote)
+    let out = bca::platform::command(remote)
         .args(["agents", "--all", "--json", "--mac-id", &mac.host])
         .env("BCA_HOME", home)
         .output()
@@ -211,7 +200,7 @@ pub fn agents(home: &Path, remote: &Path, mac: &RemoteMac) -> Result<Vec<Value>,
 
 /// Runs `bca-remote <args…>` with this app's home and returns what it printed, or its error.
 fn remote_cli(home: &Path, remote: &Path, args: &[&str]) -> Result<String, String> {
-    let out = Command::new(remote).args(args).env("BCA_HOME", home).output().map_err(|e| format!("Cannot run bca-remote: {e}"))?;
+    let out = bca::platform::command(remote).args(args).env("BCA_HOME", home).output().map_err(|e| format!("Cannot run bca-remote: {e}"))?;
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).trim().trim_start_matches("bca remote: ").to_string());
     }
@@ -367,17 +356,10 @@ pub fn resume_words(kind: bca::agent::Kind, session: &str) -> Vec<String> {
 }
 
 /// The program and arguments that show `session` of `mac` in a terminal (`bca remote attach`), for a terminal tab.
-pub fn attach_command(home: &Path, remote: &Path, mac: &RemoteMac, session: &str) -> (String, Vec<String>) {
-    let program = "/usr/bin/env".to_string();
-    let args = vec![
-        format!("BCA_HOME={}", home.display()),
-        remote.display().to_string(),
-        "attach".into(),
-        "--mac-id".into(),
-        mac.host.clone(),
-        session.to_string(),
-    ];
-    (program, args)
+pub fn attach_command(home: &Path, remote: &Path, mac: &RemoteMac, session: &str) -> (String, Vec<String>, Vec<(String, String)>) {
+    // The environment goes on the command itself (no `/usr/bin/env`), so the same works on Windows.
+    let args = vec!["attach".into(), "--mac-id".into(), mac.host.clone(), session.to_string()];
+    (remote.display().to_string(), args, vec![("BCA_HOME".into(), home.display().to_string())])
 }
 
 #[cfg(test)]
@@ -438,8 +420,9 @@ mod tests {
             host: "0".repeat(32),
             credential: Credential { id: "1".repeat(32), key: "2".repeat(64) },
         };
-        let (program, args) = attach_command(Path::new("/h"), Path::new("/b/bca-remote"), &mac, "claude-x");
-        assert_eq!(program, "/usr/bin/env");
-        assert_eq!(args, ["BCA_HOME=/h", "/b/bca-remote", "attach", "--mac-id", &"0".repeat(32), "claude-x"]);
+        let (program, args, env) = attach_command(Path::new("/h"), Path::new("/b/bca-remote"), &mac, "claude-x");
+        assert_eq!(program, Path::new("/b/bca-remote").display().to_string());
+        assert_eq!(args, ["attach", "--mac-id", &"0".repeat(32), "claude-x"]);
+        assert_eq!(env, [("BCA_HOME".to_string(), Path::new("/h").display().to_string())]);
     }
 }

@@ -301,10 +301,14 @@ fn run() -> Result<()> {
                 Some(_) => return Err("Usage: bca remote expose [tailnet|lan|off]".into()),
             };
             let was_running = running().is_ok();
+            let managed = was_running && lifecycle::loaded().unwrap_or(false);
             let e = tailnet::set(&home(), mode)?;
-            if was_running {
-                // The gateway binds by the mode it starts with.
-                lifecycle::stop(true)?;
+            if managed {
+                // The gateway binds by the mode it starts with. The app's (managed) one comes back the same way,
+                // with its port, web pages and start at login.
+                lifecycle::start()?;
+            } else if was_running {
+                lifecycle::stop(false)?;
                 let status = Command::new(std::env::current_exe().map_err(|e| e.to_string())?).arg("start").status().map_err(|e| e.to_string())?;
                 if !status.success() {
                     return Err("Restarting the remote gateway failed".into());
@@ -364,6 +368,12 @@ fn run() -> Result<()> {
                 println!("No relay is set up yet. Set one up under \"Remote connection\" on the management page.");
             }
         }
+        // Windows: the managed gateway's keeper (lifecycle::windows), started by the app and at login; not for people.
+        #[cfg(windows)]
+        "launch" => {
+            let job = args.get(1).ok_or("Usage: bca-remote launch <launch.json>")?;
+            lifecycle::windows::launch(std::path::Path::new(job))?;
+        }
         "stop" => {
             lifecycle::stop(true)?;
             println!("The remote gateway stopped; sessions keep running.");
@@ -398,6 +408,7 @@ fn run() -> Result<()> {
                 const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
                 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
                 command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
+                lifecycle::windows::keep_std_handles();
             }
             let mut child = command
                 .spawn()

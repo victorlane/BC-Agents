@@ -21,6 +21,12 @@ fn candidates(env: Option<PathBuf>, home: &Path, exe: Option<&Path>) -> Vec<Path
     if cfg!(target_os = "macos") {
         found.push(home.join("Applications/BC Agents.app/Contents/Resources/remote/bca-remote"));
     }
+    // Windows: the installer's per-user folder, for a `bca` that came from elsewhere (cargo install).
+    if cfg!(windows)
+        && let Some(local) = std::env::var_os("LOCALAPPDATA")
+    {
+        found.push(PathBuf::from(local).join("BC Agents").join("remote").join(&file));
+    }
     found
 }
 
