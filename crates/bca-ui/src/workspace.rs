@@ -1004,6 +1004,10 @@ impl Workspace {
                         .child(waiting.to_string()),
                 )
             })
+            .when_some(model::working_conversation(&p.conversations, open_agent.as_deref()).cloned(), |row, conv| {
+                // A click opens the conversation at work there, even if its tab was closed or another tab is in front.
+                row.on_click(cx.listener(move |ws, _, window, cx| ws.open(&conv, window, cx)))
+            })
             .context_menu(move |menu, _window, _cx| {
                 let (this, project) = (this.clone(), project.clone());
                 let star = {

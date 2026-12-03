@@ -15,6 +15,22 @@ pub struct Conversation {
     pub status: Status,
 }
 
+/// The conversation a click on its project opens: the one in front if it is working there, else the first working
+/// one, else one waiting for an approval, then for a reply, else the first that has not exited.
+pub fn working_conversation<'a>(conversations: &'a [Conversation], active: Option<&str>) -> Option<&'a Conversation> {
+    if let Some(front) = conversations.iter().find(|c| Some(c.agent.as_str()) == active && c.status == Status::Running) {
+        return Some(front);
+    }
+    let rank = |s: Status| match s {
+        Status::Running => 0,
+        Status::NeedsApproval => 1,
+        Status::NeedsReply => 2,
+        Status::Starting | Status::Idle => 3,
+        Status::Exited => 4,
+    };
+    conversations.iter().filter(|c| c.status != Status::Exited).min_by_key(|c| rank(c.status))
+}
+
 /// One project row.
 #[derive(Clone, Debug)]
 pub struct Project {
@@ -96,6 +112,19 @@ pub fn build(core: &AppCore) -> Vec<Section> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_project_opens_its_working_conversation() {
+        let c = |agent: &str, status| Conversation { agent: agent.into(), title: agent.into(), kind: "claude".into(), status };
+        let list = [c("a", Status::Idle), c("b", Status::NeedsReply), c("c", Status::Running), c("d", Status::Exited)];
+        assert_eq!(working_conversation(&list, None).unwrap().agent, "c");
+        assert_eq!(working_conversation(&list[..2], None).unwrap().agent, "b");
+        assert_eq!(working_conversation(&list[..1], None).unwrap().agent, "a");
+        assert!(working_conversation(&list[3..], None).is_none(), "only exited ones: nothing to show");
+        let two = [c("x", Status::Running), c("y", Status::Running)];
+        assert_eq!(working_conversation(&two, Some("y")).unwrap().agent, "y", "the working one in front stays");
+        assert_eq!(working_conversation(&two, Some("other")).unwrap().agent, "x");
+    }
 
     #[test]
     fn parents_on_both_platforms() {
