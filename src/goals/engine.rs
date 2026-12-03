@@ -353,7 +353,13 @@ impl Run {
     /// The prompt for a sub-goal's session: `/goal <condition and context>` for Claude, a plain prompt otherwise.
     pub fn goal_text(&self, sg: &SubGoal) -> String {
         let mut condition = sg.item.condition.trim().to_string();
-        let mut context = format!(" (Sub-goal \"{}\" of the goal: {}. Work in this folder only and commit your changes.", sg.item.title.trim(), one_line(&self.goal, 300));
+        // Only the condition decides: the larger goal is background, other sub-goals cover the rest of it, and a judge
+        // that read it as part of the condition would never let this one finish.
+        let mut context = format!(
+            " (Only the condition before this bracket decides when this is done. Background, NOT part of the condition: this is sub-goal \"{}\" of a larger goal that other sessions handle the rest of: {}. Work in this folder only and commit your changes.",
+            sg.item.title.trim(),
+            one_line(&self.goal, 300)
+        );
         if let Some(check) = &sg.item.check {
             context.push_str(&format!(" It is checked with: {check}."));
         }
