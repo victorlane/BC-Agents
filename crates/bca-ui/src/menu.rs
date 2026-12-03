@@ -6,7 +6,7 @@
 //! terminal through [`terminal_edit`].
 
 use crate::freememory::FreeMemory;
-use crate::workspace::{JumpWaiting, NewTask, PageKind, PreviewFile, ToggleSwitcher, Workspace};
+use crate::workspace::{JumpWaiting, NewTask, PageKind, PreviewFile, ToggleChanges, ToggleSwitcher, Workspace};
 use bca_term::TerminalView;
 use gpui::{
     AnyWindowHandle, App, Entity, InteractiveElement, KeyBinding, Menu, MenuItem, OsAction, PromptLevel, WeakEntity,
@@ -31,6 +31,7 @@ fn bindings() -> Vec<KeyBinding> {
         KeyBinding::new(shortcut("cmd-t", "ctrl-shift-t"), AddAgent, None),
         KeyBinding::new(shortcut("cmd-j", "ctrl-shift-j"), JumpWaiting, None),
         KeyBinding::new(shortcut("cmd-o", "ctrl-shift-o"), PreviewFile, None),
+        KeyBinding::new(shortcut("cmd-d", "ctrl-shift-d"), ToggleChanges, None),
         KeyBinding::new(shortcut("cmd-w", "ctrl-w"), CloseTab, None),
         KeyBinding::new(shortcut("cmd-q", "ctrl-shift-q"), Quit, None),
         KeyBinding::new(shortcut("cmd-,", "ctrl-,"), OpenSettings, None),
@@ -83,6 +84,7 @@ fn menus() -> Vec<Menu> {
         Menu::new("Go").items([
             MenuItem::action("Search…", ToggleSwitcher),
             MenuItem::action("Jump to Waiting Agent", JumpWaiting),
+            MenuItem::action("Terminal or Changes", ToggleChanges),
             MenuItem::separator(),
             MenuItem::action("Free Memory…", FreeMemory),
         ]),

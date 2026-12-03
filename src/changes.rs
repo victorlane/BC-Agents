@@ -286,8 +286,17 @@ impl Changes {
     }
 }
 
-/// `git diff --raw -z`: (status, old blob, new blob, old path, new path) per file.
-fn raw(root: &Path, from: &str, to: &str) -> Res<Vec<(char, String, String, String, String)>> {
+/// A file of `git diff --raw`.
+struct RawEntry {
+    status: char,
+    old: String,
+    new: String,
+    old_path: String,
+    path: String,
+}
+
+/// `git diff --raw -z`, one entry per file.
+fn raw(root: &Path, from: &str, to: &str) -> Res<Vec<RawEntry>> {
     let out = git_in(root, &diff_args(&["--raw", "-z", "--no-abbrev"], from, to), None)?;
     let mut fields = out.split('\0');
     let mut entries = Vec::new();
@@ -298,7 +307,7 @@ fn raw(root: &Path, from: &str, to: &str) -> Res<Vec<(char, String, String, Stri
         let letter = status.chars().next().unwrap_or('M');
         let first = fields.next().unwrap_or_default().to_string();
         let second = if matches!(letter, 'R' | 'C') { fields.next().unwrap_or_default().to_string() } else { first.clone() };
-        entries.push((letter, old.to_string(), new.to_string(), first, second));
+        entries.push(RawEntry { status: letter, old: old.to_string(), new: new.to_string(), old_path: first, path: second });
     }
     Ok(entries)
 }
@@ -324,11 +333,11 @@ fn sizes(root: &Path, ids: &[&str]) -> Res<HashMap<String, u64>> {
 pub fn compare(root: &Path, from: &str, to: &str, context: u32) -> Res<Changes> {
     let entries = raw(root, from, to)?;
     let counts: HashMap<String, (u32, u32, bool)> = numstat(root, from, to)?.into_iter().map(|(a, r, b, p)| (p, (a, r, b))).collect();
-    let blobs: Vec<&str> = entries.iter().flat_map(|e| [e.1.as_str(), e.2.as_str()]).filter(|id| id.bytes().any(|b| b != b'0')).collect();
+    let blobs: Vec<&str> = entries.iter().flat_map(|e| [e.old.as_str(), e.new.as_str()]).filter(|id| id.bytes().any(|b| b != b'0')).collect();
     let size = sizes(root, &blobs)?;
     let files: Vec<FileChange> = entries
         .iter()
-        .map(|(status, old, new, old_path, path)| {
+        .map(|RawEntry { status, old, new, old_path, path }| {
             let (added, removed, binary) = counts.get(path).copied().unwrap_or((0, 0, false));
             let biggest = [old, new].iter().filter_map(|id| size.get(id.as_str())).copied().max().unwrap_or(0);
             FileChange {

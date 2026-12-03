@@ -45,6 +45,9 @@ pub struct LineComment {
     #[serde(default)]
     pub quoted: Vec<String>,
     pub text: String,
+    /// The view it was written on (`Turn 7`, a branch title), where the app shows it beside its lines.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<String>,
 }
 
 impl LineComment {

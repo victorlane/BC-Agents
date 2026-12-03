@@ -112,8 +112,8 @@ fn side_path(raw: &str) -> Option<String> {
 
 /// The two paths of `diff --git a/X b/Y` when they are the same (the only case that splits without doubt).
 fn git_line_paths(rest: &str) -> Option<String> {
-    if rest.starts_with('"') {
-        let end = rest[1..].find("\" ")? + 1;
+    if let Some(quoted) = rest.strip_prefix('"') {
+        let end = quoted.find("\" ")? + 1;
         return side_path(&rest[..=end]);
     }
     let half = rest.len().checked_sub(1)? / 2;

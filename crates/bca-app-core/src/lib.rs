@@ -7,6 +7,7 @@ pub mod agents;
 pub mod antigravity;
 pub mod app;
 pub mod bots;
+pub mod changes;
 pub mod clamshell;
 pub mod clis;
 pub mod config;

@@ -504,7 +504,7 @@ fn history_error(id: &str, message: &str) -> String {
 }
 
 /// `at` as local `YYYY-MM-DD HH:MM`, or the bare seconds when the calendar cannot say.
-pub(crate) fn when(at: u64) -> String {
+pub fn when(at: u64) -> String {
     i64::try_from(at).ok().and_then(|t| crate::platform::broken_down(t, true)).map_or_else(
         || at.to_string(),
         |t| format!("{:04}-{:02}-{:02} {:02}:{:02}", t.year + 1900, t.mon + 1, t.mday, t.hour, t.min),
