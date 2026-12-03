@@ -9,6 +9,7 @@ use crate::launch::{agent_command_with, model_flags, resume_command};
 use crate::menu::record_recent;
 use crate::status::Status;
 use crate::tmux::{Tmux, run_command};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug)]
@@ -570,7 +571,7 @@ fn create_agent_in(
         last_message: None, waiting_for: None, approval: None,
         model: model.map(str::to_string),
         effort: effort.map(str::to_string),
-        label: (command == "terminal").then(|| "Terminal".to_string()), prompted: Some(false),
+        label: (command == "terminal").then(|| "Terminal".to_string()), prompted: Some(false), turn_done: false, rev: 0,
     })?;
     let name = record.name.clone();
     let started = write_settings(cfg, kind).and_then(|settings| {
@@ -704,6 +705,182 @@ pub fn kill_agent(name: &str) -> Res<()> {
     // A hook that is already saving finishes first. Later hooks see that the record is gone.
     let _lock = agent::lock()?;
     agent::remove(name)
+}
+
+/// Whether `record`'s conversation can be ended now and picked up again later: a relaunch would reopen exactly that
+/// conversation by its recorded id (`LaunchIntent::ResumeById`), and its agent type resumes by id. One that would
+/// reopen "the latest conversation in this folder" (`--continue`, `--last`) could come back as another, so it is
+/// never offered for closing.
+pub fn resumable_later(record: &Agent) -> bool {
+    matches!(record.launch_intent(false), LaunchIntent::ResumeById(_))
+        && crate::agents_spec::of_kind(record.kind).is_some_and(|spec| !spec.resume_by_id.is_empty())
+}
+
+/// A conversation as the user saw it when they confirmed closing it to free memory. It is closed only while its
+/// record is still exactly this revision of this saved conversation: any save since (a hook, a new pane) changes
+/// `rev`.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Seen {
+    pub name: String,
+    pub session_id: String,
+    pub rev: u64,
+}
+
+/// `record` as offered for closing to free memory, or `None` when it is not a candidate: its last report is its own
+/// finished turn (`Agent::turn_done`, which a question still open, an approval and records from before it lack), it
+/// waits on a reply in a live pane, and it reopens exactly by its id (`resumable_later`). Working conversations and
+/// ones waiting for an approval are never offered.
+pub fn idle_offer(record: &Agent, panes: &HashMap<String, agent::PaneInfo>) -> Option<Seen> {
+    let session_id = record.named_session()?;
+    (record.turn_done && resumable_later(record) && record.effective_status(panes) == Status::NeedsReply)
+        .then(|| Seen { name: record.name.clone(), session_id: session_id.to_string(), rev: record.rev })
+}
+
+/// The conversations on screen in the app right now, as the window reports them on every tab change
+/// (`set_on_screen`). A close stops if its conversation is among them at any step.
+static ON_SCREEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Replaces the set of conversations on screen.
+pub fn set_on_screen(names: Vec<String>) {
+    *ON_SCREEN.lock().unwrap_or_else(|e| e.into_inner()) = names;
+}
+
+fn on_screen_error(name: &str) -> String {
+    format!("{name} is open on screen; it was left open")
+}
+
+/// Why `record` may not be closed now, or `Ok` when it may: still offered (`idle_offer`) as exactly the revision and
+/// conversation seen, in the same pane, not on screen, and passing `check` (the app's fresh look for open Codex
+/// questions).
+fn closable(
+    record: &Agent,
+    seen: &Seen,
+    pane: Option<&str>,
+    panes: &HashMap<String, agent::PaneInfo>,
+    check: &dyn Fn(&Agent) -> Res<()>,
+) -> Res<()> {
+    let name = &record.name;
+    if !resumable_later(record) || record.named_session() != Some(seen.session_id.as_str()) {
+        return Err(format!("{name} has no saved conversation to reopen exactly; it was left open"));
+    }
+    if record.rev != seen.rev || pane.is_some_and(|p| record.pane_id.as_deref() != Some(p)) {
+        return Err(format!("{name} changed since it was offered; it was left open"));
+    }
+    if !record.turn_done {
+        return Err(format!(
+            "{name} has no finished turn on record (it may be waiting on an answer to a question); it was left open"
+        ));
+    }
+    if ON_SCREEN.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|n| n == name) {
+        return Err(on_screen_error(name));
+    }
+    let status = record.effective_status(panes);
+    if status != Status::NeedsReply {
+        return Err(format!("{name} is {}; only conversations waiting on a reply are closed", status.label()));
+    }
+    check(record)
+}
+
+/// The live process in `pane`: `None` when the pane is gone or dead.
+fn pane_process(tmux: &Tmux, pane: &str) -> Option<u32> {
+    tmux.run(["display-message", "-p", "-t", pane, "#{pane_dead} #{pane_pid}"]).ok()?.trim().strip_prefix("0 ")?.parse().ok()
+}
+
+/// Still `pane`'s process, and still the same process (not a later one given its pid).
+fn still_target(tmux: &Tmux, pane: &str, target: &crate::platform::ProcessIdentity) -> bool {
+    pane_process(tmux, pane) == Some(target.pid) && crate::platform::process_identity(target.pid) == Some(*target)
+}
+
+/// Positive evidence that `pane` is `record`'s own before its process is ended: `BCA_ID` in the process's
+/// environment (`owns`). Windows shows no other process's environment, but psmux runs one server per session, so
+/// there a pane id qualified by the conversation's own session (`tmux::ids`) is its own.
+fn owned_for_close(tmux: &Tmux, pane: &str, record: &Agent) -> bool {
+    if cfg!(windows) {
+        return crate::tmux::session_of(pane) == Some(exact_target(&record.name).as_str());
+    }
+    owns(tmux, pane, record) == Owner::Yes
+}
+
+/// How long `close_idle` waits for an agent to end after each signal.
+const CLOSE_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Ends an idle conversation's agent to free its memory, as if it had quit by itself: its pane stays, dead, its
+/// record stays with its session id, so it shows as exited and opening it resumes the same conversation
+/// (`resume_agent`, `LaunchIntent::ResumeById`). Only on the user's word, for the conversation as they saw it
+/// (`Seen`). `check` is asked again at every step, under the record lock: the app reads open Codex question tools
+/// fresh there.
+///
+/// The pane's process is hung up (`platform::end_process`), and killed if it is still there after `CLOSE_WAIT`.
+/// Before each step, under the record lock the hooks write under, the conversation must still be closable
+/// (`closable`: same revision, session and pane) and the pane must still hold the very process first found there;
+/// anything else stops the close. Should it end on its own after reporting something (its SessionEnd), the close
+/// stops too: nothing newer than what the user saw is acted on.
+pub fn close_idle(seen: &Seen, check: &dyn Fn(&Agent) -> Res<()>) -> Res<()> {
+    let name = seen.name.as_str();
+    agent::check_name(name)?;
+    let _launch = agent::Launch::begin(name)?;
+    let tmux = Tmux::from_env();
+    let _starting = tmux.start_lock()?;
+    let record = agent::load(name)?.ok_or_else(|| format!("no agent named {name}"))?;
+    closable(&record, seen, None, &tmux.known_panes()?, check)?;
+    let pane = record.pane_id.clone().ok_or_else(|| format!("{name} has no pane"))?;
+    if agent::list().0.iter().any(|other| other.name != record.name && other.pane_id.as_deref() == Some(pane.as_str())) {
+        return Err(format!("{name}: another conversation refers to pane {pane}; nothing was closed"));
+    }
+    let target = pane_process(&tmux, &pane)
+        .and_then(crate::platform::process_identity)
+        .ok_or_else(|| format!("{name}: no process in pane {pane}"))?;
+    if !owned_for_close(&tmux, &pane, &record) || !still_target(&tmux, &pane, &target) {
+        return Err(format!("{name}: pane {pane} is not confirmed as its own; nothing was closed"));
+    }
+    let ended = || crate::platform::process_identity(target.pid) != Some(target);
+    for force in [false, true] {
+        {
+            let _lock = agent::lock()?;
+            if ended() {
+                break;
+            }
+            let now = agent::load(name)?.ok_or_else(|| format!("no agent named {name}"))?;
+            closable(&now, seen, Some(&pane), &tmux.known_panes()?, check)?;
+            if !still_target(&tmux, &pane, &target) {
+                return Err(format!("{name}: pane {pane} has another process now; nothing more was signalled"));
+            }
+            // Last, after the transcript scan and the process probe, and held while the signal goes out: a report
+            // of what is on screen that arrives meanwhile either lands before this look or waits until after.
+            let screen = ON_SCREEN.lock().unwrap_or_else(|e| e.into_inner());
+            if screen.iter().any(|n| n == name) {
+                return Err(on_screen_error(name));
+            }
+            crate::platform::end_process(&target, force);
+            drop(screen);
+        }
+        let end = std::time::Instant::now() + CLOSE_WAIT;
+        while !ended() && std::time::Instant::now() < end {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        if ended() {
+            break;
+        }
+    }
+    if !ended() {
+        return Err(format!("{name} did not end; it was left as it was"));
+    }
+    // tmux marks the pane dead once it has reaped the process; until then a saved Exited would read as running.
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while pane_process(&tmux, &pane).is_some() && std::time::Instant::now() < end {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    // Written only over the very revision the user saw, in the same conversation and pane; anything saved since (its
+    // SessionEnd, or newer activity) stands.
+    let _lock = agent::lock()?;
+    let current = agent::load(name)?.ok_or_else(|| format!("no agent named {name}"))?;
+    let unchanged = current.rev == seen.rev
+        && current.named_session() == Some(seen.session_id.as_str())
+        && current.pane_id.as_deref() == Some(pane.as_str());
+    if unchanged {
+        agent::save(&Agent { status: Status::Exited, status_since: now_secs(), turn_done: false, ..current })?;
+    }
+    Ok(())
 }
 
 /// End a pane under the socket lock. Older records can point to the same pane, even when their names normalize
