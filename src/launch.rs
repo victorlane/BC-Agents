@@ -121,7 +121,7 @@ fn hooks_json(bca: &str, kind: &str) -> Value {
 /// Kimi Code's events have Claude's names. --yolo still asks before risky commands and sensitive files
 /// (PermissionRequest, then PermissionResult once you answer); the tool events only matter for AskUserQuestion,
 /// so only that tool calls back. StopFailure: a turn ended on an error; Interrupt: Esc, fired instead of Stop.
-const KIMI_EVENTS: [&str; 10] = [
+pub(crate) const KIMI_EVENTS: [&str; 10] = [
     "SessionStart",
     "UserPromptSubmit",
     "PreToolUse",
@@ -182,18 +182,7 @@ pub fn antigravity_config(user: &str, bca: &str) -> Result<Option<String>, Strin
     let groups = config.as_object_mut().ok_or("Antigravity's hooks.json must be a JSON object")?;
     let mut group = serde_json::Map::new();
     for event in ["SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "Stop"] {
-        let response = if event == "PreToolUse" {
-            format!(
-                "if [ -n \"${{BCA_ID:-}}\" ] && [ \"${{{ANTIGRAVITY_BYPASS_ENV}:-}}\" = 1 ]; then printf '%s\\n' {}; else printf '%s\\n' {}; fi",
-                sh_quote(r#"{"decision":"allow"}"#), sh_quote("{}")
-            )
-        } else {
-            format!("printf '%s\\n' {}", sh_quote("{}"))
-        };
-        let command = format!(
-            "if [ -n \"${{BCA_ID:-}}\" ] && [ -n \"${{BCA_HOME:-}}\" ]; then {}; else cat >/dev/null; fi; {response}",
-            hook_command(bca, "antigravity", event)
-        );
+        let command = antigravity_hook_command(bca, event);
         let handler = json!({"type":"command", "command":command, "timeout":5});
         let handlers = if event.ends_with("ToolUse") { json!([{"matcher":"*", "hooks":[handler]}]) } else { json!([handler]) };
         group.insert(event.to_string(), handlers);
@@ -202,6 +191,22 @@ pub fn antigravity_config(user: &str, bca: &str) -> Result<Option<String>, Strin
     if groups.get("bca-status") == Some(&group) { return Ok(None); }
     groups.insert("bca-status".into(), group);
     serde_json::to_string_pretty(&config).map(Some).map_err(|e| e.to_string())
+}
+
+/// The command of BC Agents' Antigravity handler for `event` (see `antigravity_config`).
+pub(crate) fn antigravity_hook_command(bca: &str, event: &str) -> String {
+    let response = if event == "PreToolUse" {
+        format!(
+            "if [ -n \"${{BCA_ID:-}}\" ] && [ \"${{{ANTIGRAVITY_BYPASS_ENV}:-}}\" = 1 ]; then printf '%s\\n' {}; else printf '%s\\n' {}; fi",
+            sh_quote(r#"{"decision":"allow"}"#), sh_quote("{}")
+        )
+    } else {
+        format!("printf '%s\\n' {}", sh_quote("{}"))
+    };
+    format!(
+        "if [ -n \"${{BCA_ID:-}}\" ] && [ -n \"${{BCA_HOME:-}}\" ]; then {}; else cat >/dev/null; fi; {response}",
+        hook_command(bca, "antigravity", event)
+    )
 }
 
 /// One `-c` value per event: `hooks.Stop=[{hooks=[{type="command",command="..."}]}]`.
@@ -288,31 +293,43 @@ pub fn settle_permissions() -> Option<Permissions> {
 /// The terminal edition's `~/.bca` holds the app's home `app/`; that alone does not count as use. Hidden files
 /// (`.DS_Store`) do not count either.
 fn settle_permissions_in(home: &std::path::Path) -> Option<Permissions> {
-    let path = home.join("settings.json");
-    let settings = match std::fs::read_to_string(&path) {
+    let (choice, needs_save) = read_permission_choice(home);
+    if needs_save {
+        let path = home.join("settings.json");
+        let result = match choice {
+            Some(perms) => save_permissions_in(&path, perms),
+            None => save_setting_in(&path, ASK_KEY, json!(true)),
+        };
+        if let Err(e) = result {
+            eprintln!("bca: saving the agent permission preference failed: {e}");
+        }
+    }
+    choice
+}
+
+/// The permission flags a launch would use, without settling the user's preference or creating a home.
+pub(crate) fn permissions_readonly(home: &std::path::Path) -> Permissions {
+    read_permission_choice(home).0.unwrap_or_default()
+}
+
+/// The choice `settle_permissions_in` arrives at, and whether it still has to be saved (a home this version has
+/// not seen before).
+fn read_permission_choice(home: &std::path::Path) -> (Option<Permissions>, bool) {
+    let settings = match std::fs::read_to_string(home.join("settings.json")) {
         Ok(text) => match serde_json::from_str::<Value>(&text) {
             Ok(v) if v.is_object() => Some(v),
-            _ => return Some(Permissions::Own),
+            _ => return (Some(Permissions::Own), false),
         },
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(_) => return Some(Permissions::Own),
+        Err(_) => return (Some(Permissions::Own), false),
     };
     if let Some(saved) = settings.as_ref().and_then(|v| v.get("agent_permissions")) {
-        return Some(serde_json::from_value(saved.clone()).unwrap_or(Permissions::Own));
+        return (Some(serde_json::from_value(saved.clone()).unwrap_or(Permissions::Own)), false);
     }
     if settings.as_ref().is_some_and(|v| v[ASK_KEY] == json!(true)) {
-        return None;
+        return (None, false);
     }
-    if used_before(home) {
-        if let Err(e) = save_permissions_in(&path, Permissions::Bypass) {
-            eprintln!("bca: saving agent_permissions failed: {e}");
-        }
-        return Some(Permissions::Bypass);
-    }
-    if let Err(e) = save_setting_in(&path, ASK_KEY, json!(true)) {
-        eprintln!("bca: saving {ASK_KEY} failed: {e}");
-    }
-    None
+    (used_before(home).then_some(Permissions::Bypass), true)
 }
 
 /// Whether an earlier version left anything in `home`; see `settle_permissions_in`.

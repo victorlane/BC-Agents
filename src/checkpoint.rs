@@ -89,9 +89,14 @@ fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
+/// The folder of every checkpoint under `home`.
+pub fn root(home: &Path) -> PathBuf {
+    home.join("checkpoints")
+}
+
 /// The folder of `agent`'s checkpoint under `home`.
 pub fn dir(home: &Path, agent: &str) -> PathBuf {
-    home.join("checkpoints").join(agent)
+    root(home).join(agent)
 }
 
 /// Saves a checkpoint of `agent` under `home`, replacing its last one. `user_home` holds the agents' own folders.
@@ -153,7 +158,7 @@ fn tempdir(home: &Path, name: &str) -> Res<PathBuf> {
 }
 
 /// Seconds between checkpoints of one agent: a turn ending sooner after the last one does not take another.
-const MIN_GAP: u64 = 120;
+pub(crate) const MIN_GAP: u64 = 120;
 
 /// Whether `agent` is due a checkpoint: none yet, or the last one is older than [`MIN_GAP`].
 pub fn due(home: &Path, agent: &str) -> bool {

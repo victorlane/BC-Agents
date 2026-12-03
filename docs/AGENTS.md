@@ -97,6 +97,10 @@ Gemini CLI is also a plain agent but belongs to the core list (`extra: false`), 
 
 One line per agent: display name, the path found or `not installed`, whether logged in (`yes` / `no` / `unknown`; only determinable for Claude, Codex and Gemini CLI), how status is reported (hook type, or `none`), and source (`built-in` with hooks, `plain` for plain agents in the table, `agents.json` for user-added). The last line says which agents.json was read; invalid entries go to stderr. PATH lookup works like the app's: ask the login shell on the spot (10-second timeout; on failure use the `shell-path` the app last saved), plus the current PATH and common install directories; files are only checked, never run. Without `BCA_HOME` it looks at the desktop app's `~/.bca/app`. `--json` prints `{agents, agents_json, warnings}`, where each item in `agents` matches the app's `clis_detect`.
 
+## `bca added [--context] [--json]`
+
+A read-only list of what BC Agents adds: the hook files it generates under `BCA_HOME`, its hooks in the user's own Kimi and Antigravity settings (with the first backup, if any), the custom agents file, the default launch command of every installed agent, the project memory MCP server for the current folder (only while memory is on: the bank, its endpoint and how Claude, Codex and opencode are given it), the checkpoint a finished turn saves, and the notes injected at a conversation's start (the conversation commands, the computer guide, task notes and, with memory on, the memory note). `--context` prints the static notes in full. Nothing is set up, settled or run: no hooks are written, the permission choice is not saved, the memory server is not started, and agents are only looked up on PATH. Without `BCA_HOME` it looks at the desktop app's `~/.bca/app`.
+
 ## Deferred: zcode
 
 zcode is not added yet: it is unknown whether it has a hook/plugin mechanism for status, or how to resume a session by id. Once both are documented or visible in source, add a row with the columns above; until then, it can be used as a plain agent via agents.json.

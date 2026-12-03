@@ -85,13 +85,13 @@ fn an_empty_status_report_does_not_launch_tmux() {
 }
 
 #[test]
-fn listing_and_status_finish_quietly_when_the_pipe_reader_leaves() {
+fn reports_finish_quietly_when_the_pipe_reader_leaves() {
     use std::os::fd::OwnedFd;
     use std::os::unix::net::UnixStream;
 
     let root = std::env::temp_dir().join(format!("bca-closed-report-{}", std::process::id()));
     std::fs::create_dir(&root).unwrap();
-    for args in [&["ls"][..], &["status"], &["status", "--json"]] {
+    for args in [&["ls"][..], &["status"], &["status", "--json"], &["added"], &["added", "--json"], &["added", "--help"]] {
         let (reader, writer) = UnixStream::pair().unwrap();
         drop(reader);
         let result = std::process::Command::new(env!("CARGO_BIN_EXE_bca")).args(args)

@@ -398,7 +398,7 @@ fn guide_context(kind: &str, event: &str, name: &str, registered: &Agent, input:
     }}).to_string()))
 }
 
-fn computer_note() -> Res<String> {
+pub(crate) fn computer_note() -> Res<String> {
     // `bca` is spelled out once, at the start of the context (`talk_note`).
     let (command, browser, find) = ("bca computer guide", "bca browser guide", "bca find");
     Ok(format!("Prefer existing APIs and CLIs; for web pages read {browser} first, for windows on this Mac {command}; when the user mentions a file they sent, an earlier one or one from WeChat, look for candidates with {find} first. BC Agents has its own background screenshots, clicks, typing and scrolling, without Orca; when a foreground action meets user_active, switch to the background, do not work around it. --background-only allows only reading and setting text fields; do not retry without the limit. Open every screenshot path to look at it; do not widen foreground takeover, sending or transaction permission."))
@@ -407,8 +407,13 @@ fn computer_note() -> Res<String> {
 /// How to reach the other conversations. Without it agents opened them by clicking through the window.
 fn talk_note() -> Res<String> {
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
-    let bca = crate::launch::sh_quote(executable.to_str().ok_or("the BC Agents program path is not UTF-8")?);
-    Ok(format!("Below, bca means {bca}. Reach the other conversations in BC Agents with commands, not by screenshots and clicks: bca status shows who is there; bca read <conversation> shows its recent output; bca ask <conversation> <question> asks and waits for the answer; bca tell <conversation> <message> only tells. When a question comes with \"id ask-…\", answer it with bca reply <id> <answer>."))
+    Ok(talk_note_for(executable.to_str().ok_or("the BC Agents program path is not UTF-8")?))
+}
+
+/// `talk_note` for the BC Agents program at `path`.
+pub(crate) fn talk_note_for(path: &str) -> String {
+    let bca = crate::launch::sh_quote(path);
+    format!("Below, bca means {bca}. Reach the other conversations in BC Agents with commands, not by screenshots and clicks: bca status shows who is there; bca read <conversation> shows its recent output; bca ask <conversation> <question> asks and waits for the answer; bca tell <conversation> <message> only tells. When a question comes with \"id ask-…\", answer it with bca reply <id> <answer>.")
 }
 
 #[derive(serde::Deserialize)]

@@ -284,22 +284,37 @@ pub fn cmd_new(args: &[String]) -> Res<()> {
     Ok(())
 }
 
+/// The file that carries `kind`'s status hooks: BC Agents' own under `BCA_HOME`, or for Kimi and Antigravity the
+/// user's own config, which gets BC Agents' entries added. Every kind without its own file shares Claude's path.
+pub(crate) fn agent_hook_path(kind: Kind) -> PathBuf {
+    let user = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    match kind {
+        Kind::Kimi => std::env::var_os("KIMI_CODE_HOME").filter(|d| !d.is_empty())
+            .map(PathBuf::from).unwrap_or_else(|| user.join(".kimi-code")).join("config.toml"),
+        Kind::Antigravity => user.join(".gemini/config/hooks.json"),
+        Kind::CodeBuddy => bca_home().join("codebuddy-hooks.json"),
+        Kind::OpenCode => bca_home().join("opencode/bca-status.js"),
+        Kind::Pi => bca_home().join("pi/bca-status.mjs"),
+        _ => bca_home().join("claude-hooks.json"),
+    }
+}
+
 /// Claude's hooks file (rewritten before every start, fixed content); returns its path. Other kinds do not use
 /// it, but still get the path. Claude and CodeBuddy each get their own hooks file (the app adds a statusLine to
 /// Claude's, which CodeBuddy cannot use). opencode's plugin and Pi's extension are written under `BCA_HOME`, and that
 /// file is returned. Kimi's hooks go into the user's own `~/.kimi-code/config.toml` (see `launch::kimi_config`),
 /// and that path is returned.
 pub fn write_claude_hooks(kind: Kind, bca: &str) -> Res<String> {
-    let (file, text) = match kind {
-        Kind::CodeBuddy => ("codebuddy-hooks.json", Some(pretty(&codebuddy_hooks_json(bca))?)),
-        Kind::Claude => ("claude-hooks.json", Some(pretty(&claude_hooks_json(bca))?)),
+    let text = match kind {
+        Kind::CodeBuddy => Some(pretty(&codebuddy_hooks_json(bca))?),
+        Kind::Claude => Some(pretty(&claude_hooks_json(bca))?),
         Kind::Kimi => return install_kimi_hooks(bca),
         Kind::Antigravity => return install_antigravity_hooks(bca),
-        Kind::OpenCode => return write_status_script("opencode/bca-status.js", OPENCODE_PLUGIN, bca),
-        Kind::Pi => return write_status_script("pi/bca-status.mjs", PI_EXTENSION, bca),
-        _ => ("claude-hooks.json", None),
+        Kind::OpenCode => return write_status_script(kind, OPENCODE_PLUGIN, bca),
+        Kind::Pi => return write_status_script(kind, PI_EXTENSION, bca),
+        _ => None,
     };
-    let path = bca_home().join(file);
+    let path = agent_hook_path(kind);
     if let Some(text) = text {
         // Whole or not at all: several launches at once rewrite it while another reads it (`statusline::install`),
         // and a half-written file read as "not valid JSON" failed that launch.
@@ -310,8 +325,8 @@ pub fn write_claude_hooks(kind: Kind, bca: &str) -> Res<String> {
 
 /// opencode's plugin and Pi's extension live under `BCA_HOME`, rewritten at every start with this bca's path.
 /// Written whole (temporary file, then rename) since other sessions may be loading it.
-fn write_status_script(file: &str, template: &str, bca: &str) -> Res<String> {
-    let path = bca_home().join(file);
+fn write_status_script(kind: Kind, template: &str, bca: &str) -> Res<String> {
+    let path = agent_hook_path(kind);
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("Creating {} failed: {e}", dir.display()))?;
     }
@@ -324,15 +339,15 @@ fn pretty(value: &serde_json::Value) -> Res<String> {
 }
 
 fn install_antigravity_hooks(bca: &str) -> Res<String> {
-    let dir = PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".gemini/config");
-    let path = dir.join("hooks.json");
+    let path = agent_hook_path(Kind::Antigravity);
+    let dir = path.parent().expect("hooks.json has a parent");
     let user = match std::fs::read_to_string(&path) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(format!("Reading {} failed: {e}", path.display())),
     };
     if let Some(text) = antigravity_config(&user, bca)? {
-        std::fs::create_dir_all(&dir).map_err(|e| format!("Creating {} failed: {e}", dir.display()))?;
+        std::fs::create_dir_all(dir).map_err(|e| format!("Creating {} failed: {e}", dir.display()))?;
         keep_first_backup(&dir.join("hooks.json.before-bca"), &user, &path)?;
         crate::app_session::write_atomic(&path, &text)
             .map_err(|e| format!("Writing {} failed: {e}", path.display()))?;
@@ -359,11 +374,8 @@ fn keep_first_backup(backup: &std::path::Path, user: &str, of: &std::path::Path)
 /// `<KIMI_CODE_HOME or ~/.kimi-code>/config.toml` gets BC Agents' hooks, written only when they are missing or point at
 /// another bca. The first time, the file as it was is kept beside it as `config.toml.before-bca`.
 fn install_kimi_hooks(bca: &str) -> Res<String> {
-    let dir = match std::env::var("KIMI_CODE_HOME").ok().filter(|d| !d.is_empty()) {
-        Some(d) => PathBuf::from(d),
-        None => PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".kimi-code"),
-    };
-    let path = dir.join("config.toml");
+    let path = agent_hook_path(Kind::Kimi);
+    let dir = path.parent().expect("config.toml has a parent");
     let shown = path.display();
     // Empty when Kimi has never been set up; it then says no model is set.
     let user = match std::fs::read_to_string(&path) {
@@ -372,7 +384,7 @@ fn install_kimi_hooks(bca: &str) -> Res<String> {
         Err(e) => return Err(format!("Reading {shown} failed: {e}")),
     };
     if let Some(text) = kimi_config(&user, bca)? {
-        std::fs::create_dir_all(&dir).map_err(|e| format!("Creating {} failed: {e}", dir.display()))?;
+        std::fs::create_dir_all(dir).map_err(|e| format!("Creating {} failed: {e}", dir.display()))?;
         keep_first_backup(&dir.join("config.toml.before-bca"), &user, &path)?;
         // Kimi reads it at start; another launch may be starting one right now.
         crate::app_session::write_atomic(&path, &text).map_err(|e| format!("Writing {shown} failed: {e}"))?;
@@ -435,7 +447,7 @@ pub(crate) fn write_report(write: impl FnOnce(&mut io::StdoutLock<'_>) -> io::Re
     match write(&mut out).and_then(|()| out.flush()) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
-        Err(error) => Err(format!("Writing the session list failed: {error}")),
+        Err(error) => Err(format!("Writing the report failed: {error}")),
     }
 }
 
