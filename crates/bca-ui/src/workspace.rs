@@ -426,7 +426,7 @@ impl Workspace {
         let ended: Vec<(String, String)> = self
             .all_projects()
             .flat_map(|p| &p.conversations)
-            .filter(|c| c.kind == "terminal" && c.status == Status::Exited)
+            .filter(|c| c.kind_id == "terminal" && c.status == Status::Exited)
             .map(|c| (c.agent.clone(), c.task.clone()))
             .collect::<std::collections::BTreeSet<_>>()
             .into_iter()
@@ -434,6 +434,12 @@ impl Workspace {
         if ended.is_empty() {
             return;
         }
+        self.remove_conversations(ended, "Could not tidy up an ended terminal", cx);
+    }
+
+    /// Ends `ended` (agent, task) for good: their tabs close, they leave the sidebar, and a task left with nothing
+    /// goes too. A failure is shown after `what`.
+    fn remove_conversations(&mut self, ended: Vec<(String, String)>, what: &'static str, cx: &mut Context<Self>) {
         for (agent, _) in &ended {
             if let Some(i) = self.tabs.iter().position(|t| &t.agent == agent) {
                 self.close_tab(i, cx);
@@ -462,7 +468,7 @@ impl Workspace {
             let Some(this) = this.upgrade() else { return };
             this.update(cx, |ws, cx| {
                 if let Some(e) = failed {
-                    ws.error = Some(format!("Could not tidy up an ended terminal: {e}").into());
+                    ws.error = Some(format!("{what}: {e}").into());
                 }
                 ws.refresh(cx);
             });
@@ -482,8 +488,12 @@ impl Workspace {
         if conv.suspended {
             self.resume_task(&conv.task, cx);
         }
+        // One that cannot come back is not left as a grey row that fails every time: it leaves the sidebar.
         if let Err(e) = crate::freememory::reopen_exited(&self.core, &conv.agent, conv.status) {
-            self.error = Some(e.into());
+            self.remove_conversations(vec![(conv.agent.clone(), conv.task.clone())], "Could not remove it from the sidebar", cx);
+            self.error = Some(format!("{} could not be reopened, so it was removed from the sidebar ({e}).", conv.title).into());
+            cx.notify();
+            return;
         }
         if let Some(i) = self.tabs.iter().position(|t| t.agent == conv.agent) {
             self.active = Some(i);
@@ -493,6 +503,12 @@ impl Workspace {
         let tmux = bca::tmux::Tmux::from_env();
         let record = bca::agent::load(&conv.agent).ok().flatten();
         let cwd = record.as_ref().map(|r| r.cwd.clone()).unwrap_or_default();
+        if record.is_none() {
+            self.remove_conversations(vec![(conv.agent.clone(), conv.task.clone())], "Could not remove it from the sidebar", cx);
+            self.error = Some(format!("{} no longer exists, so it was removed from the sidebar.", conv.title).into());
+            cx.notify();
+            return;
+        }
         let target = record
             .ok_or_else(|| format!("{} has no record", conv.agent))
             .and_then(|rec| bca::app_session::attachment_target(&tmux, &rec).map_err(|e| e.to_string()));
