@@ -19,6 +19,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
 mod branches;
+mod suspend;
 mod taskdetails;
 
 actions!(bca, [ToggleSwitcher, NewTask, JumpWaiting, PreviewFile]);
@@ -369,6 +370,9 @@ impl Workspace {
             let _ = self.core.project_opened(&path);
         }
         self.core.notify_remove(std::slice::from_ref(&conv.agent));
+        if conv.suspended {
+            self.resume_task(&conv.task, cx);
+        }
         if let Err(e) = crate::freememory::reopen_exited(&self.core, &conv.agent, conv.status) {
             self.error = Some(e.into());
         }
@@ -509,6 +513,7 @@ impl Workspace {
             status: Status::Starting,
             task: String::new(),
             auto_feedback: false,
+            suspended: false,
         });
         self.open(&conv, window, cx);
     }
@@ -722,14 +727,6 @@ impl Workspace {
     fn set_starred(&mut self, path: &str, on: bool, cx: &mut Context<Self>) {
         let path = path.to_string();
         if let Err(e) = self.core.projects_update(|p| p.star(&path, on)) {
-            self.error = Some(e.into());
-        }
-        self.refresh(cx);
-    }
-
-    fn hide_project(&mut self, path: &str, cx: &mut Context<Self>) {
-        let path = path.to_string();
-        if let Err(e) = self.core.projects_update(|p| p.hide(&path, true)) {
             self.error = Some(e.into());
         }
         self.refresh(cx);
@@ -1071,19 +1068,14 @@ impl Workspace {
                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(path.clone()));
                     })
                 };
-                let hide = {
-                    let (this, path) = (this.clone(), project.path.clone());
-                    PopupMenuItem::new("Hide From Sidebar").on_click(move |_, _, cx| {
-                        let _ = this.update(cx, |ws, cx| ws.hide_project(&path, cx));
-                    })
-                };
+                let remove = suspend::remove_project_item(this.clone(), &project);
                 let new_task = {
                     let (this, path) = (this.clone(), project.path.clone());
                     PopupMenuItem::new("New Task Here").on_click(move |_, window, cx| {
                         let _ = this.update(cx, |ws, cx| ws.open_new_task(Some(path.clone()), window, cx));
                     })
                 };
-                menu.item(new_task).item(PopupMenuItem::separator()).item(star).item(rename).item(PopupMenuItem::separator()).item(reveal).item(copy).item(PopupMenuItem::separator()).item(hide)
+                menu.item(new_task).item(PopupMenuItem::separator()).item(star).item(rename).item(PopupMenuItem::separator()).item(reveal).item(copy).item(PopupMenuItem::separator()).item(remove)
             });
 
         let mut col = v_flex().gap(px(1.)).child(header);
@@ -1110,26 +1102,11 @@ impl Workspace {
                     .child(div().size(px(7.)).rounded_full().bg(Self::status_color(conv.status)))
                     .child(v_flex().flex_1().min_w_0().child(div().truncate().child(conv.title.clone())).children(branch))
                     .children(ci_dot)
-                    .child(div().text_size(px(11.)).text_color(theme.muted_foreground).child(conv.kind.clone()))
+                    .child(div().text_size(px(11.)).text_color(theme.muted_foreground).child(if conv.suspended { "Suspended".into() } else { conv.kind.clone() }))
+                    .when(conv.suspended && !active, |r| r.opacity(0.55))
                     .on_click(cx.listener(move |ws, _, window, cx| ws.open(&conv, window, cx)))
                     .context_menu(move |menu, _window, _cx| {
-                        let (details, delete) = {
-                            let (this, task) = (this.clone(), menu_conv.task.clone());
-                            let (this2, task2) = (this.clone(), task.clone());
-                            (
-                                PopupMenuItem::new("Task Details…").on_click(move |_, window, cx| {
-                                    let _ = this.update(cx, |ws, cx| ws.open_task_details(task.clone(), window, cx));
-                                }),
-                                PopupMenuItem::new("Delete Task…").on_click(move |_, window, cx| {
-                                    let _ = this2.update(cx, |ws, cx| {
-                                        let agents = ws.task_conversations(&task2).into_iter().map(|c| c.agent).collect();
-                                        let name = ws.core.tasks_load().ok().and_then(|f| f.tasks.into_iter().find(|t| t.id == task2)).map(|t| t.name).unwrap_or_default();
-                                        ws.confirm_delete_task(task2.clone(), name, agents, window, cx)
-                                    });
-                                }),
-                            )
-                        };
-                        let menu = menu.item(details).item(delete).separator();
+                        let menu = suspend::task_menu(menu, this.clone(), &menu_conv).separator();
                         branches::menu(menu, this.clone(), &menu_conv, git.as_ref(), gh_problem.as_deref())
                     }),
             );

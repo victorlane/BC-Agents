@@ -17,6 +17,8 @@ pub struct Conversation {
     pub task: String,
     /// Its task sends pull request feedback to it without a click.
     pub auto_feedback: bool,
+    /// Its task is suspended: shown greyed, with Resume Task.
+    pub suspended: bool,
 }
 
 /// The conversation a click on its project opens: the one in front if it is working there, else the first working
@@ -108,6 +110,7 @@ pub fn build(core: &AppCore) -> Vec<Section> {
                     status: view.status,
                     task: t.id.clone(),
                     auto_feedback: t.auto_feedback,
+                    suspended: t.suspended,
                 })
             })
             .collect();
@@ -133,6 +136,7 @@ mod tests {
             status,
             task: "t-1".into(),
             auto_feedback: false,
+            suspended: false,
         };
         let list = [c("a", Status::Idle), c("b", Status::NeedsReply), c("c", Status::Running), c("d", Status::Exited)];
         assert_eq!(working_conversation(&list, None).unwrap().agent, "c");
