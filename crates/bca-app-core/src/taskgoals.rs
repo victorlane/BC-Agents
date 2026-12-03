@@ -490,7 +490,7 @@ mod tests {
         let home = std::env::temp_dir().join(format!("bca-taskgoals-save-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         let cfg = Config { home: home.clone(), socket: "s".into(), bca_bin: "bca".into(), user_statusline: None };
-        let task = crate::tasks::Task { id: "t-1".into(), project: "/w".into(), name: "Job hunt".into(), auto_name: false, created_at: 0, agents: vec![] };
+        let task = crate::tasks::Task { id: "t-1".into(), project: "/w".into(), name: "Job hunt".into(), auto_name: false, created_at: 0, agents: vec![], ..Default::default() };
         let file = TaskFile { tasks: vec![task], ..TaskFile::default() };
         let opened = "# Checklist\n- [ ] Apply to ten\n";
         // The first save starts from no file at all.
@@ -550,7 +550,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
         ensure_dir(&home).unwrap();
         let cfg = Config { home, socket: "goals-test".into(), bca_bin: "bca".into(), user_statusline: None };
-        let task = crate::tasks::Task { id: "t-1".into(), project: "/w".into(), name: "task".into(), auto_name: false, created_at: 0, agents: vec!["codex-test".into()] };
+        let task = crate::tasks::Task { id: "t-1".into(), project: "/w".into(), name: "task".into(), auto_name: false, created_at: 0, agents: vec!["codex-test".into()], ..Default::default() };
         (cfg, TaskFile { tasks: vec![task], ..TaskFile::default() })
     }
 
