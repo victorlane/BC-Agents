@@ -198,8 +198,15 @@ impl MemoryPage {
                     format!("Downloading Hindsight: {} MB so far ({} the first time).", bytes / 1_000_000, hindsight::FIRST_DOWNLOAD).into(),
                     false,
                 ),
-                Some(Progress::Starting { models_downloading: true, .. }) => ("Downloading the search models…".into(), false),
-                Some(Progress::Starting { .. }) => ("Starting the memory server…".into(), false),
+                Some(Progress::Starting { models_downloading: true, percent, .. }) => (
+                    match percent {
+                        Some(p) => format!("Downloading the search models: {p}%"),
+                        None => "Downloading the search models…".to_string(),
+                    }
+                    .into(),
+                    false,
+                ),
+                Some(Progress::Starting { .. }) => ("Loading the search models…".into(), false),
                 Some(Progress::Stopped { reason }) => (format!("The memory server stopped: {reason}").into(), false),
                 Some(Progress::Idle) => ("The memory server is not running.".into(), false),
                 None => ("Starting the memory server…".into(), false),
@@ -230,6 +237,23 @@ impl MemoryPage {
                     cx.listener(|p, _, _, cx| p.toggle(cx)),
                 )),
         );
+        // How far the built-in server's start is, while it starts.
+        let starting = self.settings.builtin() && !self.busy && !matches!(self.health, Some(Health::Ready));
+        if let Some(fraction) = self.progress.as_ref().filter(|_| starting).filter(|p| !matches!(p, Progress::Ready)).and_then(Progress::fraction) {
+            card = card.child(
+                h_flex()
+                    .gap(px(10.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .h(px(6.))
+                            .rounded(px(3.))
+                            .bg(theme.border)
+                            .child(div().h_full().rounded(px(3.)).bg(theme.primary).w(gpui::relative(fraction.clamp(0.0, 1.0)))),
+                    )
+                    .child(page::note(format!("{}%", (fraction * 100.0).round() as u32), cx)),
+            );
+        }
         if self.needs_retry() {
             card = card.child(h_flex().child(page::button("memory-retry", "Retry", Look::Primary, true, cx, cx.listener(|p, _, _, cx| p.retry(cx)))));
         }

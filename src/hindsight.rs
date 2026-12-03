@@ -339,7 +339,7 @@ pub enum Progress {
     Downloading { bytes: u64 },
     /// Hindsight is starting: loading (or the first time, downloading) its search models. `log` is how much the
     /// log has grown since this start, so a caller can tell a start that moves from one that is stuck.
-    Starting { models_downloading: bool, log: u64 },
+    Starting { models_downloading: bool, log: u64, percent: Option<u8> },
     /// It answers on its port.
     Ready,
     /// Its process is gone without answering; `reason` is the last error it wrote.
@@ -364,9 +364,40 @@ fn progress_in(home: &Path, port: u16, cache: &Path) -> Progress {
         return Progress::Stopped { reason: last_error(current) };
     }
     match current.split_once(BANNER) {
-        Some((_, after)) => Progress::Starting { models_downloading: after.contains("Fetching") || after.contains("Downloading"), log: current.len() as u64 },
+        Some((_, after)) => Progress::Starting {
+            models_downloading: after.contains("Fetching") || after.contains("Downloading"),
+            log: current.len() as u64,
+            percent: last_percent(after),
+        },
         None => Progress::Downloading { bytes: pid.modified().map(|since| bytes_since(cache, since)).unwrap_or(0) },
     }
+}
+
+/// The size of Hindsight's Python environment the first download fetches, to show how far it is.
+const ENVIRONMENT_BYTES: u64 = 2_300_000_000;
+
+impl Progress {
+    /// How far the start is, from 0 to 1, for a progress bar: the environment download is the first 80%, the
+    /// search models the next 15%, loading them the rest. `None` when there is nothing to measure.
+    pub fn fraction(&self) -> Option<f32> {
+        let percent = |p: &Option<u8>| f32::from(p.unwrap_or(0).min(100)) / 100.0;
+        match self {
+            Progress::Downloading { bytes } => Some(0.8 * (*bytes as f32 / ENVIRONMENT_BYTES as f32).min(0.99)),
+            Progress::Starting { models_downloading: true, percent: p, .. } => Some(0.8 + 0.15 * percent(p)),
+            Progress::Starting { percent: p, .. } => Some(0.95 + 0.04 * percent(p)),
+            Progress::Ready => Some(1.0),
+            Progress::Idle | Progress::Stopped { .. } => None,
+        }
+    }
+}
+
+/// The last progress percentage a progress bar wrote in `log` (`Fetching 10 files:  50%|█████`).
+fn last_percent(log: &str) -> Option<u8> {
+    let tail = &log[log.len().saturating_sub(4096)..];
+    tail.rmatch_indices("%|").find_map(|(at, _)| {
+        let digits: String = tail[..at].chars().rev().take_while(char::is_ascii_digit).collect::<Vec<_>>().into_iter().rev().collect();
+        digits.parse::<u8>().ok().filter(|p| *p <= 100)
+    })
 }
 
 /// Bytes of what was added to `cache` since `since`: only entries created after it are walked, so the gigabytes
@@ -611,11 +642,27 @@ mod tests {
         let mut log = std::fs::OpenOptions::new().append(true).open(log_path(&home)).unwrap();
         writeln!(log, "Starting Hindsight API...\nFetching 10 files: 0%").unwrap();
         assert!(matches!(progress_in(&home, free, &cache), Progress::Starting { models_downloading: true, .. }));
+        writeln!(log, "Fetching 10 files:  40%|\u{2588}\u{2588}\u{2588}\u{2588}      | 4/10").unwrap();
+        let starting = progress_in(&home, free, &cache);
+        assert!(matches!(starting, Progress::Starting { percent: Some(40), .. }), "{starting:?}");
+        assert!((starting.fraction().unwrap() - 0.86).abs() < 0.001);
         std::fs::write(pid_path(&home), "999999").unwrap();
         writeln!(log, "ERROR:    Application startup failed. Exiting.").unwrap();
         assert_eq!(progress_in(&home, free, &cache), Progress::Stopped { reason: "ERROR:    Application startup failed. Exiting.".into() });
         let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
         assert_eq!(progress_in(&home, listener.local_addr().unwrap().port(), &cache), Progress::Ready);
+    }
+
+    #[test]
+    fn the_bar_moves_through_each_phase() {
+        assert_eq!(Progress::Downloading { bytes: 0 }.fraction(), Some(0.0));
+        assert!(Progress::Downloading { bytes: ENVIRONMENT_BYTES / 2 }.fraction().unwrap() > 0.39);
+        assert!(Progress::Downloading { bytes: ENVIRONMENT_BYTES * 3 }.fraction().unwrap() < 0.8, "never past its phase");
+        assert_eq!(Progress::Starting { models_downloading: false, log: 0, percent: Some(100) }.fraction(), Some(0.99));
+        assert_eq!(Progress::Ready.fraction(), Some(1.0));
+        assert_eq!(Progress::Idle.fraction(), None);
+        assert_eq!(last_percent("a 10%| b\rFetching 7 files:  57%|\u{2588}\u{2588}"), Some(57));
+        assert_eq!(last_percent("no bar here"), None);
     }
 
     #[test]
