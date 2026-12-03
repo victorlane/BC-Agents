@@ -136,8 +136,8 @@ impl ChangesView {
         self.loaded.as_ref().and_then(|l| l.target.as_ref())
     }
 
-    /// Reads the turns and the diff `self.which` names again. Without turn snapshots yet, the latest-turn view shows
-    /// the branch instead.
+    /// Reads the turns and the diff `self.which` names again. Opened on a conversation without turn snapshots yet,
+    /// the tab shows its branch instead.
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         self.generation += 1;
         let generation = self.generation;
@@ -145,13 +145,14 @@ impl ChangesView {
         self.error = None;
         cx.notify();
         let (core, agent, which) = (self.core.clone(), self.agent.clone(), self.which);
+        let opening = self.loaded.is_none();
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
                 .spawn(async move {
                     let home = core.cfg.home.clone();
                     let mut loaded = bca_app_core::changes::load(&home, &agent, which)?;
-                    if loaded.target.is_none() && which == Which::Turn(None) {
+                    if opening && loaded.target.is_none() && which == Which::Turn(None) {
                         loaded = bca_app_core::changes::load(&home, &agent, Which::Branch)?;
                     }
                     let files = DiffFile::parse(&loaded.changes.patch).map_err(|e| format!("The diff could not be read: {e}"))?;
