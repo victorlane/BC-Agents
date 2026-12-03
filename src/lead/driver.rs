@@ -374,7 +374,7 @@ pub fn spawn(cfg: &Config, id: &str, spawn: Spawn) -> Res<String> {
         paths: spawn.scope.clone(),
         depends_on: spawn.after.clone(),
     };
-    let warning = item.check.is_none().then_some(" It has no --check, so only the goal evaluator judges it; add one wherever you can.").unwrap_or_default();
+    let warning = if item.check.is_none() { " It has no --check, so only the goal evaluator judges it; add one wherever you can." } else { "" };
     goals::driver::act(cfg, &run, goals::engine::Action::Add { item })?;
     kick_workers(&run);
     act(cfg, id, Action::Item {
