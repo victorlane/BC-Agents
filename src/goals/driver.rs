@@ -204,6 +204,10 @@ pub fn drive(cfg: &Config, id: &str) -> Res<()> {
         // Work that arrived while this driver was finishing would otherwise wait for the next trigger.
         let run = store::load(home, id)?;
         if !has_work(&run, &observe(home, &run, &agent::list().0)) {
+            // A Lead hears about its workers from its own driver.
+            if let Some(lead) = &run.lead {
+                crate::lead::driver::kick(lead);
+            }
             return Ok(());
         }
     }
@@ -226,12 +230,7 @@ pub fn turn_ended(cfg: &Config, agent_name: &str, transcript: Option<&Path>) -> 
         store::journal(&cfg.home, &id, &format!("{agent_name}: transcript verdict {v:?}"));
     }
     feed(cfg, &id, Event::TurnEnded { agent: agent_name.to_string(), verdict })?;
-    drive(cfg, &id)?;
-    // A Lead hears about its workers from its own driver.
-    if let Some(lead) = run.lead {
-        crate::checkpoint::spawn_bca(&["lead", "drive", &lead]);
-    }
-    Ok(())
+    drive(cfg, &id)
 }
 
 /// Where Claude Code keeps a conversation's transcript, when its hook did not say.
