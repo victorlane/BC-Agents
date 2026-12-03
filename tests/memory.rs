@@ -48,7 +48,7 @@ fn conversation(socket: &str, home: &Path, name: &str, status: Status, session: 
     let record = Agent {
         name: name.into(), kind: Kind::Claude, command: "claude".into(), cwd: home.to_string_lossy().into(), created_at: 1,
         status, status_since: 1, window_id: Some(window.into()), pane_id: Some(pane.into()), session_id: session.map(Into::into),
-        last_message: Some("done".into()), waiting_for: None, approval: None, model: None, effort: None, label: None,
+        last_message: Some("done".into()), waiting_for: None, approval: None, model: None, effort: None, label: None, prompted: None,
     };
     agent::save(&record).unwrap();
     (record, pid)

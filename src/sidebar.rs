@@ -522,7 +522,7 @@ mod cursor_tests {
             last_message: None, waiting_for: None, approval: None,
             model: None,
             effort: None,
-            label: None,
+            label: None, prompted: None,
         };
         Item { entry: Entry { agent, status: Status::Running, window: window.map(str::to_string) }, branch: None }
     }
@@ -566,7 +566,7 @@ mod tests {
                     last_message: msg.map(str::to_string), waiting_for: None, approval: None,
                     model: None,
                     effort: None,
-                    label: None,
+                    label: None, prompted: None,
                 },
                 status,
                 window: Some(window.to_string()),

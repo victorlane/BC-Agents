@@ -273,7 +273,9 @@ check "passes --resume sess-123" bash -c "grep -qx -- '--resume' '$TMP/rec/claud
 check "still passes --settings" grep -qx -- '--settings' "$TMP/rec/claude.args"
 check "claude pane_id unchanged" test "$(jf claude pane_id)" = "$CPANE"
 
-echo "== v1.1: fake codex without session_id resumes with --last"
+echo "== v1.1: fake codex given a turn without session_id resumes with --last"
+# A conversation never given a turn starts fresh instead; a prompt whose hook names no session marks it prompted.
+hook_as codex UserPromptSubmit '{}'
 XPANE="$(jf codex pane_id)"
 kill -9 "$(pane_info "$XPANE" '#{pane_pid}')"
 wait_for "fake codex shows exited" ls_has "^codex .*exited"

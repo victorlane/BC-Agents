@@ -52,7 +52,7 @@ Every existing agent's launch and resume commands have verbatim unit tests; movi
 ## Pi (`@mariozechner/pi-coding-agent`, command `pi`, verified on 0.73.1)
 
 - Uses your own `pi`, providers, extensions and settings. BC Agents does not set `PI_CODING_AGENT_DIR` or add `--no-extensions`; it only adds `--extension BCA_HOME/pi/bca-status.mjs`.
-- **Status:** same scheme as the StepFun extension: `session_start` -> `SessionStart`, `agent_start` -> `UserPromptSubmit`, `agent_end` -> `Stop` (with the last reply, or the error on failure); `SessionEnd` is sent only on a real exit (`reason: quit`), and `/new` or `/resume` follow the new session file.
+- **Status:** same scheme as the StepFun extension: `session_start` -> `SessionStart` with Pi's `reason` as `source` (a session picked with `/resume` or forked counts as one with history), `agent_start` -> `UserPromptSubmit`, `agent_end` -> `Stop` (with the last reply, or the error on failure); `SessionEnd` is sent only on a real exit (`reason: quit`), and `/new` or `/resume` follow the new session file.
 - **Resume:** the session id the extension reports is the session file path, so resume uses `--session <file>`; without one, `--continue`. **Model:** `--model provider/model`, reasoning effort `--thinking`; the app lists models that have keys with `pi --offline --list-models`.
 - **Permissions:** Pi has no approval prompts, so the permission switch does nothing (both settings produce the same launch command).
 

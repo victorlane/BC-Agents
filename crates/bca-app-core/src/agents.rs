@@ -266,7 +266,7 @@ mod tests {
             approval: None,
             model: None,
             effort: None,
-            label: None,
+            label: None, prompted: None,
         }
     }
 

@@ -250,7 +250,7 @@ pub fn cmd_new(args: &[String]) -> Res<()> {
         last_message: None, waiting_for: None, approval: None,
         model: None,
         effort: None,
-        label: None,
+        label: None, prompted: Some(false),
     })?;
     let name = record.name.clone();
     let memory = crate::hindsight::for_dir(&record.cwd);

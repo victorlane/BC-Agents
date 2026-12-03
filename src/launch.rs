@@ -357,6 +357,34 @@ pub fn save_guide_done() -> Result<(), String> {
     save_setting_in(&settings_path(), "guide_done", json!(true))
 }
 
+/// The pinned roles (Project Manager `pm`, Daily Analysis `daily`) the user has in My Bots (`shown_roles` in the
+/// same file), once decided. `Ok(None)`: not decided yet (no file, or no such key); the window then decides once,
+/// from what an earlier version left. A file that cannot be read or is not a JSON object is an error, never "not
+/// decided", so a guess cannot replace a choice that is saved but unreadable right now. A value that is not a list
+/// of names is no choice (nothing BC Agents writes looks like that) and reads as not decided.
+pub fn shown_roles() -> Result<Option<Vec<String>>, String> {
+    shown_roles_in(&settings_path())
+}
+
+fn shown_roles_in(path: &std::path::Path) -> Result<Option<Vec<String>>, String> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("Reading {} failed: {e}", path.display())),
+    };
+    let settings = match serde_json::from_str::<Value>(&text) {
+        Ok(Value::Object(map)) => map,
+        Ok(_) => return Err(format!("{} is not a JSON object", path.display())),
+        Err(e) => return Err(format!("{} is not valid JSON ({e})", path.display())),
+    };
+    let Some(list) = settings.get("shown_roles").and_then(Value::as_array) else { return Ok(None) };
+    Ok(list.iter().map(|v| v.as_str().map(str::to_string)).collect())
+}
+
+pub fn save_shown_roles(roles: &[String]) -> Result<(), String> {
+    save_setting_in(&settings_path(), "shown_roles", json!(roles))
+}
+
 /// Sets one key of settings.json, keeping the others.
 pub(crate) fn save_setting_in(path: &std::path::Path, key: &str, value: Value) -> Result<(), String> {
     edit_settings_in(path, |settings| {
@@ -848,6 +876,44 @@ mod tests {
         assert_eq!(settle_permissions_in(&dir), Some(Permissions::Own));
         std::fs::write(&path, r#"{"guide_done": "yes"}"#).unwrap();
         assert!(!guide_done_in(&path));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn shown_roles_are_undecided_until_saved_and_an_empty_choice_stays_empty() {
+        let dir = std::env::temp_dir().join(format!("bca-roles-{}", std::process::id()));
+        let path = dir.join("settings.json");
+        assert_eq!(shown_roles_in(&path), Ok(None), "no file");
+        save_setting_in(&path, "guide_done", json!(true)).unwrap();
+        assert_eq!(shown_roles_in(&path), Ok(None), "not decided yet");
+        save_setting_in(&path, "shown_roles", json!([])).unwrap();
+        assert_eq!(shown_roles_in(&path), Ok(Some(vec![])), "a new user's empty My Bots is a decision");
+        save_setting_in(&path, "shown_roles", json!(["pm", "daily"])).unwrap();
+        assert_eq!(shown_roles_in(&path), Ok(Some(vec!["pm".to_string(), "daily".to_string()])));
+        assert!(guide_done_in(&path), "the other settings stay");
+        for bad in [json!("pm"), json!([1]), json!(null), json!({"pm": true})] {
+            save_setting_in(&path, "shown_roles", bad.clone()).unwrap();
+            assert_eq!(shown_roles_in(&path), Ok(None), "{bad}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_settings_file_that_cannot_be_read_is_an_error_not_an_undecided_choice() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("bca-roles-unreadable-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        for text in ["not json", "[]", r#"{"shown_roles": []"#] {
+            std::fs::write(&path, text).unwrap();
+            assert!(shown_roles_in(&path).is_err(), "{text:?}");
+        }
+        std::fs::write(&path, r#"{"shown_roles": []}"#).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o200)).unwrap();
+        let unreadable = std::fs::read_to_string(&path).is_err();
+        let read = shown_roles_in(&path);
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        if unreadable { assert!(read.is_err()); }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

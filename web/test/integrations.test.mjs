@@ -97,6 +97,21 @@ for (const [label, source, name, extra] of piLike) {
     } finally { await box.cleanup(); delete process.env.BCA_STEPFUN_BIN; }
   });
 
+  test(`${label}: why the session started is passed to BC Agents as source (a session picked with /resume has history)`, { skip: windows, timeout: 20000 }, async () => {
+    const box = await sandbox();
+    process.env.BCA_STEPFUN_BIN = box.bin;
+    try {
+      const pi = fakePi();
+      (await load(box, source, name, extra)).default(pi);
+      await pi.emit('session_start', { reason: 'startup' });
+      await pi.emit('session_start', { reason: 'resume', previousSessionFile: '/sessions/old.jsonl' });
+      await pi.emit('session_start');
+      const events = await box.lines();
+      assert.deepEqual(events.map(e => [e.event, e.input.source]), [['SessionStart', 'startup'], ['SessionStart', 'resume'], ['SessionStart', undefined]]);
+      assert(events.every(e => e.input.session_id === '/sessions/agent-1.jsonl'));
+    } finally { await box.cleanup(); delete process.env.BCA_STEPFUN_BIN; }
+  });
+
   test(`${label}: a session started from inside an agent does not report status`, { skip: windows }, async () => {
     const box = await sandbox();
     process.env.BCA_STEPFUN_BIN = box.bin;
