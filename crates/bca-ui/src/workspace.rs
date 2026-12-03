@@ -32,6 +32,7 @@ pub enum PageKind {
     Progress,
     Bots,
     Remote,
+    Machines,
     Memory,
 }
 
@@ -42,6 +43,7 @@ impl PageKind {
             PageKind::Bots => "page:bots",
             PageKind::Remote => "page:remote",
             PageKind::Memory => "page:memory",
+            PageKind::Machines => "page:machines",
         }
     }
 
@@ -51,6 +53,7 @@ impl PageKind {
             PageKind::Bots => "Bots and Roles",
             PageKind::Remote => "Remote Access",
             PageKind::Memory => "Memory",
+            PageKind::Machines => "Machines",
         }
     }
 
@@ -60,6 +63,7 @@ impl PageKind {
             PageKind::Bots => "bot",
             PageKind::Remote => "monitor-smartphone",
             PageKind::Memory => "brain",
+            PageKind::Machines => "server",
         }
     }
 }
@@ -74,7 +78,7 @@ enum SwitcherCommand {
 }
 
 /// The switcher's Commands group: label, icon, what it does.
-const SWITCHER_COMMANDS: [(&str, &str, SwitcherCommand); 7] = [
+const SWITCHER_COMMANDS: [(&str, &str, SwitcherCommand); 8] = [
     ("New Task…", "plus", SwitcherCommand::NewTask),
     ("Preview File…", "file-search", SwitcherCommand::PreviewFile),
     ("Progress", "list-checks", SwitcherCommand::Page(PageKind::Progress)),
@@ -82,6 +86,7 @@ const SWITCHER_COMMANDS: [(&str, &str, SwitcherCommand); 7] = [
     ("Daily Analysis", "calendar-check", SwitcherCommand::Page(PageKind::Bots)),
     ("Remote Access", "monitor-smartphone", SwitcherCommand::Page(PageKind::Remote)),
     ("Memory", "brain", SwitcherCommand::Page(PageKind::Memory)),
+    ("Machines", "server", SwitcherCommand::Page(PageKind::Machines)),
 ];
 
 struct OpenTab {
@@ -391,6 +396,11 @@ impl Workspace {
                 page.into()
             }
             PageKind::Memory => cx.new(|cx| crate::memory::MemoryPage::new(core, window, cx)).into(),
+            PageKind::Machines => {
+                let page = cx.new(|cx| crate::machines::MachinesPage::new(core, window, cx));
+                cx.subscribe_in(&page, window, |ws, _, e, window, cx| ws.on_page_event(e, window, cx)).detach();
+                page.into()
+            }
         };
         self.push_page(kind.key().to_string(), kind.title().into(), view, cx);
     }
@@ -554,7 +564,10 @@ impl Workspace {
                     .py(px(6.))
                     .rounded(px(7.))
                     .bg(if approval { rgb(0xff9500).into() } else { theme.primary }.opacity(0.1))
-                    .hover(|s| s.bg(theme.list_hover))
+                    .hover({
+                        let theme = theme.clone();
+                        move |s| s.bg(hover_bg(&theme))
+                    })
                     .child(
                         h_flex()
                             .gap(px(6.))
@@ -744,10 +757,11 @@ impl Workspace {
         let selected = open_agent.as_ref().is_some_and(|a| p.conversations.iter().any(|c| &c.agent == a));
         let theme = cx.theme().clone();
         let (bg, fg, icon_color) = if selected {
-            (theme.sidebar_primary, theme.sidebar_primary_foreground, theme.sidebar_primary_foreground)
+            (selected_bg(&theme), theme.primary_foreground, theme.primary_foreground)
         } else {
             (gpui::transparent_black(), theme.sidebar_foreground, theme.primary)
         };
+        let hover_theme = theme.clone();
         let waiting = p.waiting();
         let this = cx.entity().downgrade();
         let project = p.clone();
@@ -759,7 +773,7 @@ impl Workspace {
             .rounded(px(7.))
             .bg(bg)
             .text_color(fg)
-            .hover(|s| if selected { s } else { s.bg(theme.list_hover) })
+            .hover(move |s| if selected { s } else { s.bg(hover_bg(&hover_theme)) })
             .child(Icon::new(IconName::Folder).size(px(15.)).text_color(icon_color))
             .child(
                 div()
@@ -837,8 +851,11 @@ impl Workspace {
                     .px(px(8.))
                     .gap(px(8.))
                     .rounded(px(7.))
-                    .when(active, |r| r.bg(theme.primary.opacity(0.12)))
-                    .hover(|s| s.bg(theme.list_hover))
+                    .when(active, |r| r.bg(selected_bg(&theme)).text_color(theme.primary_foreground))
+                    .hover({
+                        let theme = theme.clone();
+                        move |s| if active { s } else { s.bg(hover_bg(&theme)) }
+                    })
                     .child(div().size(px(7.)).rounded_full().bg(Self::status_color(conv.status)))
                     .child(div().flex_1().truncate().child(conv.title.clone()))
                     .child(div().text_size(px(11.)).text_color(theme.muted_foreground).child(conv.kind.clone()))
@@ -853,7 +870,7 @@ impl Workspace {
         let theme = cx.theme().clone();
         let current = self.active.and_then(|a| self.tabs.get(a)).map(|t| t.agent.clone());
         let mut col = v_flex().px(px(8.)).pb(px(4.)).gap(px(1.));
-        for kind in [PageKind::Progress, PageKind::Bots, PageKind::Remote, PageKind::Memory] {
+        for kind in [PageKind::Progress, PageKind::Bots, PageKind::Remote, PageKind::Machines, PageKind::Memory] {
             let on = current.as_deref() == Some(kind.key());
             col = col.child(
                 h_flex()
@@ -862,9 +879,12 @@ impl Workspace {
                     .px(px(8.))
                     .gap(px(8.))
                     .rounded(px(7.))
-                    .when(on, |r| r.bg(theme.primary.opacity(0.12)))
-                    .hover(|s| s.bg(theme.list_hover))
-                    .child(crate::page::icon(kind.icon()).size(px(15.)).text_color(theme.primary))
+                    .when(on, |r| r.bg(selected_bg(&theme)).text_color(theme.primary_foreground))
+                    .hover({
+                        let theme = theme.clone();
+                        move |s| if on { s } else { s.bg(hover_bg(&theme)) }
+                    })
+                    .child(crate::page::icon(kind.icon()).size(px(15.)).text_color(if on { theme.primary_foreground } else { theme.primary }))
                     .child(div().flex_1().truncate().child(kind.title()))
                     .on_click(cx.listener(move |ws, _, window, cx| ws.open_page(kind, window, cx))),
             );
@@ -1243,4 +1263,14 @@ impl Render for Workspace {
             .children(overlay)
             .children(self.new_task.clone())
     }
+}
+
+/// A selected sidebar row: a deeper green than the brand green, with light text, kept while the mouse is over it.
+fn selected_bg(theme: &gpui_component::theme::ThemeColor) -> gpui::Hsla {
+    theme.primary_active
+}
+
+/// An unselected sidebar row under the mouse: a light green.
+fn hover_bg(theme: &gpui_component::theme::ThemeColor) -> gpui::Hsla {
+    theme.primary.opacity(0.14)
 }

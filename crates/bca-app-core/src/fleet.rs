@@ -88,6 +88,18 @@ pub fn discover(saved: &[RemoteMac]) -> Result<Vec<Peer>, String> {
     Ok(probes.into_iter().filter_map(|probe| probe.join().ok().flatten()).collect())
 }
 
+/// This computer's name as people know it, for a machine's list of approved devices.
+pub fn this_computer_name() -> String {
+    let run = |program: &str, args: &[&str]| {
+        Command::new(program).args(args).output().ok().filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|n| !n.is_empty())
+    };
+    (if cfg!(target_os = "macos") { run("scutil", &["--get", "ComputerName"]) } else { None })
+        .or_else(|| run("hostname", &[]))
+        .map(|n| n.chars().take(80).collect())
+        .unwrap_or_else(|| "BC Agents".into())
+}
+
 fn random_hex(bytes: usize) -> Result<String, String> {
     let mut buf = vec![0u8; bytes];
     bca::platform::random_bytes(&mut buf).map_err(|e| e.to_string())?;
@@ -194,6 +206,37 @@ pub fn agents(home: &Path, remote: &Path, mac: &RemoteMac) -> Result<Vec<Value>,
         .ok()
         .and_then(|v| v.as_array().cloned())
         .ok_or_else(|| "bca-remote sent an unreadable list.".to_string())
+}
+
+/// Runs `bca-remote <args…>` with this app's home and returns what it printed, or its error.
+fn remote_cli(home: &Path, remote: &Path, args: &[&str]) -> Result<String, String> {
+    let out = Command::new(remote).args(args).env("BCA_HOME", home).output().map_err(|e| format!("Cannot run bca-remote: {e}"))?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().trim_start_matches("bca remote: ").to_string());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+/// The requests to join `mac` that wait for a person, each with its id, name, code and login: this computer, already
+/// approved there, may approve or deny them.
+pub fn requests(home: &Path, remote: &Path, mac: &RemoteMac) -> Result<Vec<Value>, String> {
+    let text = remote_cli(home, remote, &["requests", "--json", "--mac-id", &mac.host])?;
+    serde_json::from_str::<Value>(&text).ok().and_then(|v| v.as_array().cloned()).ok_or_else(|| "bca-remote sent an unreadable list.".to_string())
+}
+
+/// Approves (`allow`) or turns down a request to join `mac`.
+pub fn answer_request(home: &Path, remote: &Path, mac: &RemoteMac, request: &str, allow: bool) -> Result<(), String> {
+    remote_cli(home, remote, &[if allow { "allow" } else { "refuse" }, "--mac-id", &mac.host, request]).map(|_| ())
+}
+
+/// Who can reach this computer's gateway, as `bca remote expose` reports it.
+pub fn exposure(home: &Path, remote: &Path) -> Result<String, String> {
+    remote_cli(home, remote, &["expose"])
+}
+
+/// Sets who can reach this computer's gateway: `tailnet`, `lan` or `off` (`bca remote expose`).
+pub fn expose(home: &Path, remote: &Path, mode: &str) -> Result<String, String> {
+    remote_cli(home, remote, &["expose", mode])
 }
 
 /// The program and arguments that show `session` of `mac` in a terminal (`bca remote attach`), for a terminal tab.

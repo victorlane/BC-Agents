@@ -6,6 +6,7 @@ mod assets;
 mod attention;
 mod bots;
 mod instance;
+mod machines;
 mod memory;
 mod model;
 mod newtask;
