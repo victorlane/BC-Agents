@@ -59,6 +59,12 @@ pub struct MachinesPage {
 
 impl EventEmitter<PageEvent> for MachinesPage {}
 
+/// The app's home and `bca-remote`, for work off the page's thread.
+fn page_home(this: &gpui::WeakEntity<MachinesPage>, cx: &mut gpui::AsyncApp) -> Option<(PathBuf, PathBuf)> {
+    let page = this.upgrade()?;
+    page.update(cx, |p, _| p.remote.clone().map(|r| (p.core.cfg.home.clone(), r)))
+}
+
 impl MachinesPage {
     pub fn new(core: Arc<AppCore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let address = cx.new(|cx| InputState::new(window, cx).placeholder("https://relay…/h/…#pair=…"));
@@ -197,7 +203,14 @@ impl MachinesPage {
         cx.notify();
         cx.spawn(async move |this, cx| {
             let name = fleet::this_computer_name();
-            let asked = cx.background_executor().spawn(async move { fleet::request_join(&peer.url, &name) }).await;
+            let home = page_home(&this, cx);
+            let asked = cx
+                .background_executor()
+                .spawn(async move {
+                    let back = home.and_then(|(home, remote)| fleet::own_url(&home, &remote));
+                    fleet::request_join(&peer.url, &name, back.as_deref())
+                })
+                .await;
             let Some(page) = this.upgrade() else { return };
             let request = match asked {
                 Ok(request) => request,
@@ -284,10 +297,14 @@ impl MachinesPage {
         .detach();
     }
 
+    /// Forgets `mac` both ways: this computer stops using it, and it can no longer use this computer.
     fn forget(&mut self, mac: &RemoteMac, cx: &mut Context<Self>) {
         match self.core.remote_macs_forget(&mac.relay, &mac.host) {
             Ok(()) => self.macs.retain(|m| m.host != mac.host || m.relay != mac.relay),
             Err(e) => self.error = Some(e.into()),
+        }
+        if let Some(guest) = self.guests.iter().find(|d| fleet::same_name(&d.name, &mac.name)) {
+            self.answer_incoming(guest.id.clone(), None, cx);
         }
         cx.notify();
     }
@@ -431,7 +448,7 @@ impl MachinesPage {
         // Paired the other way: these use this computer. Pairing from here as well lets this computer use them.
         for d in &self.guests {
             let id = d.id.clone();
-            let controls = self.macs.iter().any(|m| m.name == d.name);
+            let controls = self.macs.iter().any(|m| fleet::same_name(&m.name, &d.name));
             if controls {
                 continue;
             }

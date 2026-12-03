@@ -101,7 +101,7 @@ pub(crate) async fn secure_headers(request: Request, next: Next) -> Response {
 }
 
 async fn health(State(g): State<Arc<Gateway>>) -> Json<serde_json::Value> {
-    Json(json!({"pid":std::process::id(),"port":g.port,"api":super::SERVICE_API}))
+    Json(json!({"pid":std::process::id(),"port":g.port,"api":super::SERVICE_API,"name":machine_name()}))
 }
 
 #[derive(Deserialize)]
@@ -419,6 +419,9 @@ struct Join {
     id: String,
     key: String,
     name: String,
+    /// The asking machine's own tailnet address, for pairing back.
+    #[serde(default)]
+    back: Option<String>,
 }
 
 /// Another BC Agents of the same Tailscale owner asks to control this computer. `tailnet_gate` has checked the
@@ -434,7 +437,7 @@ async fn fleet_join(headers: HeaderMap, Json(join): Json<Join>) -> Response {
     let asked = tokio::task::spawn_blocking(move || {
         let store = super::pairing::Store::new(super::home());
         let key = join.key.clone();
-        let request = store.request_tailnet(super::pairing::Device { id: join.id, key, name: join.name, created: 0, revoked: false }, &login)?;
+        let request = store.request_tailnet(super::pairing::Device { id: join.id, key, name: join.name, created: 0, revoked: false, back: join.back }, &login)?;
         let host = store.host_id()?;
         Ok::<_, String>((request, host))
     })
@@ -763,7 +766,7 @@ mod tests {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let mut headers = HeaderMap::new();
         headers.insert(header::ORIGIN, "https://evil.example".parse().unwrap());
-        let join = Join { id: "0".repeat(32), key: "1".repeat(64), name: "x".into() };
+        let join = Join { id: "0".repeat(32), key: "1".repeat(64), name: "x".into(), back: None };
         let response = runtime.block_on(fleet_join(headers, Json(join)));
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
     }

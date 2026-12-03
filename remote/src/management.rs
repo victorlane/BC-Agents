@@ -21,7 +21,7 @@ pub(crate) fn network_status() -> super::Result<Value> {
     let devices: Vec<_> = store
         .devices()
         .into_iter()
-        .map(|d| json!({"id":d.id,"name":d.name,"revoked":d.revoked}))
+        .map(|d| json!({"id":d.id,"name":d.name,"revoked":d.revoked,"back":d.back}))
         .collect();
     let host = store.host_id().ok();
     let pending: Vec<_> = store
@@ -30,7 +30,7 @@ pub(crate) fn network_status() -> super::Result<Value> {
         .map(|p| {
             let tailnet = p.pairing == super::pairing::TAILNET;
             let code = host.as_deref().filter(|_| tailnet).map(|h| super::pairing::request_code(h, &p.device.key));
-            json!({"id":p.id,"name":p.device.name,"via":if tailnet {"tailnet"} else {"pairing"},"login":p.login,"code":code,"expires":p.expires})
+            json!({"id":p.id,"name":p.device.name,"back":p.device.back,"via":if tailnet {"tailnet"} else {"pairing"},"login":p.login,"code":code,"expires":p.expires})
         })
         .collect();
     let status = std::fs::read(super::home().join("network-status.json"))

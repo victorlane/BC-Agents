@@ -121,7 +121,7 @@ impl AppCore {
         // after an update or a reboot without start at login it would stay down.
         {
             let home = self.cfg.home.clone();
-            std::thread::spawn(move || crate::fleet::keep_tailnet_gateway(&home));
+            crate::fleet::spawn_mutual(home, self.remote_macs.clone());
         }
         // Project memory's built-in server, so it is ready before the first agent starts.
         if let Err(e) = bca::hindsight::ensure_builtin(&self.cfg.home) {

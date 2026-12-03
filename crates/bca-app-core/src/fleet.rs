@@ -19,6 +19,8 @@ pub struct Peer {
     pub os: String,
     /// Where its gateway answers: `https://<machine>.<tailnet>.ts.net[:8443]`.
     pub url: String,
+    /// The name its gateway gives (the computer's name, as join requests carry it), when it gives one.
+    pub machine: Option<String>,
 }
 
 /// The `tailscale` command (`bca::platform::tailscale_bin`: also `tailscale.exe` and the Windows install folder).
@@ -55,15 +57,17 @@ fn agent(timeout: Duration) -> ureq::Agent {
 
 /// The address where `dns` runs a BC Agents gateway (443, else 8443), if it does. Generous: Tailscale fetches a
 /// machine's HTTPS certificate on the first visit, which can take several seconds.
-fn gateway_url(dns: &str) -> Option<String> {
+fn gateway_url(dns: &str) -> Option<(String, Option<String>)> {
     let http = agent(Duration::from_secs(10));
-    ["", ":8443"].into_iter().map(|port| format!("https://{dns}{port}")).find(|url| {
-        http.get(format!("{url}/health"))
+    ["", ":8443"].into_iter().map(|port| format!("https://{dns}{port}")).find_map(|url| {
+        let health = http
+            .get(format!("{url}/health"))
             .call()
             .ok()
             .filter(|r| r.status().is_success())
             .and_then(|mut r| r.body_mut().read_json::<Value>().ok())
-            .is_some_and(|v| v.get("api").is_some())
+            .filter(|v| v.get("api").is_some())?;
+        Some((url, health["name"].as_str().map(str::to_string)))
     })
 }
 
@@ -80,7 +84,7 @@ pub fn discover(saved: &[RemoteMac]) -> Result<Vec<Peer>, String> {
     let probes: Vec<_> = peers
         .into_iter()
         .filter(|(_, dns, _)| !known(dns))
-        .map(|(name, dns, os)| std::thread::spawn(move || gateway_url(&dns).map(|url| Peer { name, os, url })))
+        .map(|(name, dns, os)| std::thread::spawn(move || gateway_url(&dns).map(|(url, machine)| Peer { name, os, url, machine })))
         .collect();
     Ok(probes.into_iter().filter_map(|probe| probe.join().ok().flatten()).collect())
 }
@@ -92,6 +96,97 @@ pub fn keep_tailnet_gateway(home: &Path) {
     if on && crate::remote::status().is_ok_and(|s| s.available && !s.active()) {
         if let Err(e) = crate::remote::start() {
             eprintln!("bca-app: tailnet access is on but its gateway did not start: {e}");
+        }
+    }
+}
+
+/// This computer's own tailnet address, from `bca remote expose`, while tailnet access is on.
+pub fn own_url(home: &Path, remote: &Path) -> Option<String> {
+    let said = exposure(home, remote).ok()?;
+    said.split_whitespace().find(|w| w.starts_with("https://")).map(|w| w.trim_end_matches(['.', ',', ')']).to_string())
+}
+
+/// How often pairing is made two-way and tailnet access's gateway is kept running.
+const MUTUAL_EVERY: Duration = Duration::from_secs(20);
+
+/// Pairing works both ways, in a thread of its own: a device this computer approved over the tailnet is asked to let
+/// this computer in too, and a request from a machine this computer already joined is approved without a person
+/// (both run under the same Tailscale login, which the gateway checks before any request gets this far, and a
+/// person approved the first direction with a matching code). Also keeps tailnet access's gateway running.
+/// Removing a machine on the Machines page removes both directions, so nothing here pairs it again.
+pub fn spawn_mutual(home: PathBuf, macs: std::sync::Arc<crate::remote::RemoteMacs>) {
+    std::thread::Builder::new()
+        .name("bca fleet mutual".into())
+        .spawn(move || {
+            let mut asking: Vec<(String, JoinRequest)> = Vec::new();
+            // Devices whose machine turned this computer down: not asked again while the app runs.
+            let mut refused: Vec<String> = Vec::new();
+            loop {
+                keep_tailnet_gateway(&home);
+                if let (Some(remote), Ok(status)) = (remote_bin(), crate::remote::status()) {
+                    if status.active() {
+                        mutual_round(&home, &remote, &macs, &status, &mut asking, &mut refused);
+                    }
+                }
+                std::thread::sleep(MUTUAL_EVERY);
+            }
+        })
+        .ok();
+}
+
+/// Whether two computer names are the same one (case, and a typographic apostrophe, aside).
+pub fn same_name(a: &str, b: &str) -> bool {
+    let norm = |s: &str| s.trim().replace('\u{2019}', "'").to_lowercase();
+    norm(a) == norm(b)
+}
+
+fn mutual_round(home: &Path, remote: &Path, macs: &crate::remote::RemoteMacs, status: &crate::remote::Status, asking: &mut Vec<(String, JoinRequest)>, refused: &mut Vec<String>) {
+    let saved = macs.load(home).unwrap_or_default();
+    // A machine this computer joined asks back: approve it.
+    for p in &status.pending {
+        let from_saved = saved.iter().any(|m| p.back.as_deref().is_some_and(|b| b == m.relay) || same_name(&p.name, &m.name));
+        if p.code.is_some() && p.login.is_some() && from_saved {
+            if let Err(e) = crate::remote::approve(&p.id) {
+                eprintln!("bca-app: approving {} back: {e}", p.name);
+            }
+        }
+    }
+    // Requests sent back earlier: save the machine once approved, drop the ones that are over.
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    asking.retain(|(id, request)| match join_state(request) {
+        _ if request.expires != 0 && request.expires < now => false,
+        Ok(JoinOutcome::Waiting) | Err(_) => true,
+        Ok(JoinOutcome::Joined(mac)) => {
+            if let Err(e) = macs.save(home, mac) {
+                eprintln!("bca-app: saving {}: {e}", request.name);
+            }
+            false
+        }
+        Ok(JoinOutcome::Denied) => {
+            refused.push(id.clone());
+            false
+        }
+        Ok(JoinOutcome::Lapsed) => false,
+    });
+    // Devices approved here that this computer cannot reach yet: ask to join them.
+    let missing: Vec<_> = status
+        .devices
+        .iter()
+        .filter(|d| !d.revoked && !refused.contains(&d.id) && !asking.iter().any(|(id, _)| *id == d.id))
+        .filter(|d| !saved.iter().any(|m| d.back.as_deref().is_some_and(|b| b == m.relay) || same_name(&d.name, &m.name)))
+        .collect();
+    if missing.is_empty() {
+        return;
+    }
+    let Some(back) = own_url(home, remote) else { return };
+    let peers = discover(&saved).unwrap_or_default();
+    let name = this_computer_name();
+    for d in missing {
+        let url = d.back.clone().or_else(|| peers.iter().find(|p| p.machine.as_deref().is_some_and(|m| same_name(m, &d.name))).map(|p| p.url.clone()));
+        let Some(url) = url else { continue };
+        match request_join(&url, &name, Some(&back)) {
+            Ok(request) => asking.push((d.id.clone(), request)),
+            Err(e) => eprintln!("bca-app: pairing back with {}: {e}", d.name),
         }
     }
 }
@@ -134,9 +229,10 @@ pub enum JoinOutcome {
 
 /// Asks the gateway at `url` (a tailnet address `discover` found) to let this computer in as `device_name`. Nothing
 /// is granted yet: someone approves it on that machine, or from a device it approved before.
-pub fn request_join(url: &str, device_name: &str) -> Result<JoinRequest, String> {
+/// `back` is this computer's own tailnet address, so the machine can pair back once it approves.
+pub fn request_join(url: &str, device_name: &str, back: Option<&str>) -> Result<JoinRequest, String> {
     let credential = Credential { id: random_hex(16)?, key: random_hex(32)? };
-    let body = serde_json::json!({"id": credential.id, "key": credential.key, "name": device_name});
+    let body = serde_json::json!({"id": credential.id, "key": credential.key, "name": device_name, "back": back});
     let mut response = agent(Duration::from_secs(10))
         .post(format!("{url}/api/fleet/join"))
         .send_json(&body)

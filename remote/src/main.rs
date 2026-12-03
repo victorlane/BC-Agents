@@ -325,7 +325,7 @@ fn run() -> Result<()> {
             let devices: Vec<_> = store
                 .devices()
                 .into_iter()
-                .map(|d| serde_json::json!({"id":d.id,"name":d.name,"revoked":d.revoked}))
+                .map(|d| serde_json::json!({"id":d.id,"name":d.name,"revoked":d.revoked,"back":d.back}))
                 .collect();
             let pending: Vec<_> = store
                 .pending()
@@ -333,7 +333,7 @@ fn run() -> Result<()> {
                 .map(|p| {
                     let tailnet = p.pairing == pairing::TAILNET;
                     let code = store.host_id().ok().filter(|_| tailnet).map(|h| pairing::request_code(&h, &p.device.key));
-                    serde_json::json!({"id":p.id,"name":p.device.name,"expires":p.expires,"via":if tailnet {"tailnet"} else {"pairing"},"login":p.login,"code":code})
+                    serde_json::json!({"id":p.id,"name":p.device.name,"back":p.device.back,"expires":p.expires,"via":if tailnet {"tailnet"} else {"pairing"},"login":p.login,"code":code})
                 })
                 .collect();
             println!(

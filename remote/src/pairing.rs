@@ -66,6 +66,9 @@ pub struct Device {
     pub name: String,
     pub created: u64,
     pub revoked: bool,
+    /// For a device that asked over the tailnet: where its own gateway answers, so this machine can pair back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub back: Option<String>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Pending {
@@ -214,6 +217,7 @@ impl Store {
             device: Device {
                 created: now(),
                 revoked: false,
+                back: None,
                 ..device
             },
             expires: pair.expires,
@@ -229,6 +233,9 @@ impl Store {
             return Err("Invalid pairing request".into());
         }
         key(&device.key)?;
+        if device.back.as_deref().is_some_and(|b| relay_address(b).is_err()) {
+            return Err("Invalid return address".into());
+        }
         if self.device(&device.id).is_ok() {
             return Err("This device ID already exists; make a new pairing request".into());
         }
@@ -357,6 +364,7 @@ mod tests {
             name: "test browser".into(),
             created: 0,
             revoked: false,
+            back: None,
         };
         let pending = store.request(&pair.id, d.clone()).unwrap();
         assert!(store.device(&d.id).is_err());
@@ -392,6 +400,7 @@ mod tests {
             name: "original".into(),
             created: 0,
             revoked: false,
+            back: None,
         };
         let r = s.request(&p.id, d.clone()).unwrap();
         s.approve(&r.id).unwrap();
@@ -418,7 +427,7 @@ mod join_tests {
     }
 
     fn device(id_char: char) -> Device {
-        Device { id: id_char.to_string().repeat(32), key: "1".repeat(64), name: "Laptop".into(), created: 0, revoked: false }
+        Device { id: id_char.to_string().repeat(32), key: "1".repeat(64), name: "Laptop".into(), created: 0, revoked: false, back: None }
     }
 
     #[test]

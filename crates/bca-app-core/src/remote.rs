@@ -34,6 +34,9 @@ pub struct Device {
     pub code: Option<String>,
     #[serde(default)]
     pub login: Option<String>,
+    /// Where the device's own gateway answers on the tailnet, when it said so: this computer pairs back there.
+    #[serde(default)]
+    pub back: Option<String>,
 }
 
 /// What `bca-remote manage` reports (`RemoteStatus` in the Tauri app's api.ts).
