@@ -206,7 +206,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(home.join("bots/tabby")).unwrap();
         let project = home.to_string_lossy().into_owned();
-        crate::mcp::upsert(&home, crate::mcp::Managed { name: "tracker".into(), transport: crate::mcp::Transport::Http { url: "https://t.example/mcp".into(), headers: Default::default() }, all_projects: false, projects: Vec::new(), off_in: Vec::new() }).unwrap();
+        crate::mcp::upsert(&home, crate::mcp::Managed { name: "tracker".into(), transport: crate::mcp::Transport::Http { url: "https://t.example/mcp".into(), headers: Default::default() }, all_projects: false, projects: Vec::new(), off_in: Vec::new(), summary: String::new(), source: None }).unwrap();
         let bot = Bot {
             name: "triage".into(),
             project: project.clone(),

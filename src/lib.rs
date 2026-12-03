@@ -31,6 +31,7 @@ pub mod launch;
 pub mod lead;
 pub mod launch_failure;
 pub mod mcp;
+pub mod mcp_import;
 pub mod mcp_client;
 pub mod memory;
 pub mod menu;

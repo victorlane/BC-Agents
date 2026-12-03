@@ -754,7 +754,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                             Ok((k.trim().to_string(), v.trim().to_string()))
                         }).collect::<Result<_, String>>()?;
                         let transport = crate::mcp::Transport::Http { url, headers };
-                        crate::mcp::upsert(&home, crate::mcp::Managed { name: name.clone(), transport, all_projects: false, projects: Vec::new(), off_in: Vec::new() })?;
+                        crate::mcp::upsert(&home, crate::mcp::Managed { name: name.clone(), transport, all_projects: false, projects: Vec::new(), off_in: Vec::new(), summary: String::new(), source: None })?;
                         name.clone()
                     }
                     _ => return Err("--kaneo needs --server <an MCP server of bca mcp list> or --url <its address>".into()),
@@ -884,7 +884,7 @@ mod tests {
 
     fn with_fake_server(home: &Path, log: &Path) {
         let transport = fake(&[("FAKE_MCP_LOG", &log.to_string_lossy())]);
-        crate::mcp::upsert(home, Managed { name: "kaneo".into(), transport, all_projects: false, projects: vec![], off_in: vec![] }).unwrap();
+        crate::mcp::upsert(home, Managed { name: "kaneo".into(), transport, all_projects: false, projects: vec![], off_in: vec![], summary: String::new(), source: None }).unwrap();
     }
 
     #[test]
@@ -1014,7 +1014,7 @@ mod tests {
     fn a_source_needs_a_known_server_and_a_list_tool() {
         let home = temp_home("checks");
         assert!(upsert(&home, Source::kaneo("k", "nope", "p")).unwrap_err().contains("No MCP server named nope"));
-        crate::mcp::upsert(&home, Managed { name: "s".into(), transport: Transport::Http { url: "http://127.0.0.1:9/mcp".into(), headers: Default::default() }, all_projects: false, projects: vec![], off_in: vec![] }).unwrap();
+        crate::mcp::upsert(&home, Managed { name: "s".into(), transport: Transport::Http { url: "http://127.0.0.1:9/mcp".into(), headers: Default::default() }, all_projects: false, projects: vec![], off_in: vec![], summary: String::new(), source: None }).unwrap();
         assert!(upsert(&home, Source { server: Some("s".into()), ..Source::bare("g", Kind::Mcp) }).is_err());
         upsert(&home, Source::github("gh", None)).unwrap();
         assert_eq!(load(&home).unwrap().sources.len(), 1);

@@ -252,7 +252,7 @@ impl SourcesPage {
                         None if header.is_empty() => Default::default(),
                         None => return Err("The header is Name: value".into()),
                     };
-                    let managed = Managed { name: name.clone(), transport: Transport::Http { url, headers }, all_projects: false, projects: vec![], off_in: vec![] };
+                    let managed = Managed { name: name.clone(), transport: Transport::Http { url, headers }, all_projects: false, projects: vec![], off_in: vec![], summary: String::new(), source: None };
                     mcp::check(&managed)?;
                     (Source::kaneo(&name, &name, &project_id), Some(managed))
                 }
