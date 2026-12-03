@@ -17,7 +17,7 @@ type Result<T> = super::Result<T>;
 type Socket = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
 
 pub fn help() -> &'static str {
-    "Control a paired remote Mac (the BC Agents window on this Mac is left alone)\n\nbca remote macs                                       list the remote Macs the desktop app saved\nbca remote agents [--all] [--json]                    list remote sessions and their state (--all includes exited ones)\nbca remote new PROJECT [claude|codex]                 start a session in a project the remote already has\nbca remote tell SESSION TEXT… [--done [SECONDS]]      send text and press Enter; --done waits for it to stop, then shows the screen (- reads stdin)\nbca remote keys SESSION KEY… [--done [SECONDS]]       press keys: enter esc tab up down left right space backspace ctrl-c, or one character\nbca remote wait SESSION… [--all] [--timeout SECONDS]  wait until sessions stop (waiting for you, needing approval, or exited), then show their screens; stopped ones return at once; by default the first to stop returns\nbca remote read SESSION [--wait SECONDS]              read a remote session's current screen\nbca remote close SESSION                              make the agent in that session exit\nbca remote attach SESSION                             use a remote session in this terminal (the desktop app's terminal tabs run it)\nbca remote requests [--json]                          devices waiting to join that machine, with the code each shows\nbca remote allow REQUEST-ID / refuse REQUEST-ID       approve or turn down one of them from this already-approved device\nbca remote checkpoints [--json]                       the checkpoints on that machine (what a conversation needs to continue elsewhere)\nbca remote checkpoint-pull DIR                        copy its newer checkpoints into DIR/<conversation>/\nbca remote mcp                                        offer all of the above as an MCP server (stdio)\n\nCommon: --mac NAME or --mac-id HOST-ID (both optional when only one Mac is saved; for Macs with the same name use --mac-id, the third column of bca remote macs; its first 6 or more characters are enough). A session can be given by name (claude-Workspace-7) or title."
+    "Control a paired remote Mac (the BC Agents window on this Mac is left alone)\n\nbca remote macs                                       list the remote Macs the desktop app saved\nbca remote agents [--all] [--json]                    list remote sessions and their state (--all includes exited ones)\nbca remote new PROJECT [claude|codex]                 start a session in a project the remote already has\nbca remote tell SESSION TEXT… [--done [SECONDS]]      send text and press Enter; --done waits for it to stop, then shows the screen (- reads stdin)\nbca remote keys SESSION KEY… [--done [SECONDS]]       press keys: enter esc tab up down left right space backspace ctrl-c, or one character\nbca remote wait SESSION… [--all] [--timeout SECONDS]  wait until sessions stop (waiting for you, needing approval, or exited), then show their screens; stopped ones return at once; by default the first to stop returns\nbca remote read SESSION [--wait SECONDS]              read a remote session's current screen\nbca remote close SESSION                              make the agent in that session exit\nbca remote attach SESSION                             use a remote session in this terminal (the desktop app's terminal tabs run it)\nbca remote requests [--json]                          devices waiting to join that machine, with the code each shows\nbca remote allow REQUEST-ID / refuse REQUEST-ID       approve or turn down one of them from this already-approved device\nbca remote checkpoints [--json]                       the checkpoints on that machine (what a conversation needs to continue elsewhere)\nbca remote checkpoint-pull DIR                        copy its newer checkpoints into DIR/<conversation>/\nbca remote pair-with ADDRESS [NAME]                   ask the machine of a pairing address to approve this computer, then save it\nbca remote mcp                                        offer all of the above as an MCP server (stdio)\n\nCommon: --mac NAME or --mac-id HOST-ID (both optional when only one Mac is saved; for Macs with the same name use --mac-id, the third column of bca remote macs; its first 6 or more characters are enough). A session can be given by name (claude-Workspace-7) or title."
 }
 
 /// What `frame` says when the remote does not answer in time; `settle` and `tell` tell it from other errors.
@@ -155,23 +155,30 @@ struct Link {
 
 impl Link {
     async fn open(mac: &Mac) -> Result<Self> {
-        let url = format!("{}/relay/view/{}", mac.relay.replacen("https://", "wss://", 1).replacen("http://", "ws://", 1), mac.host);
-        let mut request = url.into_client_request().map_err(|e| e.to_string())?;
-        // The relay admits viewers from the desktop app's origin; the remote Mac still checks the pairing credential.
-        request.headers_mut().insert("origin", "tauri://localhost".parse().unwrap());
-        let (mut socket, _) = tokio::time::timeout(Duration::from_secs(15), connect_async(request)).await
-            .map_err(|_| "Connecting to the relay timed out")?.map_err(|e| format!("Cannot connect to the relay: {e}"))?;
-        let mut cipher = bca_channel::Channel::new(true, &key(&mac.credential.key), &format!("bca-relay-v1/{}/{}", mac.host, mac.credential.id))?;
-        socket.send(Message::Text(json!({"credential": mac.credential.id}).to_string().into())).await.map_err(|e| e.to_string())?;
-        socket.send(Message::Binary(cipher.write(&[])?.into())).await.map_err(|e| e.to_string())?;
-        let mut link = Self { socket, cipher };
-        let reply = link.frame(Duration::from_secs(15)).await?;
-        link.cipher.read(&reply)?;
+        let mut link = Self::connect(&mac.relay, &mac.host, &mac.credential.id, &mac.credential.key).await?;
         match link.next(Duration::from_secs(15)).await? {
             v if v["type"] == "authenticated" => Ok(link),
             v if v["type"] == "revoked" => Err(revoked()),
             v => Err(format!("The remote did not confirm this device: {}", v["type"])),
         }
+    }
+
+    /// Reaches `host` through `relay` (or the gateway itself, at its tailnet address) as `credential` with `key`
+    /// (hex), and completes the encrypted channel's handshake.
+    async fn connect(relay: &str, host: &str, credential: &str, key_hex: &str) -> Result<Self> {
+        let url = format!("{}/relay/view/{}", relay.replacen("https://", "wss://", 1).replacen("http://", "ws://", 1), host);
+        let mut request = url.into_client_request().map_err(|e| e.to_string())?;
+        // The relay admits viewers from the desktop app's origin; the remote Mac still checks the pairing credential.
+        request.headers_mut().insert("origin", "tauri://localhost".parse().unwrap());
+        let (mut socket, _) = tokio::time::timeout(Duration::from_secs(15), connect_async(request)).await
+            .map_err(|_| "Connecting to the relay timed out")?.map_err(|e| format!("Cannot connect to the relay: {e}"))?;
+        let mut cipher = bca_channel::Channel::new(true, &key(key_hex), &format!("bca-relay-v1/{host}/{credential}"))?;
+        socket.send(Message::Text(json!({"credential": credential}).to_string().into())).await.map_err(|e| e.to_string())?;
+        socket.send(Message::Binary(cipher.write(&[])?.into())).await.map_err(|e| e.to_string())?;
+        let mut link = Self { socket, cipher };
+        let reply = link.frame(Duration::from_secs(15)).await?;
+        link.cipher.read(&reply)?;
+        Ok(link)
     }
 
     async fn frame(&mut self, limit: Duration) -> Result<Vec<u8>> {
@@ -375,6 +382,13 @@ fn key_bytes(name: &str) -> Result<String> {
 pub fn run(command: &str, args: &[String]) -> Result<()> {
     if command == "mcp" { return mcp(); }
     let mut o = options(args)?;
+    if command == "pair-with" {
+        let address = o.rest.first().ok_or("Usage: bca remote pair-with PAIRING-ADDRESS [NAME]")?.clone();
+        let name = o.rest.get(1).cloned();
+        let said = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?.block_on(pair_with(&address, name.as_deref()))?;
+        println!("{said}");
+        return Ok(());
+    }
     if command == "attach" {
         let wanted = o.rest.first().ok_or("Usage: bca remote attach SESSION [--mac NAME]")?.clone();
         let mac = pick(o.mac.as_deref(), o.mac_id.as_deref())?;
@@ -994,4 +1008,76 @@ async fn pull_checkpoints(link: &mut Link, into: &std::path::Path) -> Result<Str
         pulled.push(agent.to_string());
     }
     Ok(if pulled.is_empty() { "Up to date.".into() } else { format!("Pulled: {}", pulled.join(", ")) })
+}
+
+/// This computer's name as people know it, shown to the machine that approves it.
+fn this_computer() -> String {
+    let run = |program: &str, args: &[&str]| {
+        std::process::Command::new(program).args(args).output().ok().filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|n| !n.is_empty())
+    };
+    (if cfg!(target_os = "macos") { run("scutil", &["--get", "ComputerName"]) } else { None })
+        .or_else(|| run("hostname", &[]))
+        .map(|n| n.chars().take(80).collect())
+        .unwrap_or_else(|| "BC Agents".into())
+}
+
+/// `relay`, `host` and the one-time credential (id, key) in a pairing address `<relay>/h/<host>#pair=<…>`.
+fn parse_pairing_address(address: &str) -> Result<(String, String, String, String)> {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    let invalid = || "That is not a BC Agents pairing address".to_string();
+    let (base, fragment) = address.trim().split_once("#pair=").ok_or_else(invalid)?;
+    let (relay, host) = base.rsplit_once("/h/").ok_or_else(invalid)?;
+    super::pairing::relay_address(relay)?;
+    if !hex(host, 32) {
+        return Err(invalid());
+    }
+    let pair: Value = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(fragment).map_err(|_| invalid())?).map_err(|_| invalid())?;
+    let (id, key) = (pair["id"].as_str().unwrap_or_default(), pair["key"].as_str().unwrap_or_default());
+    if !hex(id, 32) || !hex(key, 64) {
+        return Err(invalid());
+    }
+    if pair["expires"].as_u64().is_some_and(|e| e <= super::pairing::now()) {
+        return Err("This pairing address has expired; make a new one on that machine".into());
+    }
+    Ok((relay.to_string(), host.to_string(), id.to_string(), key.to_string()))
+}
+
+/// `bca remote pair-with ADDRESS [NAME]`: asks the machine of a pairing address to approve this computer, waits
+/// for a person to approve it there (up to the address's ten minutes), and saves the machine under NAME (default:
+/// its relay's host name) among the computers this one controls.
+async fn pair_with(address: &str, name: Option<&str>) -> Result<String> {
+    let (relay, host, pairing, pairing_key) = parse_pairing_address(address)?;
+    let (device, device_key) = (super::random_key()?, super::pairing::new_key()?);
+    let mut link = Link::connect(&relay, &host, &pairing, &pairing_key).await?;
+    link.send(json!({"op": "pair", "device": device, "key": device_key, "name": this_computer()})).await?;
+    let deadline = Instant::now() + Duration::from_secs(600);
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err("Nobody approved the request in time".into());
+        }
+        let v = link.next(left).await?;
+        match v["type"].as_str() {
+            Some("pair_pending") => eprintln!("Waiting: approve \"{}\" on that machine (Remote Access → Needs Approval).", this_computer()),
+            Some("paired") => break,
+            Some("revoked") => return Err(revoked()),
+            _ => {}
+        }
+    }
+    let name = name.map(str::to_string).unwrap_or_else(|| relay.split("://").nth(1).unwrap_or(&relay).split([':', '/']).next().unwrap_or("Remote").to_string());
+    save_mac(json!({"name": name, "relay": relay, "host": host, "credential": {"id": device, "key": device_key}}))?;
+    Ok(format!("Paired with {name}."))
+}
+
+/// Adds a machine to the saved list (`remote-macs.json`), replacing an entry for the same relay and host.
+fn save_mac(mac: Value) -> Result<()> {
+    let path = store_path();
+    let mut macs: Vec<Value> = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    macs.retain(|m| !(m["relay"] == mac["relay"] && m["host"] == mac["host"]));
+    macs.push(mac);
+    if let Some(dir) = path.parent() {
+        super::private_dir(dir)?;
+    }
+    super::private_write(&path, &serde_json::to_vec_pretty(&macs).map_err(|e| e.to_string())?)
 }

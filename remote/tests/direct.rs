@@ -257,3 +257,44 @@ async fn checkpoints_are_listed_sent_in_parts_and_pulled_whole() {
     assert_eq!(std::fs::read_to_string(into.join("claude-proj/transcript.jsonl")).unwrap(), "{\"cwd\":\"/p\"}\n");
     assert!(String::from_utf8_lossy(&pull().stdout).contains("Up to date"));
 }
+
+#[test]
+fn pairing_by_address_waits_for_approval_then_saves_the_machine() {
+    let exposure = json!({"mode": "tailnet", "owners": ["me@example.com"], "dns_name": "mac.ts.net", "https_port": 443});
+    let g = start_with("pairwith", Some(exposure));
+    let remote = g.home.join("remote");
+    let cli = |home: &Path, args: &[&str]| Command::new(env!("CARGO_BIN_EXE_bca-remote")).args(args).env("BCA_REMOTE_HOME", home).env("HOME", &g.home).output().unwrap();
+    let made = cli(&remote, &["pair"]);
+    assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+    let text = String::from_utf8_lossy(&made.stdout).to_string();
+    let address = text.split_whitespace().find(|w| w.contains("#pair=")).unwrap().to_string();
+    // The address names the tailnet; this test reaches the same gateway on its local port.
+    let local = address.replacen("https://mac.ts.net", &format!("http://127.0.0.1:{}", g.port), 1);
+
+    let ctl = g.home.join("ctl");
+    std::fs::create_dir_all(&ctl).unwrap();
+    let mut asking = Command::new(env!("CARGO_BIN_EXE_bca-remote"))
+        .args(["pair-with", &local, "Test Mac"])
+        .env("BCA_HOME", &ctl)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // A person approves the waiting request on the gateway.
+    let end = Instant::now() + Duration::from_secs(15);
+    let request = loop {
+        let listed: Value = serde_json::from_slice(&cli(&remote, &["devices"]).stdout).unwrap();
+        if let Some(id) = listed["pending"][0]["id"].as_str() {
+            break id.to_string();
+        }
+        assert!(Instant::now() < end, "no pending request");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert!(cli(&remote, &["approve", &request]).status.success());
+    let out = asking.wait_with_output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let saved: Value = serde_json::from_slice(&std::fs::read(ctl.join("remote-macs.json")).unwrap()).unwrap();
+    assert_eq!((saved[0]["name"].as_str(), saved[0]["host"].as_str()), (Some("Test Mac"), Some(HOST)));
+    let listed = Command::new(env!("CARGO_BIN_EXE_bca-remote")).args(["agents", "--json", "--mac", "Test Mac"]).env("BCA_HOME", &ctl).output().unwrap();
+    assert!(listed.status.success(), "the saved machine works: {}", String::from_utf8_lossy(&listed.stderr));
+}

@@ -501,7 +501,18 @@ async fn direct(g: Arc<Gateway>, host: String, socket: WebSocket) {
     tokio::pin!(work);
     loop {
         tokio::select! {
-            _ = &mut work => break,
+            _ = &mut work => {
+                // Its last replies may still be queued (a "paired" sent just before it returned): deliver them.
+                while let Ok(reply) = replies.try_recv() {
+                    if let Wire::Binary(bytes) = reply
+                        && bytes.len() >= 8
+                        && sink.send(Message::Binary(bytes.slice(8..))).await.is_err()
+                    {
+                        break;
+                    }
+                }
+                break;
+            }
             reply = replies.recv() => match reply {
                 // The relay's framing puts the viewer's id before each frame; a direct viewer has no id to strip by.
                 Some(Wire::Binary(bytes)) if bytes.len() >= 8 => if sink.send(Message::Binary(bytes.slice(8..))).await.is_err() { break },
