@@ -21,6 +21,7 @@ pub mod commands;
 pub mod computer;
 pub mod diff;
 pub mod find;
+pub mod goals;
 pub mod hindsight;
 pub mod hook;
 pub mod inbox;
