@@ -8,6 +8,9 @@ use bca_app_core::AppCore;
 use bca_app_core::agents::AgentView;
 use bca_app_core::goals::Goals;
 use bca_app_core::progress::{self, ParsedTaskGoal, Row};
+
+/// How much of a task's goal or focus a card shows; Edit shows all of it.
+const GIST_CHARS: usize = 180;
 use bca_app_core::taskgoals::{DeliveryState, Notification, TaskGoal};
 use bca_app_core::tasks::TaskFile;
 use gpui::{
@@ -381,9 +384,10 @@ impl ProgressPage {
             && !unwritten
         {
             if !opened {
-                let gist = if parsed.focus.is_empty() { parsed.end.clone() } else { parsed.focus.clone() };
+                let gist = if parsed.focus.is_empty() { &parsed.end } else { &parsed.focus };
+                let gist = progress::summary(gist, GIST_CHARS);
                 if !gist.is_empty() {
-                    card = card.child(div().pl(px(18.)).text_size(px(12.)).text_color(theme.muted_foreground).child(gist));
+                    card = card.child(div().pl(px(18.)).min_w_0().whitespace_normal().text_size(px(12.)).text_color(theme.muted_foreground).child(gist));
                 }
             } else {
                 for (label, text) in [("Goal", &parsed.end), ("Focus", &parsed.focus)] {
@@ -394,7 +398,7 @@ impl ProgressPage {
                                 .gap(px(8.))
                                 .items_start()
                                 .child(div().w(px(44.)).flex_none().text_size(px(12.)).font_weight(gpui::FontWeight::SEMIBOLD).text_color(theme.primary).child(label))
-                                .child(div().flex_1().child(text.clone())),
+                                .child(div().flex_1().min_w_0().whitespace_normal().child(progress::summary(text, GIST_CHARS))),
                         );
                     }
                 }

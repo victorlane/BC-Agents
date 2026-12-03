@@ -110,6 +110,21 @@ fn section(heading: &str) -> &str {
     }
 }
 
+/// A goal as a short summary for a card: its whitespace folded to single spaces, cut after the last whole sentence
+/// that fits in `max` characters, else at the last word that fits, with an ellipsis when anything was left out.
+pub fn summary(text: &str, max: usize) -> String {
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.chars().count() <= max {
+        return flat;
+    }
+    let head: String = flat.chars().take(max).collect();
+    let sentence = head.rfind(['.', '!', '?']).filter(|&i| i >= max / 2).map(|i| head[..=i].to_string());
+    sentence.unwrap_or_else(|| {
+        let cut = head.rfind(' ').filter(|&i| i >= max / 2).unwrap_or(head.len());
+        format!("{}…", head[..cut].trim_end_matches([',', ';', ':', ' ']))
+    })
+}
+
 /// The folder's last component (both separators), as the sidebar names a project.
 pub fn project_name(dir: &str) -> String {
     let trimmed = dir.trim_end_matches(['/', '\\']);
@@ -374,6 +389,19 @@ pub fn percent(done: usize, total: usize) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_goal_becomes_a_short_summary() {
+        assert_eq!(summary("  Ship
+ the  importer ", 180), "Ship the importer");
+        let long = format!("Find the cheapest flights for two people. {}", "Both fly out on the 17th and come back on the 22nd ".repeat(10));
+        assert!(summary(&long, 180).starts_with("Find the cheapest flights for two people. Both"));
+        let got = summary(&long, 180);
+        assert!(got.chars().count() <= 181 && got.ends_with('…'), "{got}");
+        let one = "word ".repeat(60);
+        let got = summary(&one, 50);
+        assert!(got.ends_with("word…") && got.chars().count() <= 51, "{got}");
+    }
 
     #[test]
     fn checklists_parse_with_titles_and_owners() {
