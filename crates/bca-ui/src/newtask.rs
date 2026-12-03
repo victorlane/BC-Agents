@@ -590,7 +590,7 @@ impl Render for NewTaskSheet {
             v_flex().child(div().pt(px(6.)).text_size(px(12.)).font_weight(gpui::FontWeight::MEDIUM).child("Run on")).child(row)
         });
         let mut agents = h_flex().gap(px(6.)).flex_wrap();
-        for (i, (_, name)) in self.agents.iter().enumerate() {
+        for (i, (kind, name)) in self.agents.iter().enumerate() {
             let on = i == self.agent;
             agents = agents.child(
                 div()
@@ -599,6 +599,8 @@ impl Render for NewTaskSheet {
                     .h(px(26.))
                     .flex()
                     .items_center()
+                    .gap(px(6.))
+                    .child(crate::agentcards::mark(kind, name, 14., cx))
                     .rounded(px(6.))
                     .border_1()
                     .border_color(if on { theme.primary } else { theme.input })

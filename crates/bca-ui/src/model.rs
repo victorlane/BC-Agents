@@ -11,7 +11,10 @@ use std::collections::HashMap;
 pub struct Conversation {
     pub agent: String,
     pub title: String,
+    /// Shown beside it ("Claude").
     pub kind: String,
+    /// The agent id ("claude"), for its logo.
+    pub kind_id: String,
     pub status: Status,
     /// The id of its task.
     pub task: String,
@@ -110,6 +113,7 @@ pub fn build(core: &AppCore) -> Vec<Section> {
                     agent: a.clone(),
                     title,
                     kind: kind_label(&view.kind),
+                    kind_id: view.kind.clone(),
                     status: view.status,
                     task: t.id.clone(),
                     auto_feedback: t.auto_feedback,

@@ -57,6 +57,29 @@ fn color(tint: Tint, cx: &gpui::App) -> Hsla {
     }
 }
 
+/// A small mark for an agent wherever it is listed (conversation rows, pickers): its logo in its brand colour, or a
+/// tile with the initial of `label` for an agent without one (Codex, Terminal, a custom command).
+pub fn mark(kind: &str, label: &str, size: f32, cx: &gpui::App) -> AnyElement {
+    let fg = color(tint(kind, true), cx);
+    if brand(kind).is_some() {
+        return Icon::empty().path(crate::assets::agent_logo(kind)).with_size(px(size)).text_color(fg).flex_none().into_any_element();
+    }
+    let initial: String = label.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
+    div()
+        .size(px(size))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px((size * 0.25).round()))
+        .bg(cx.theme().muted)
+        .text_size(px((size * 0.62).round()))
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .text_color(cx.theme().muted_foreground)
+        .child(initial)
+        .into_any_element()
+}
+
 /// The agent's mark, or a tile with its initial when there is none.
 fn logo(card: &Card, cx: &gpui::App) -> AnyElement {
     let fg = color(tint(&card.kind, card.installed), cx);

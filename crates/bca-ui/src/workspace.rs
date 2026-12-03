@@ -605,6 +605,7 @@ impl Workspace {
                             move |s| if active { s } else { s.bg(hover_bg(&theme)) }
                         })
                         .child(div().size(px(7.)).rounded_full().bg(Self::status_color(c.status)))
+                        .child(crate::agentcards::mark(&c.kind, &c.kind, 14., cx))
                         .child(div().flex_1().truncate().child(c.title.clone()))
                         .child(div().text_size(px(11.)).text_color(theme.muted_foreground).child(c.kind.clone()))
                         .on_click(cx.listener(move |ws, _, window, cx| ws.open_remote(&mac, &name, &title, window, cx)))
@@ -626,6 +627,7 @@ impl Workspace {
             agent: agent.to_string(),
             title: agent.to_string(),
             kind: String::new(),
+            kind_id: String::new(),
             status: Status::Starting,
             task: String::new(),
             auto_feedback: false,
@@ -1483,6 +1485,7 @@ impl Workspace {
                         move |s| if active { s } else { s.bg(hover_bg(&theme)) }
                     })
                     .child(div().size(px(7.)).rounded_full().bg(Self::status_color(conv.status)))
+                    .child(crate::agentcards::mark(&conv.kind_id, &conv.kind, 14., cx))
                     .child(v_flex().flex_1().min_w_0().child(div().truncate().child(conv.title.clone())).children(branch))
                     .children(ci_dot)
                     .when(conv.isolated, |r| {
@@ -1751,6 +1754,7 @@ impl Workspace {
                     .gap(px(10.))
                     .rounded(px(8.))
                     .when(i % 2 == 0, |r| r.bg(theme.muted))
+                    .child(crate::agentcards::mark(&a.kind, &a.name, 18., cx))
                     .child(div().w(px(150.)).font_weight(gpui::FontWeight::MEDIUM).child(a.name.clone()))
                     .child(div().flex_1().text_color(color).child(state))
                     .when_some(action, |r, (label, action)| {
