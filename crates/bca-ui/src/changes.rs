@@ -43,6 +43,10 @@ enum Card {
 }
 
 pub struct ChangesView {
+    /// The view's own focus, always drawn: ⌘D keeps working while the diff is still loading.
+    root_focus: gpui::FocusHandle,
+    /// Move focus into the diff once it is drawn (set by `focus`).
+    focus_diff: bool,
     core: Arc<AppCore>,
     agent: String,
     which: Which,
@@ -105,6 +109,8 @@ impl ChangesView {
         .detach();
         let pending = bca::review::load(&core.cfg.home, &agent);
         let mut view = ChangesView {
+            root_focus: cx.focus_handle(),
+            focus_diff: false,
             core,
             agent,
             which: Which::Turn(None),
@@ -127,9 +133,12 @@ impl ChangesView {
         view
     }
 
-    /// Puts the keyboard in the diff (arrows scroll, shift-arrows select lines).
-    pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus(&self.diff.focus_handle(cx), cx);
+    /// Puts the keyboard in the view now and in the diff once it is drawn (arrows scroll, shift-arrows select
+    /// lines). Focusing the diff before it is drawn would leave no focus at all, and the app's shortcuts with it.
+    pub fn focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.root_focus, cx);
+        self.focus_diff = true;
+        cx.notify();
     }
 
     fn target(&self) -> Option<&Target> {
@@ -628,8 +637,14 @@ impl Render for ChangesView {
             self.dark = dark;
             self.diff.update(cx, |d, cx| d.set_syntax_highlighter(highlighter(dark), cx));
         }
+        if self.focus_diff && self.loaded.is_some() && self.root_focus.is_focused(_window) {
+            self.focus_diff = false;
+            let diff = self.diff.focus_handle(cx);
+            _window.on_next_frame(move |window, cx| window.focus(&diff, cx));
+        }
         let theme = cx.theme().clone();
         v_flex()
+            .track_focus(&self.root_focus)
             .size_full()
             .bg(theme.background)
             .child(self.toolbar(cx))
