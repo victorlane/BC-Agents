@@ -242,7 +242,8 @@ fn resume(tmux: &Tmux, bca: &str, agent: &Agent) -> Res<()> {
     }
     let settings = write_claude_hooks(agent.kind, bca)?;
     let pick = model_flags(agent.kind, agent.model.as_deref(), agent.effort.as_deref());
-    let launch = resume_command(agent.kind, &agent.command, bca, &settings, agent.session_id.as_deref(), &pick, crate::launch::permissions());
+    let memory = crate::hindsight::for_dir(&agent.cwd);
+    let launch = resume_command(agent.kind, &agent.command, bca, &settings, agent.session_id.as_deref(), &pick, crate::launch::permissions(), memory.as_ref());
     // 先写文件再起进程：新进程的第一个 hook 不能被这次写入盖掉
     let restarted = Agent { status: Status::Starting, status_since: now_secs(), ..agent.clone() };
     agent::save(&restarted)?;

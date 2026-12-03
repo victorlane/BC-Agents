@@ -211,7 +211,8 @@ fn git(cwd: &Path, args: &[&str]) -> Res<String> {
     String::from_utf8(out.stdout).map_err(|e| crate::trf!("Git 输出不是 UTF-8：{e}", "Git output is not UTF-8: {e}"))
 }
 
-fn value(cwd: &Path, args: &[&str]) -> Res<String> {
+/// `git <args>` in `cwd`, trimmed. Also `hindsight::project_root`'s.
+pub(crate) fn value(cwd: &Path, args: &[&str]) -> Res<String> {
     Ok(git(cwd, args)?.trim().to_owned())
 }
 

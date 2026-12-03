@@ -358,6 +358,15 @@ fn guide_context(kind: &str, event: &str, name: &str, registered: &Agent, input:
         log_error(event, &e);
         None
     });
+    // Kimi is told nothing: BC Agents gives it no memory server.
+    let memory = (kind != "kimi")
+        .then(|| crate::hindsight::for_dir_in(&home, &registered.cwd))
+        .flatten()
+        .map(|m| crate::hindsight::session_note(&m));
+    let task = match (task, memory) {
+        (Some(t), Some(m)) => Some(format!("{t}\n\n{m}")),
+        (t, m) => t.or(m),
+    };
     let guide = if fresh || kind == "kimi" { Some(computer_note()?) } else { None };
     let context = match (guide, task) {
         (Some(g), Some(t)) => format!("{g}\n\n{t}"),

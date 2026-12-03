@@ -12,11 +12,11 @@ fn antigravity_launch_and_resume_keep_the_exact_conversation_and_model() {
     let pick = model_flags(kind, Some("gemini-3.8-flash-low"), Some("low"));
     let launch = agent_command(kind, "antigravity", "/opt/bca", "", &pick, Permissions::Bypass);
     assert_eq!(launch, "BCA_ANTIGRAVITY_BYPASS='1' 'agy' '--model' 'gemini-3.8-flash-low' '--effort' 'low'");
-    let resumed = resume_command(kind, "antigravity", "/opt/bca", "", Some("conversation-a"), &pick, Permissions::Bypass);
+    let resumed = resume_command(kind, "antigravity", "/opt/bca", "", Some("conversation-a"), &pick, Permissions::Bypass, None);
     assert!(resumed.contains("'--conversation' 'conversation-a'"));
     assert!(resumed.contains("'--model' 'gemini-3.8-flash-low'"));
     // A never-started conversation has no ID. Do not resume some other task's latest conversation.
-    let fresh = resume_command(kind, "agy", "/opt/bca", "", None, &pick, Permissions::Bypass);
+    let fresh = resume_command(kind, "agy", "/opt/bca", "", None, &pick, Permissions::Bypass, None);
     assert_eq!(fresh, launch);
 }
 

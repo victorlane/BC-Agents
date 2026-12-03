@@ -13,10 +13,10 @@ fn launch_and_resume_pin_the_qwen_conversation_and_chosen_model() {
     assert_eq!(pick, ["--model", "qwen3.8-flash"]);
     let launch = agent_command(Kind::Qwen, "qwen", "/a path/bca", "", &pick, Permissions::Bypass);
     assert_eq!(launch, "'/a path/bca' qwen '--model' 'qwen3.8-flash'");
-    let resumed = resume_command(Kind::Qwen, "qwen", "/bca", "", Some("session-a"), &pick, Permissions::Bypass);
+    let resumed = resume_command(Kind::Qwen, "qwen", "/bca", "", Some("session-a"), &pick, Permissions::Bypass, None);
     assert!(resumed.contains("'--resume' 'session-a'"));
     assert!(!resumed.contains("--continue"));
-    assert_eq!(resume_command(Kind::Qwen, "qwen", "/a path/bca", "", None, &pick, Permissions::Bypass), launch);
+    assert_eq!(resume_command(Kind::Qwen, "qwen", "/a path/bca", "", None, &pick, Permissions::Bypass, None), launch);
 }
 
 #[test]

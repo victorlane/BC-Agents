@@ -4,7 +4,7 @@ use crate::platform::Canonical;
 use crate::app_statusline as statusline;
 use crate::agent::{self, Agent, Kind, Res, now_secs};
 use crate::commands::write_claude_hooks;
-use crate::launch::{agent_command, agent_command_with, model_flags, resume_command};
+use crate::launch::{agent_command_with, model_flags, resume_command};
 use crate::menu::record_recent;
 use crate::status::Status;
 use crate::tmux::{Tmux, run_command};
@@ -575,7 +575,8 @@ fn create_agent_in(
     let started = write_settings(cfg, kind).and_then(|settings| {
         let mut flags = model_flags(kind, model, effort);
         flags.extend(extra.iter().cloned());
-        let launch = agent_command_with(kind, command, &cfg.bca_bin, &settings, &flags, crate::launch::permissions(), users);
+        let memory = crate::hindsight::for_dir(&record.cwd);
+        let launch = agent_command_with(kind, command, &cfg.bca_bin, &settings, &flags, crate::launch::permissions(), users, memory.as_ref());
         start_session(cfg, &record, &launch)
     });
     if let Err(e) = started {
@@ -619,10 +620,11 @@ fn restart_agent(cfg: &Config, name: &str, fresh: bool) -> Res<()> {
     }
     let settings = write_settings(cfg, record.kind)?;
     let pick = model_flags(record.kind, record.model.as_deref(), record.effort.as_deref());
+    let (perms, memory) = (crate::launch::permissions(), crate::hindsight::for_dir(&record.cwd));
     let launch = if fresh {
-        agent_command(record.kind, &record.command, &cfg.bca_bin, &settings, &pick, crate::launch::permissions())
+        agent_command_with(record.kind, &record.command, &cfg.bca_bin, &settings, &pick, perms, None, memory.as_ref())
     } else {
-        resume_command(record.kind, &record.command, &cfg.bca_bin, &settings, record.session_id.as_deref(), &pick, crate::launch::permissions())
+        resume_command(record.kind, &record.command, &cfg.bca_bin, &settings, record.session_id.as_deref(), &pick, perms, memory.as_ref())
     };
     // Reattaching a saved Codex conversation need not emit SessionStart, and does not submit a turn.
     // Write before launch so a prompt/tool hook during startup can still replace this idle state.

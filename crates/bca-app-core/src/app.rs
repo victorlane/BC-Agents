@@ -109,6 +109,10 @@ impl AppCore {
         power::spawn_watcher(self.power.clone(), self.bus.clone());
         agents::spawn_watcher(self.cfg.clone(), self.branches.clone(), self.pending.clone(), self.gates.clone(), self.bus.clone());
         limits::spawn_watcher(self.cfg.clone(), self.slow_limits.clone(), self.bus.clone());
+        // Project memory's built-in server, so it is ready before the first agent starts.
+        if let Err(e) = bca::hindsight::ensure_builtin(&self.cfg.home) {
+            eprintln!("bca-app: {e}");
+        }
         if crate::update::background_due(&self.cfg.home) {
             let bus = self.bus.clone();
             std::thread::spawn(move || {

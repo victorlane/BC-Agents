@@ -155,19 +155,30 @@ impl NewTaskSheet {
         if self.core.permissions_get() != self.permissions || !self.core.permissions_chosen() {
             let _ = self.core.permissions_set(self.permissions);
         }
-        match self.core.task_new(&path, "", &kind, None, None) {
-            Ok(changed) => {
-                let _ = self.core.project_opened(&path);
-                cx.emit(match changed.agent {
+        // Off the UI thread: a launch can wait for project memory's server to come up.
+        let core = self.core.clone();
+        cx.spawn(async move |this, cx| {
+            let started = cx
+                .background_executor()
+                .spawn(async move {
+                    let changed = core.task_new(&path, "", &kind, None, None)?;
+                    let _ = core.project_opened(&path);
+                    Ok::<_, String>(changed.agent)
+                })
+                .await;
+            let Some(this) = this.upgrade() else { return };
+            this.update(cx, |sheet, cx| match started {
+                Ok(agent) => cx.emit(match agent {
                     Some(agent) => NewTaskEvent::Started(agent),
                     None => NewTaskEvent::Cancelled,
-                });
-            }
-            Err(e) => {
-                self.error = Some(e.into());
-                cx.notify();
-            }
-        }
+                }),
+                Err(e) => {
+                    sheet.error = Some(e.into());
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     fn choose_folder(&mut self, cx: &mut Context<Self>) {

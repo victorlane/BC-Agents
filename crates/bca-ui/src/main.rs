@@ -5,6 +5,7 @@
 mod assets;
 mod attention;
 mod bots;
+mod memory;
 mod model;
 mod newtask;
 mod page;
@@ -57,7 +58,7 @@ fn main() {
             let focus = ws.read(cx).focus_handle();
             window.focus(&focus, cx);
             // Development: open a screen at start for visual checks
-            // (`BCA_UI_DEMO=new-task|switcher|progress|bots|remote|file:<path>`).
+            // (`BCA_UI_DEMO=new-task|switcher|progress|bots|remote|memory|file:<path>`).
             let demo = std::env::var("BCA_UI_DEMO").unwrap_or_default();
             match demo.as_str() {
                 "new-task" => window.dispatch_action(Box::new(workspace::NewTask), cx),
@@ -65,6 +66,7 @@ fn main() {
                 "progress" => ws.update(cx, |ws, cx| ws.open_page(workspace::PageKind::Progress, window, cx)),
                 "bots" => ws.update(cx, |ws, cx| ws.open_page(workspace::PageKind::Bots, window, cx)),
                 "remote" => ws.update(cx, |ws, cx| ws.open_page(workspace::PageKind::Remote, window, cx)),
+                "memory" => ws.update(cx, |ws, cx| ws.open_page(workspace::PageKind::Memory, window, cx)),
                 other => {
                     if let Some(path) = other.strip_prefix("file:") {
                         ws.update(cx, |ws, cx| ws.open_file(path, None, window, cx));

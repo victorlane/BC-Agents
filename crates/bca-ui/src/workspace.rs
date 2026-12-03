@@ -32,6 +32,7 @@ pub enum PageKind {
     Progress,
     Bots,
     Remote,
+    Memory,
 }
 
 impl PageKind {
@@ -40,6 +41,7 @@ impl PageKind {
             PageKind::Progress => "page:progress",
             PageKind::Bots => "page:bots",
             PageKind::Remote => "page:remote",
+            PageKind::Memory => "page:memory",
         }
     }
 
@@ -48,6 +50,7 @@ impl PageKind {
             PageKind::Progress => "Progress",
             PageKind::Bots => "Bots and Roles",
             PageKind::Remote => "Remote Access",
+            PageKind::Memory => "Memory",
         }
     }
 
@@ -56,6 +59,7 @@ impl PageKind {
             PageKind::Progress => "list-checks",
             PageKind::Bots => "bot",
             PageKind::Remote => "monitor-smartphone",
+            PageKind::Memory => "brain",
         }
     }
 }
@@ -70,13 +74,14 @@ enum SwitcherCommand {
 }
 
 /// The switcher's Commands group: label, icon, what it does.
-const SWITCHER_COMMANDS: [(&str, &str, SwitcherCommand); 6] = [
+const SWITCHER_COMMANDS: [(&str, &str, SwitcherCommand); 7] = [
     ("New Task…", "plus", SwitcherCommand::NewTask),
     ("Preview File…", "file-search", SwitcherCommand::PreviewFile),
     ("Progress", "list-checks", SwitcherCommand::Page(PageKind::Progress)),
     ("Project Manager and Bots", "bot", SwitcherCommand::Page(PageKind::Bots)),
     ("Daily Analysis", "calendar-check", SwitcherCommand::Page(PageKind::Bots)),
     ("Remote Access", "monitor-smartphone", SwitcherCommand::Page(PageKind::Remote)),
+    ("Memory", "brain", SwitcherCommand::Page(PageKind::Memory)),
 ];
 
 struct OpenTab {
@@ -385,6 +390,7 @@ impl Workspace {
                 cx.subscribe_in(&page, window, |ws, _, e, window, cx| ws.on_page_event(e, window, cx)).detach();
                 page.into()
             }
+            PageKind::Memory => cx.new(|cx| crate::memory::MemoryPage::new(core, window, cx)).into(),
         };
         self.push_page(kind.key().to_string(), kind.title().into(), view, cx);
     }
@@ -847,7 +853,7 @@ impl Workspace {
         let theme = cx.theme().clone();
         let current = self.active.and_then(|a| self.tabs.get(a)).map(|t| t.agent.clone());
         let mut col = v_flex().px(px(8.)).pb(px(4.)).gap(px(1.));
-        for kind in [PageKind::Progress, PageKind::Bots, PageKind::Remote] {
+        for kind in [PageKind::Progress, PageKind::Bots, PageKind::Remote, PageKind::Memory] {
             let on = current.as_deref() == Some(kind.key());
             col = col.child(
                 h_flex()

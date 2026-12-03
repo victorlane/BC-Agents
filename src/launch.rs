@@ -2,6 +2,7 @@
 
 use crate::agent::Kind;
 use crate::agents_spec::{self, AgentSpec, Hooks, Launch};
+use crate::hindsight::Memory;
 use serde_json::{Value, json};
 
 /// shell 单引号转义。On Windows the shell is PowerShell (psmux starts commands with it), where `''` is a quote
@@ -216,8 +217,12 @@ pub fn codex_overrides(bca: &str) -> Vec<String> {
 
 /// 每条覆盖一对 `-c '<值>'`，已做 shell 转义；最后是不问批准、不进沙箱（用户 11-09：和 Orca 一样默认 bypass）。
 /// 只加在 hook 覆盖后面，覆盖本身的顺序和文本不变，Codex 已记下的 hooks 信任不受影响。
-fn codex_flags(bca: &str, perms: Permissions) -> Vec<String> {
+/// Project memory (`hindsight`) adds its MCP server after them, so the hook overrides Codex trusts stay as they were.
+fn codex_flags(bca: &str, perms: Permissions, memory: Option<&Memory>) -> Vec<String> {
     let mut flags: Vec<String> = codex_overrides(bca).iter().flat_map(|o| ["-c".to_string(), sh_quote(o)]).collect();
+    if let Some(memory) = memory {
+        flags.extend(["-c".to_string(), sh_quote(&crate::hindsight::codex_override(memory))]);
+    }
     if perms == Permissions::Bypass {
         flags.push(CODEX_BYPASS.to_string());
     }
@@ -407,25 +412,38 @@ pub fn status_script(template: &str, bca: &str) -> String {
 /// The `OPENCODE_CONFIG_CONTENT` that adds BC Agents' status plugin. opencode loads it after the user's global and
 /// project configs and merges it in (its `plugin` list is appended to theirs), so nothing of theirs is replaced or
 /// written. Absolute paths are taken as local plugin files.
-pub fn opencode_config_content(plugin: &str) -> String {
-    json!({ "plugin": [plugin] }).to_string()
+/// Project memory adds its MCP server the same way.
+pub fn opencode_config_content(plugin: &str, memory: Option<&Memory>) -> String {
+    let mut config = json!({ "plugin": [plugin] });
+    if let Some(memory) = memory {
+        config["mcp"] = crate::hindsight::opencode_mcp(memory);
+    }
+    config.to_string()
 }
 
 /// The words a row's hook style puts after the program. `hook_file` is what `write_claude_hooks` returned.
-fn hook_words(spec: &AgentSpec, bca: &str, hook_file: &str, perms: Permissions) -> Vec<String> {
+/// Claude's `--mcp-config` takes several values, so it goes before `--settings`, which ends the list.
+fn hook_words(spec: &AgentSpec, bca: &str, hook_file: &str, perms: Permissions, memory: Option<&Memory>) -> Vec<String> {
     match spec.hooks {
-        Hooks::ClaudeSettings => vec!["--settings".to_string(), sh_quote(hook_file)],
-        Hooks::Codex => codex_flags(bca, perms),
+        Hooks::ClaudeSettings => {
+            let mut words = Vec::new();
+            if let Some(memory) = memory.filter(|_| spec.kind == Kind::Claude) {
+                words.extend(["--mcp-config".to_string(), sh_quote(&crate::hindsight::claude_mcp_config(memory))]);
+            }
+            words.extend(["--settings".to_string(), sh_quote(hook_file)]);
+            words
+        }
+        Hooks::Codex => codex_flags(bca, perms, memory),
         Hooks::PiExtension => vec!["--extension".to_string(), sh_quote(hook_file)],
         Hooks::KimiConfig | Hooks::AntigravityHooksJson | Hooks::OpencodePlugin | Hooks::None => Vec::new(),
     }
 }
 
 /// `NAME='value'` words before the program: opencode's plugin, and any environment the permission choice sets.
-fn env_words(spec: &AgentSpec, hook_file: &str, perms: Permissions) -> Vec<String> {
+fn env_words(spec: &AgentSpec, hook_file: &str, perms: Permissions, memory: Option<&Memory>) -> Vec<String> {
     let mut words = Vec::new();
     if spec.hooks == Hooks::OpencodePlugin {
-        words.push(format!("OPENCODE_CONFIG_CONTENT={}", sh_quote(&opencode_config_content(hook_file))));
+        words.push(format!("OPENCODE_CONFIG_CONTENT={}", sh_quote(&opencode_config_content(hook_file, memory))));
     }
     if perms == Permissions::Bypass {
         words.extend(spec.bypass_env.iter().map(|(name, value)| format!("{name}={}", sh_quote(value))));
@@ -442,7 +460,7 @@ fn permission_words(spec: &AgentSpec, perms: Permissions) -> impl Iterator<Item 
 /// `claude_settings` is the file `write_claude_hooks` wrote for this kind: Claude's settings, the Pi extension,
 /// the opencode plugin (Kimi and Antigravity take none on the command line).
 pub fn agent_command(kind: Kind, command: &str, bca: &str, claude_settings: &str, extra: &[String], perms: Permissions) -> String {
-    agent_command_with(kind, command, bca, claude_settings, extra, perms, None)
+    agent_command_with(kind, command, bca, claude_settings, extra, perms, None, None)
 }
 
 /// What a launch of `command` (recorded as `kind`) starts. `agent_command_with` builds its command line from this,
@@ -472,7 +490,8 @@ pub fn launched(kind: Kind, command: &str, users: Option<&[crate::user_agents::U
 
 /// `agent_command` with the user's agents (`<BCA_HOME>/agents.json`) already read: a launch that checked `command`
 /// against that list resolves it from the same list, so an entry removed in between cannot turn its id into a
-/// program name. `None` reads the file now.
+/// program name. `None` reads the file now. `memory` is the project's (`hindsight::for_dir`), `None` while it is off.
+#[allow(clippy::too_many_arguments)]
 pub fn agent_command_with(
     kind: Kind,
     command: &str,
@@ -481,6 +500,7 @@ pub fn agent_command_with(
     extra: &[String],
     perms: Permissions,
     users: Option<&[crate::user_agents::UserAgent]>,
+    memory: Option<&Memory>,
 ) -> String {
     let spec = match launched(kind, command, users) {
         Launched::Table(spec) => spec,
@@ -497,14 +517,14 @@ pub fn agent_command_with(
             return shell_line(&[], &words);
         }
     };
-    let env = env_words(spec, claude_settings, perms);
+    let env = env_words(spec, claude_settings, perms, memory);
     let mut words = Vec::new();
     match spec.launch {
         // The launcher (`bca stepfun`, `bca qwen`) sets up the runtime and its hooks.
         Launch::Bca => words.extend([sh_quote(bca), spec.id.to_string()]),
         Launch::Direct | Launch::Bespoke => {
             words.push(sh_quote(spec.commands[0]));
-            words.extend(hook_words(spec, bca, claude_settings, perms));
+            words.extend(hook_words(spec, bca, claude_settings, perms, memory));
         }
     }
     // Codex's no-approval flag comes after its hook overrides, inside `codex_flags`.
@@ -532,6 +552,7 @@ pub fn model_flags(kind: Kind, model: Option<&str>, effort: Option<&str>) -> Vec
 /// 恢复已退出的会话：按 `agents_spec` 的 `resume_by_id`（如 Claude `--resume <id>`、Kimi/Pi/opencode `--session <id>`），
 /// 没有 id 用 `resume_latest`（`--continue`；空的就重新开）。Codex 用 `resume` 子命令（没有 id 用 `--last`），
 /// 其他命令原样重开。`pick` 是 `model_flags` 的结果，恢复时照原样再带上。
+#[allow(clippy::too_many_arguments)]
 pub fn resume_command(
     kind: Kind,
     command: &str,
@@ -540,13 +561,14 @@ pub fn resume_command(
     session_id: Option<&str>,
     pick: &[String],
     perms: Permissions,
+    memory: Option<&Memory>,
 ) -> String {
     let Some(spec) = agents_spec::of_kind(kind) else {
-        return agent_command(kind, command, bca, claude_settings, &[], perms);
+        return agent_command_with(kind, command, bca, claude_settings, &[], perms, None, memory);
     };
     if kind == Kind::Codex {
         let mut words = vec![sh_quote(command), sh_quote("resume")];
-        words.extend(codex_flags(bca, perms));
+        words.extend(codex_flags(bca, perms, memory));
         words.extend(pick.iter().map(|w| sh_quote(w)));
         words.push(sh_quote(session_id.unwrap_or("--last")));
         return shell_line(&[], &words);
@@ -556,7 +578,7 @@ pub fn resume_command(
         Some(id) => extra.extend(agents_spec::fill(spec.resume_by_id, "id", id)),
         None => extra.extend(spec.resume_latest.iter().map(|w| w.to_string())),
     }
-    agent_command(kind, command, bca, claude_settings, &extra, perms)
+    agent_command_with(kind, command, bca, claude_settings, &extra, perms, None, memory)
 }
 
 #[cfg(all(test, unix))] // the tests start fake agents as sh scripts
@@ -571,11 +593,33 @@ mod tests {
         assert_eq!(agent_command(Kind::Kimi, "kimi", "/s", "", &[], own), "'kimi'");
         let codex = agent_command(Kind::Codex, "codex", "/s", "", &[], own);
         assert!(codex.contains("hooks.Stop") && !codex.contains("--dangerously"), "{codex}");
-        let resumed = resume_command(Kind::Codex, "codex", "/s", "", Some("id-1"), &[], own);
+        let resumed = resume_command(Kind::Codex, "codex", "/s", "", Some("id-1"), &[], own, None);
         assert!(resumed.ends_with("'id-1'") && !resumed.contains("--dangerously"), "{resumed}");
-        assert_eq!(resume_command(Kind::Claude, "claude", "/s", "/h.json", None, &[], own), "'claude' --settings '/h.json' '--continue'");
+        assert_eq!(resume_command(Kind::Claude, "claude", "/s", "/h.json", None, &[], own, None), "'claude' --settings '/h.json' '--continue'");
         assert_eq!(agent_command(Kind::Qwen, "qwen", "/s", "", &[], own), "'/s' qwen --approval-mode default");
         assert_eq!(agent_command(Kind::Qwen, "qwen", "/s", "", &[], Permissions::Bypass), "'/s' qwen");
+    }
+
+    #[test]
+    fn project_memory_reaches_claude_codex_and_opencode_only() {
+        let memory = Memory { bank: "bca-p-1".into(), endpoint: "http://localhost:8888/mcp/bca-p-1/".into() };
+        let m = Some(&memory);
+        let own = Permissions::Own;
+        let claude = agent_command_with(Kind::Claude, "claude", "/s", "/h.json", &[], own, None, m);
+        assert_eq!(
+            claude,
+            r#"'claude' --mcp-config '{"mcpServers":{"hindsight":{"type":"http","url":"http://localhost:8888/mcp/bca-p-1/"}}}' --settings '/h.json'"#
+        );
+        let resumed = resume_command(Kind::Claude, "claude", "/s", "/h.json", Some("id-1"), &[], own, m);
+        assert!(resumed.starts_with("'claude' --mcp-config '") && resumed.ends_with("--settings '/h.json' '--resume' 'id-1'"), "{resumed}");
+        let codex = resume_command(Kind::Codex, "codex", "/s", "", Some("id-1"), &[], Permissions::Bypass, m);
+        let last = codex.rsplit(" -c ").next().unwrap();
+        assert!(last.starts_with(r#"'mcp_servers.hindsight.url="http://localhost:8888/mcp/bca-p-1/"' --dangerously-bypass"#), "{codex}");
+        let opencode = agent_command_with(Kind::OpenCode, "opencode", "/s", "/p.js", &[], own, None, m);
+        assert!(opencode.contains(r#""mcp":{"hindsight":{"enabled":true,"type":"remote","url":"http://localhost:8888/mcp/bca-p-1/"}}"#), "{opencode}");
+        // CodeBuddy shares Claude's hook style but gets no memory; Kimi has no way in.
+        assert_eq!(agent_command_with(Kind::CodeBuddy, "codebuddy", "/s", "/c.json", &[], own, None, m), "'codebuddy' --settings '/c.json'");
+        assert_eq!(agent_command_with(Kind::Kimi, "kimi", "/s", "", &[], own, None, m), "'kimi'");
     }
 
     #[test]
@@ -589,13 +633,13 @@ mod tests {
         assert_eq!(bypass, format!("{content} 'opencode' --auto '-m' 'anthropic/claude-sonnet-5'"));
         let own = agent_command(Kind::OpenCode, "opencode", "/s", plugin, &[], Permissions::Own);
         assert_eq!(own, format!("{content} 'opencode'"));
-        let by_id = resume_command(Kind::OpenCode, "opencode", "/s", plugin, Some("ses_9"), &pick, Permissions::Own);
+        let by_id = resume_command(Kind::OpenCode, "opencode", "/s", plugin, Some("ses_9"), &pick, Permissions::Own, None);
         assert_eq!(by_id, format!("{content} 'opencode' '-m' 'anthropic/claude-sonnet-5' '--session' 'ses_9'"));
-        let latest = resume_command(Kind::OpenCode, "opencode", "/s", plugin, None, &[], Permissions::Own);
+        let latest = resume_command(Kind::OpenCode, "opencode", "/s", plugin, None, &[], Permissions::Own, None);
         assert_eq!(latest, format!("{content} 'opencode' '--continue'"));
         assert_eq!(Kind::of_command("opencode"), Kind::OpenCode);
         // A path with a quote or space survives JSON and the shell.
-        let odd = opencode_config_content("/a b/it's.js");
+        let odd = opencode_config_content("/a b/it's.js", None);
         assert_eq!(serde_json::from_str::<Value>(&odd).unwrap()["plugin"][0], "/a b/it's.js");
     }
 
@@ -609,9 +653,9 @@ mod tests {
         assert_eq!(agent_command(Kind::Pi, "pi", "/s", ext, &pick, Permissions::Own), bypass);
         assert!(!bypass.contains("PI_CODING_AGENT_DIR") && !bypass.contains("--no-extensions"));
         let file = "/Users/x/.pi/agent/sessions/--w--/2026 a.jsonl";
-        assert_eq!(resume_command(Kind::Pi, "pi", "/s", ext, Some(file), &[], Permissions::Bypass),
+        assert_eq!(resume_command(Kind::Pi, "pi", "/s", ext, Some(file), &[], Permissions::Bypass, None),
             format!("'pi' --extension '{ext}' '--session' '{file}'"));
-        assert_eq!(resume_command(Kind::Pi, "pi", "/s", ext, None, &[], Permissions::Own), format!("'pi' --extension '{ext}' '--continue'"));
+        assert_eq!(resume_command(Kind::Pi, "pi", "/s", ext, None, &[], Permissions::Own, None), format!("'pi' --extension '{ext}' '--continue'"));
         assert_eq!(Kind::of_command("pi"), Kind::Pi);
     }
 
@@ -630,11 +674,11 @@ mod tests {
     #[test]
     fn the_table_keeps_the_codex_bypass_flag_it_documents() {
         assert_eq!(agents_spec::of_kind(Kind::Codex).unwrap().bypass_args, [CODEX_BYPASS]);
-        assert_eq!(resume_command(Kind::Antigravity, "agy", "/s", "", None, &[], Permissions::Bypass), "BCA_ANTIGRAVITY_BYPASS='1' 'agy'");
-        assert_eq!(resume_command(Kind::Antigravity, "agy", "/s", "", None, &[], Permissions::Own), "'agy'");
-        assert_eq!(resume_command(Kind::Antigravity, "antigravity", "/s", "", Some("c-1"), &[], Permissions::Bypass), "BCA_ANTIGRAVITY_BYPASS='1' 'agy' '--conversation' 'c-1'");
-        assert_eq!(resume_command(Kind::Qwen, "qwen", "/s", "", None, &[], Permissions::Bypass), "'/s' qwen");
-        assert_eq!(resume_command(Kind::Qwen, "qwen", "/s", "", Some("q1"), &[], Permissions::Own), "'/s' qwen --approval-mode default '--resume' 'q1'");
+        assert_eq!(resume_command(Kind::Antigravity, "agy", "/s", "", None, &[], Permissions::Bypass, None), "BCA_ANTIGRAVITY_BYPASS='1' 'agy'");
+        assert_eq!(resume_command(Kind::Antigravity, "agy", "/s", "", None, &[], Permissions::Own, None), "'agy'");
+        assert_eq!(resume_command(Kind::Antigravity, "antigravity", "/s", "", Some("c-1"), &[], Permissions::Bypass, None), "BCA_ANTIGRAVITY_BYPASS='1' 'agy' '--conversation' 'c-1'");
+        assert_eq!(resume_command(Kind::Qwen, "qwen", "/s", "", None, &[], Permissions::Bypass, None), "'/s' qwen");
+        assert_eq!(resume_command(Kind::Qwen, "qwen", "/s", "", Some("q1"), &[], Permissions::Own, None), "'/s' qwen --approval-mode default '--resume' 'q1'");
         assert!(agent_command(Kind::Other, "terminal", "/s", "", &[], Permissions::Bypass).ends_with(" -l"));
     }
 
@@ -810,7 +854,7 @@ mod tests {
         assert_eq!(pick, ["--model", "step-5-preview"]);
         assert_eq!(agent_command(Kind::StepFun, "stepfun", "/a path/bca", "", &pick, Permissions::Bypass),
             "'/a path/bca' stepfun '--model' 'step-5-preview'");
-        assert_eq!(resume_command(Kind::StepFun, "stepfun", "/bca", "", Some("/sessions/one task.jsonl"), &pick, Permissions::Bypass),
+        assert_eq!(resume_command(Kind::StepFun, "stepfun", "/bca", "", Some("/sessions/one task.jsonl"), &pick, Permissions::Bypass, None),
             "'/bca' stepfun '--model' 'step-5-preview' '--session' '/sessions/one task.jsonl'");
     }
 
@@ -933,9 +977,9 @@ mod tests {
         use crate::user_agents::UserAgent;
         let users = [UserAgent { id: "mybot".into(), label: "My Bot".into(), command: "/opt/my bot/run".into(), args: vec!["--foo".into()], install_url: None }];
         // Whatever agents.json holds now (this test does not write one), the snapshot decides.
-        let c = agent_command_with(Kind::Other, "mybot", "/s", "", &[], Permissions::Bypass, Some(&users));
+        let c = agent_command_with(Kind::Other, "mybot", "/s", "", &[], Permissions::Bypass, Some(&users), None);
         assert_eq!(c, "'/opt/my bot/run' '--foo'");
-        assert_eq!(agent_command_with(Kind::Other, "mybot", "/s", "", &[], Permissions::Bypass, Some(&[])), "'mybot'");
+        assert_eq!(agent_command_with(Kind::Other, "mybot", "/s", "", &[], Permissions::Bypass, Some(&[]), None), "'mybot'");
     }
 
     #[test]
@@ -950,7 +994,7 @@ mod tests {
             assert_eq!(Kind::of_command(id), Kind::Other);
             for perms in [Permissions::Bypass, Permissions::Own] {
                 assert_eq!(agent_command(Kind::Other, id, "/s", "", &[], perms), format!("'{id}'"));
-                assert_eq!(resume_command(Kind::Other, id, "/s", "", Some("x"), &[], perms), format!("'{id}'"));
+                assert_eq!(resume_command(Kind::Other, id, "/s", "", Some("x"), &[], perms, None), format!("'{id}'"));
             }
             assert!(model_flags(Kind::Other, Some("m"), Some("high")).is_empty());
         }
@@ -958,9 +1002,9 @@ mod tests {
 
     #[test]
     fn claude_resume_with_and_without_session_id() {
-        let with = resume_command(Kind::Claude, "claude", "/opt/bca", "/h/claude-hooks.json", Some("abc-123"), &[], Permissions::Bypass);
+        let with = resume_command(Kind::Claude, "claude", "/opt/bca", "/h/claude-hooks.json", Some("abc-123"), &[], Permissions::Bypass, None);
         assert_eq!(with, "'claude' --settings '/h/claude-hooks.json' --dangerously-skip-permissions '--resume' 'abc-123'");
-        let without = resume_command(Kind::Claude, "claude", "/opt/bca", "/h/claude-hooks.json", None, &[], Permissions::Bypass);
+        let without = resume_command(Kind::Claude, "claude", "/opt/bca", "/h/claude-hooks.json", None, &[], Permissions::Bypass, None);
         assert_eq!(without, "'claude' --settings '/h/claude-hooks.json' --dangerously-skip-permissions '--continue'");
     }
 
@@ -968,7 +1012,7 @@ mod tests {
     fn codebuddy_runs_like_claude_with_its_own_hooks_label() {
         let c = agent_command(Kind::CodeBuddy, "codebuddy", "/opt/bca", "/h/codebuddy-hooks.json", &[], Permissions::Bypass);
         assert_eq!(c, "'codebuddy' --settings '/h/codebuddy-hooks.json' --dangerously-skip-permissions");
-        let with = resume_command(Kind::CodeBuddy, "codebuddy", "/opt/bca", "/h/codebuddy-hooks.json", Some("s-1"), &[], Permissions::Bypass);
+        let with = resume_command(Kind::CodeBuddy, "codebuddy", "/opt/bca", "/h/codebuddy-hooks.json", Some("s-1"), &[], Permissions::Bypass, None);
         assert_eq!(with, "'codebuddy' --settings '/h/codebuddy-hooks.json' --dangerously-skip-permissions '--resume' 's-1'");
         let hooks = codebuddy_hooks_json("/opt/bca").to_string();
         assert!(hooks.contains("hook codebuddy PermissionRequest"));
@@ -1017,9 +1061,9 @@ model = "k3"
     fn kimi_starts_kimi_code_in_yolo_and_resumes_by_session() {
         let c = agent_command(Kind::Kimi, "kimi-cli", "/opt/bca", "/h/kimi.toml", &model_flags(Kind::Kimi, Some("kimi-code/k3"), Some("high")), Permissions::Bypass);
         assert_eq!(c, "'kimi' --yolo '--model' 'kimi-code/k3'");
-        let r = resume_command(Kind::Kimi, "kimi", "/opt/bca", "/h/kimi.toml", Some("session_1377-abc"), &[], Permissions::Bypass);
+        let r = resume_command(Kind::Kimi, "kimi", "/opt/bca", "/h/kimi.toml", Some("session_1377-abc"), &[], Permissions::Bypass, None);
         assert_eq!(r, "'kimi' --yolo '--session' 'session_1377-abc'");
-        let last = resume_command(Kind::Kimi, "kimi", "/opt/bca", "/h/kimi.toml", None, &[], Permissions::Bypass);
+        let last = resume_command(Kind::Kimi, "kimi", "/opt/bca", "/h/kimi.toml", None, &[], Permissions::Bypass, None);
         assert!(last.ends_with("--yolo '--continue'"), "{last}");
         assert!(model_flags(Kind::Kimi, None, Some("max")).is_empty());
         assert_eq!(Kind::of_command("kimi"), Kind::Kimi);
@@ -1029,11 +1073,11 @@ model = "k3"
     fn picked_model_and_effort_reach_each_cli_and_survive_resume() {
         let claude = model_flags(Kind::Claude, Some("claude-sonnet-5-5"), Some("high"));
         assert_eq!(claude, ["--model", "claude-sonnet-5-5", "--effort", "high"]);
-        let c = resume_command(Kind::Claude, "claude", "/opt/bca", "/h/c.json", Some("abc"), &claude, Permissions::Bypass);
+        let c = resume_command(Kind::Claude, "claude", "/opt/bca", "/h/c.json", Some("abc"), &claude, Permissions::Bypass, None);
         assert!(c.ends_with("'--model' 'claude-sonnet-5-5' '--effort' 'high' '--resume' 'abc'"), "{c}");
         let codex = model_flags(Kind::Codex, Some("gpt-6-luna"), Some("low"));
         assert_eq!(codex, ["-m", "gpt-6-luna", "-c", "model_reasoning_effort=\"low\""]);
-        let r = resume_command(Kind::Codex, "codex", "/opt/bca", "", Some("019a"), &codex, Permissions::Bypass);
+        let r = resume_command(Kind::Codex, "codex", "/opt/bca", "", Some("019a"), &codex, Permissions::Bypass, None);
         assert!(r.ends_with("'-m' 'gpt-6-luna' '-c' 'model_reasoning_effort=\"low\"' '019a'"), "{r}");
         assert!(model_flags(Kind::Claude, None, None).is_empty());
         assert!(model_flags(Kind::Other, Some("x"), Some("y")).is_empty());
@@ -1043,9 +1087,9 @@ model = "k3"
     fn codex_resume_keeps_the_seven_overrides_in_order() {
         let fresh = agent_command(Kind::Codex, "codex", "/opt/bca", "", &[], Permissions::Bypass);
         let overrides = fresh.strip_prefix("'codex' ").unwrap();
-        let with = resume_command(Kind::Codex, "codex", "/opt/bca", "", Some("019a-xyz"), &[], Permissions::Bypass);
+        let with = resume_command(Kind::Codex, "codex", "/opt/bca", "", Some("019a-xyz"), &[], Permissions::Bypass, None);
         assert_eq!(with, format!("'codex' 'resume' {overrides} '019a-xyz'"));
-        let without = resume_command(Kind::Codex, "codex", "/opt/bca", "", None, &[], Permissions::Bypass);
+        let without = resume_command(Kind::Codex, "codex", "/opt/bca", "", None, &[], Permissions::Bypass, None);
         assert_eq!(without, format!("'codex' 'resume' {overrides} '--last'"));
         assert!(with.contains(" --dangerously-bypass-approvals-and-sandbox '019a-xyz'"));
         assert!(!with.contains("bypass-hook-trust"));
@@ -1053,6 +1097,6 @@ model = "k3"
 
     #[test]
     fn other_resume_reopens_plain_command() {
-        assert_eq!(resume_command(Kind::Other, "gemini", "/opt/bca", "", Some("ignored"), &[], Permissions::Bypass), "'gemini'");
+        assert_eq!(resume_command(Kind::Other, "gemini", "/opt/bca", "", Some("ignored"), &[], Permissions::Bypass, None), "'gemini'");
     }
 }

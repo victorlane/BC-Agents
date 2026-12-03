@@ -16,6 +16,7 @@ pub mod web;
 pub mod commands;
 pub mod computer;
 pub mod find;
+pub mod hindsight;
 pub mod hook;
 pub mod inbox;
 pub mod lang;
