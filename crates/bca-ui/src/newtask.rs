@@ -108,6 +108,13 @@ impl NewTaskSheet {
             .collect();
         let last = std::fs::read_to_string(core.cfg.home.join(KIND_KEY)).unwrap_or_default();
         let agent = agents.iter().position(|(k, _)| *k == last.trim()).unwrap_or(0);
+        // A folder with no tasks yet (a Quick Task's) is offered first, and without a worktree when it has no Git.
+        let mut worktree = true;
+        if let Some(p) = preselect.as_ref().filter(|p| !choices.iter().any(|c| same_path(&c.path, p))) {
+            let name = std::path::Path::new(p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.clone());
+            choices.insert(0, Choice { detail: parent_of(p), path: p.clone(), name, group: "New" });
+            worktree = std::path::Path::new(p).join(".git").exists();
+        }
         let selected = preselect.and_then(|p| choices.iter().position(|c| same_path(&c.path, &p))).unwrap_or(0);
         let permissions = core.permissions_get();
         let bots = Self::load_bots(&core);
@@ -126,7 +133,7 @@ impl NewTaskSheet {
             agents,
             agent,
             permissions,
-            worktree: true,
+            worktree,
             error: None,
             focus: cx.focus_handle(),
         }

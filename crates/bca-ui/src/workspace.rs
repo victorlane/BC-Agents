@@ -1075,6 +1075,18 @@ impl Workspace {
         cx.notify();
     }
 
+    /// A Quick Task: a new empty folder `<home>/quick/quick-<date>-<time>` (anonymous, no Git), and the New Task sheet
+    /// on it. Its first conversation puts it in the sidebar like any project.
+    fn quick_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match quick_folder(&self.core.cfg.home.join("quick"), bca::agent::now_secs() as i64) {
+            Ok(dir) => self.open_new_task(Some(dir), window, cx),
+            Err(e) => {
+                self.error = Some(e.into());
+                cx.notify();
+            }
+        }
+    }
+
     // ---- Goals ----------------------------------------------------------------------------------------------------
 
     fn open_new_goal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1524,6 +1536,21 @@ impl Workspace {
             }
         }
         list = list.children(self.machine_sections(cx));
+        list = list.child(
+            h_flex()
+                .id("quick-task")
+                .mt(px(6.))
+                .px(px(12.))
+                .py(px(5.))
+                .gap(px(6.))
+                .rounded(px(6.))
+                .text_color(theme.muted_foreground)
+                .hover(|s| s.bg(theme.list_hover))
+                .child(Icon::new(IconName::Plus).size(px(13.)))
+                .child("Quick Task")
+                .tooltip(|window, cx| gpui_component::tooltip::Tooltip::new("A task in a new, empty folder of its own").build(window, cx))
+                .on_click(cx.listener(|ws, _, window, cx| ws.quick_task(window, cx))),
+        );
         let search_hint = if cfg!(target_os = "macos") { "Search  ⌘P" } else { "Search  Ctrl+Shift+P" };
         v_flex()
             .w(px(272.))
@@ -2009,4 +2036,18 @@ fn title_bar(cx: &App) -> impl IntoElement {
             .text_color(cx.theme().muted_foreground)
             .child(crate::WINDOW_TITLE),
     )
+}
+
+/// Makes `<dir>/quick-<YYYY-MM-DD>-<HHMM>` (with `-2`, `-3`… when taken) and returns its path.
+fn quick_folder(dir: &std::path::Path, now: i64) -> Result<String, String> {
+    let c = bca::automation::schedule::local(now);
+    let base = format!("quick-{}-{:02}{:02}", c.date(), c.hour, c.minute);
+    let mut path = dir.join(&base);
+    let mut n = 2;
+    while path.exists() {
+        path = dir.join(format!("{base}-{n}"));
+        n += 1;
+    }
+    std::fs::create_dir_all(&path).map_err(|e| format!("Could not make {}: {e}", path.display()))?;
+    Ok(path.to_string_lossy().into_owned())
 }
