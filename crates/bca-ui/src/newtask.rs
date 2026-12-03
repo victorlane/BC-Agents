@@ -524,6 +524,13 @@ impl Render for NewTaskSheet {
         div()
             .absolute()
             .inset_0()
+            // Esc closes the sheet, as Cancel does, wherever focus is in it (caught before the search field).
+            .capture_key_down(cx.listener(|_, event: &gpui::KeyDownEvent, _, cx| {
+                if event.keystroke.key == "escape" {
+                    cx.stop_propagation();
+                    cx.emit(NewTaskEvent::Cancelled);
+                }
+            }))
             .flex()
             .justify_center()
             .items_start()
