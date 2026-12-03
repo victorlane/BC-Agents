@@ -80,10 +80,11 @@ pub fn open_pr(cfg: &Config, id: &str) -> Result<String, String> {
     driver::open_pr(cfg, id)
 }
 
-/// Sub-goals that wait for the user (blocked), as (run id, run title, sub-goal) for Waiting for You.
+/// Sub-goals that wait for the user (blocked), as (run id, run title, sub-goal) for Waiting for You. A Lead's
+/// workers are left out: their Lead hears of them and decides.
 pub fn blocked(runs: &[Run]) -> Vec<(String, String, SubGoal)> {
     runs.iter()
-        .filter(|r| r.active())
+        .filter(|r| r.active() && r.lead.is_none())
         .flat_map(|r| r.subgoals.iter().filter(|s| s.state == SubState::Blocked).map(move |s| (r.id.clone(), r.title.clone(), s.clone())))
         .collect()
 }
