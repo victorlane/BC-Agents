@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -10,7 +11,6 @@ import unittest
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/build-cache.py'
-PREPARE = Path(__file__).resolve().parents[1] / 'scripts/prepare-desktop.sh'
 WRITE = 'import os,pathlib; p=pathlib.Path(os.environ["CARGO_TARGET_DIR"]); f=p/"artifact"; f.write_text(f.read_text()+"x" if f.exists() else "x")'
 
 
@@ -116,13 +116,13 @@ class BuildCacheTests(unittest.TestCase):
         self.assertIn('build-cache:', failed.stderr)
         self.assertNotIn('Traceback', failed.stderr)
 
-    def test_all_desktop_intermediate_paths_stay_inside_the_owned_cache(self):
+    def test_all_remote_intermediate_paths_stay_inside_the_owned_cache(self):
         code = '''import os,pathlib
 root=pathlib.Path(os.environ['CARGO_TARGET_DIR'])
 for key in ['BCA_REMOTE_BUILD_DIR','BCA_CRYPTO_BUILD_DIR','BCA_REMOTE_TOOLS_DIR','BCA_BUILD_STAGE_ROOT']:
  assert pathlib.Path(os.environ[key]).is_relative_to(root), key
 '''
-        self.command('run', '--kind', 'desktop', '--', sys.executable, '-c', code)
+        self.command('run', '--kind', 'remote', '--', sys.executable, '-c', code)
 
     def test_timeout_stops_the_command_and_releases_its_build_lock(self):
         out = self.command('run', '--kind', 'cli', '--timeout-seconds', '.2', '--', sys.executable, '-c', 'import time; time.sleep(10)', ok=False)
@@ -140,6 +140,18 @@ for key in ['BCA_REMOTE_BUILD_DIR','BCA_CRYPTO_BUILD_DIR','BCA_REMOTE_TOOLS_DIR'
         report = json.loads(self.command('prune', '--apply').stdout)
         self.assertFalse(target.exists())
         self.assertTrue(any(row['reason'] == 'expired' for row in report['entries']))
+
+    def test_retired_desktop_cache_is_still_reclaimed_but_not_built(self):
+        self.build()
+        data = json.loads((self.path() / '.bca-cache.json').read_text())
+        identity = f"{data['source']}\n{data['gitdir']}\ndesktop".encode()
+        retired = self.path().with_name('desktop-' + hashlib.sha256(identity).hexdigest()[:20])
+        self.path().rename(retired)
+        (retired / '.bca-cache.json').write_text(json.dumps({**data, 'kind': 'desktop'}))
+        self.assertNotEqual(self.command('path', '--kind', 'desktop', ok=False).returncode, 0)
+        report = json.loads(self.command('prune', '--apply', '--budget-gib', '0').stdout)
+        self.assertFalse(retired.exists())
+        self.assertTrue(any(row['path'] == str(retired) and row['kind'] == 'desktop' for row in report['entries']))
 
     def test_unmanaged_directory_is_not_adopted_and_target_override_is_rejected(self):
         target = self.path()
@@ -208,58 +220,6 @@ for key in ['BCA_REMOTE_BUILD_DIR','BCA_CRYPTO_BUILD_DIR','BCA_REMOTE_TOOLS_DIR'
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertTrue((owned / 'crypto/wasm32-unknown-unknown/release/bca_channel.wasm').exists())
         self.assertFalse((self.root / 'remote/crypto/target').exists())
-
-    def test_successful_packaging_does_not_accumulate_staging_directories(self):
-        scripts = self.root / 'scripts'
-        scripts.mkdir()
-        shutil.copy2(PREPARE, scripts / PREPARE.name)
-        tools = self.root / 'fake-tools'
-        tools.mkdir()
-        for tool, body in {
-            'npm': '#!/bin/sh\nexit 0\n',
-            'cargo': '#!/bin/sh\nwhile [ "$#" -gt 0 ]; do if [ "$1" = --target-dir ]; then shift; target=$1; fi; shift; done\nmkdir -p "$target/release"\nprintf program > "$target/release/bca-remote"\n',
-        }.items():
-            path = tools / tool
-            path.write_text(body)
-            path.chmod(0o755)
-        web = self.root / 'remote/web-dist'
-        web.mkdir(parents=True)
-        (web / 'index.html').write_text('new web')
-        bundle = self.root / 'app/src-tauri/remote-bundle/web'
-        bundle.mkdir(parents=True)
-        (bundle / 'index.html').write_text('previous web')
-        env = {**os.environ, 'PATH': str(tools) + os.pathsep + os.environ['PATH']}
-        for _ in range(2):
-            out = subprocess.run([sys.executable, str(SCRIPT), 'run', '--kind', 'desktop', '--', 'bash', str(scripts / PREPARE.name)], cwd=self.root, env=env, capture_output=True, text=True, timeout=15)
-            self.assertEqual(out.returncode, 0, out.stderr)
-        self.assertEqual(list((self.path('desktop') / 'staging').iterdir()), [])
-        self.assertFalse((self.root / 'remote/target').exists())
-        self.assertFalse((self.root / 'target/remote-bundle-staging').exists())
-        self.assertEqual((bundle / 'index.html').read_text(), 'new web')
-
-    def test_unmanaged_desktop_packaging_stops_before_building(self):
-        env = {key: value for key, value in os.environ.items() if key != 'CARGO_TARGET_DIR'}
-        out = subprocess.run(['bash', str(PREPARE)], cwd=self.root, env=env, capture_output=True, text=True, timeout=10)
-        self.assertNotEqual(out.returncode, 0)
-        self.assertIn('build:desktop', out.stderr)
-        self.assertFalse((self.root / 'remote/target').exists())
-
-    def test_desktop_npm_entry_passes_build_arguments_and_managed_target(self):
-        scripts = self.root / 'scripts'
-        scripts.mkdir()
-        shutil.copy2(SCRIPT, scripts / SCRIPT.name)
-        app = self.root / 'app'
-        tool = app / 'node_modules/.bin/tauri'
-        tool.parent.mkdir(parents=True)
-        tool.write_text(f'#!{sys.executable}\nimport json,os,sys\nprint(json.dumps({{"target":os.environ["CARGO_TARGET_DIR"],"args":sys.argv[1:]}}))\n')
-        tool.chmod(0o755)
-        package = json.loads((SCRIPT.parents[1] / 'app/package.json').read_text())
-        (app / 'package.json').write_text(json.dumps({'scripts': {'build:desktop': package['scripts']['build:desktop']}}))
-        out = subprocess.run(['npm', '--prefix', str(app), 'run', 'build:desktop', '--', '--debug'], cwd=self.root, capture_output=True, text=True, timeout=20)
-        self.assertEqual(out.returncode, 0, out.stderr)
-        value = next(json.loads(line) for line in out.stdout.splitlines() if line.startswith('{"target"'))
-        self.assertEqual(value['target'], str(self.path('desktop')))
-        self.assertEqual(value['args'], ['build', '--debug'])
 
 
 if __name__ == '__main__':

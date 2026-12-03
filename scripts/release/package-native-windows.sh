@@ -3,7 +3,8 @@
 #   bash scripts/release/package-native-windows.sh
 # Needs makensis (MAKENSIS, PATH, or the copy Tauri keeps in %LOCALAPPDATA%\tauri\NSIS). With an updater key
 # (TAURI_SIGNING_PRIVATE_KEY or TAURI_SIGNING_PRIVATE_KEY_PATH, plus TAURI_SIGNING_PRIVATE_KEY_PASSWORD) the installer
-# is also signed for bca_app_core::update; without one the .sig is skipped.
+# is also signed for bca_app_core::update (minisign, by the Tauri CLI's signer through npx: the key and .sig format the
+# updater verifies); without one the .sig is skipped.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/crates/bca-ui/Cargo.toml" | head -1)
@@ -15,7 +16,7 @@ cargo build --locked --release --manifest-path "$root/Cargo.toml" -p bca-ui --bi
 cargo build --locked --release --manifest-path "$root/Cargo.toml" --bin bca
 
 rm -rf "$stage"; mkdir -p "$stage"
-cp "$target/release/bc-agents.exe" "$target/release/bca.exe" "$root/app/src-tauri/icons/icon.ico" "$stage/"
+cp "$target/release/bc-agents.exe" "$target/release/bca.exe" "$root/packaging/icons/icon.ico" "$stage/"
 
 makensis=${MAKENSIS:-}
 if [ -z "$makensis" ]; then
@@ -29,9 +30,7 @@ win() { if command -v cygpath >/dev/null; then cygpath -w "$1"; else echo "$1"; 
 "$makensis" -V2 -DVERSION="$version" -DSRC="$(win "$stage")" -DOUT="$(win "$out")" "$(win "$root/packaging/windows/bc-agents.nsi")"
 
 if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}${TAURI_SIGNING_PRIVATE_KEY_PATH:-}" ]; then
-  tauri="$root/app/node_modules/.bin/tauri"
-  [ -x "$tauri" ] || tauri="npx --yes @tauri-apps/cli@2"
-  $tauri signer sign "$out" >/dev/null
+  npx --yes @tauri-apps/cli@2.12.4 signer sign "$out" >/dev/null
   echo "signed: $out.sig"
 else
   echo 'No updater key (TAURI_SIGNING_PRIVATE_KEY); the installer has no .sig and cannot be offered as an update.' >&2

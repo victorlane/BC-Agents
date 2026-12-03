@@ -1,0 +1,1 @@
+- The old Tauri desktop app (0.4.15 and earlier) is retired: its feed is no longer updated, so it does not offer newer versions. Install the native app from a `native-v` release; it keeps your sessions, tasks and settings.

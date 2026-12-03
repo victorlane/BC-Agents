@@ -1,4 +1,4 @@
-<p align="center"><img src="app/src-tauri/icons/128x128@2x.png" width="112" alt="BC Agents"></p>
+<p align="center"><img src="packaging/icons/128x128@2x.png" width="112" alt="BC Agents"></p>
 
 <h1 align="center">BC Agents</h1>
 <p align="center"><strong>Run a team of coding agents on macOS or Windows. BC Agents tells you which one needs you.</strong></p>
@@ -24,15 +24,15 @@
 
 ### macOS (Apple Silicon)
 
-1. Build: `npm --prefix app ci && npm --prefix app run build:desktop` (needs Rust, Node 22 and Xcode command line tools).
+1. Build: `bash scripts/release/package-native-mac.sh` (needs Rust and Xcode, whose Metal compiler the UI needs). It writes `dist/BC Agents.app`.
 2. Copy `BC Agents.app` to `~/Applications` and open it. The app carries its own tmux and the `bca` CLI.
 
 ### Windows 10/11
 
 1. Install psmux, the tmux of Windows: `winget install marlocarlo.psmux`. BC Agents runs every session on it.
-2. Install Rust (MSVC), Node 22 and Git for Windows (the build scripts run in Git Bash).
-3. Build the installer: `cd app && npm ci && npx tauri build`. The NSIS installer lands in `app/src-tauri/target/release/bundle/nsis/` and installs per user, with `bca.exe` in its `bin` folder.
-4. Or run from source: `cd app && npm ci && npx tauri dev` (run `bash scripts/build-remote-crypto.sh` once first).
+2. Install Rust (MSVC), NSIS and Git for Windows (the build scripts run in Git Bash).
+3. Build the installer: `bash scripts/release/package-native-windows.sh`. The NSIS installer lands in `dist/` and installs per user.
+4. Or run from source: `cargo run -p bca-ui --bin bc-agents`.
 
 On Windows, agents start in PowerShell inside psmux; hooks call `bca.exe` by a forward-slash path so Git Bash (Claude Code), cmd and PowerShell all run them.
 
@@ -42,7 +42,7 @@ On Windows, agents start in PowerShell inside psmux; hooks call `bca.exe` by a f
 
 ### Updates
 
-The app checks `https://github.com/victorlane/BC-Agents/releases/download/update-feed-preview/latest.json` and installs only updates signed with the BC Agents updater key (public key in `app/src-tauri/tauri.conf.json`). The private key lives outside the repository; release builds read it from `TAURI_SIGNING_PRIVATE_KEY`. Turn checks off with `"update_check": false` in `~/.bca/app/settings.json`.
+The app checks `https://github.com/victorlane/BC-Agents/releases/download/update-feed-preview/latest-native.json` and installs only updates signed with the BC Agents updater key (public key in `crates/bca-app-core/src/update.rs`). The private key lives outside the repository; release builds read it from `TAURI_SIGNING_PRIVATE_KEY` (the minisign key format of the Tauri CLI's signer, which the package scripts run through `npx`).
 
 ## How it works
 
@@ -164,15 +164,13 @@ Issues and pull requests are welcome; [CONTRIBUTING.md](CONTRIBUTING.md) describ
 <details>
 <summary><strong>Build from source</strong></summary>
 
-Requires Rust and Node 20.19 or 22.12+.
+Requires Rust and, on macOS, Xcode (the UI's Metal shaders need its compiler).
 
 ```bash
 brew install tmux
-git clone https://github.com/victorlane/BC-Agents && cd bca
+git clone https://github.com/victorlane/BC-Agents && cd BC-Agents
 cargo install --path .
-cd app && npm install
-npm run build:desktop -- --debug
-# Open the app path printed by the build log in the managed .noindex cache
+cargo run --release -p bca-ui --bin bc-agents
 ```
 
 </details>
@@ -184,9 +182,9 @@ npm run build:desktop -- --debug
 cargo test && cargo clippy -- -D warnings           # CLI and hooks
 cargo build --release && bash scripts/smoke.sh       # smoke test: own socket, temp folder, fake agents
 python3 tests/test_autopilot.py                     # isolated controller fixtures; no live dispatch
-cd app && npm test && npm run build                  # frontend tests and type check
-cd app/src-tauri && cargo test                       # app backend
-cd app && npm run tauri dev                          # dev mode
+cargo test -p bca-app-core -p bca-term               # native app logic
+cargo run -p bca-ui --bin bc-agents                  # dev mode
+cd remote/client && npm ci && npm run build && npm test   # remote web client
 ```
 
 Developer build caches default to 8 GiB / 3 idle days; see [build-cache documentation](docs/BUILD-CACHE.md).

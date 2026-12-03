@@ -5,17 +5,16 @@ BC Agents is an internal fork of [Shifu](https://github.com/Nalu-Lab/shifu) (MIT
 ## Changes
 
 - Work on a branch and open a pull request against `main` on [victorlane/BC-Agents](https://github.com/victorlane/BC-Agents).
-- `checks` must pass: the Linux CLI tests, the Windows job (platform tests and a check of both crates) and the frontend tests and build. The macOS job runs after each merge to `main`.
+- `checks` must pass: the Linux CLI tests, the Windows job (platform tests and a check of the workspace), the native app build on macOS and Windows, and the remote web client's tests and build. The macOS CLI job runs after each merge to `main`.
 - Keep platform differences in `src/platform.rs` (or behind `cfg(...)` in the app) instead of `std::os::unix` / `libc` calls in shared code, so both platforms keep building.
 
 ## Testing locally
 
 ```bash
 cargo test                                    # CLI (Windows skips the tmux session tests that use sh fixtures)
-cd app/src-tauri && cargo test                # app backend
-bash scripts/build-remote-crypto.sh           # once: the WASM module the frontend imports
-cd app && npm test && npm run build           # frontend tests and type check
-cd app && npx tauri dev                       # run the app from source
+cargo test -p bca-app-core -p bca-term        # native app logic
+cargo run -p bca-ui --bin bc-agents           # run the native app from source
+cd remote/client && npm ci && npm run build && npm test   # remote web client (builds the WASM module first)
 ```
 
 Set `BCA_APP_HOME` and `BCA_APP_SOCKET` while developing so test sessions stay apart from the agents you use.

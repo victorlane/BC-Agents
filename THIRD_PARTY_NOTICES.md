@@ -1,22 +1,6 @@
 # Third-party notices
 
-The pixel Claude mascot in `app/src/mascots.ts` follows the Clawd drawing in claude-desktop-buddy (https://github.com/anthropics/claude-desktop-buddy), used under the MIT License:
-
-```
-Copyright 2026 Anthropic, PBC.
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
----
-
-The GIF assets in characters/bufo/ are from the community "bufo" emoji set (https://bufo.zone). They are third-party artwork redistributed for convenience and are not covered by the MIT license above; all rights remain with their original creators. See characters/bufo/README.md.
-```
-
-Claude, Clawd, Codex, Kimi, CodeBuddy and Antigravity are trademarks of their respective owners. Their marks are shown only to tell which agent a row belongs to. The unmodified Antigravity SVG in `app/src/assets/antigravity.svg` comes from its [official press assets](https://antigravity.google/press); the mark remains its owner's property and is not relicensed under this repository's MIT license.
+Claude, Codex, Kimi, CodeBuddy and Antigravity are trademarks of their respective owners. Their names are shown only to tell which agent a row belongs to.
 
 ## macOS computer use
 
@@ -24,7 +8,7 @@ Claude, Clawd, Codex, Kimi, CodeBuddy and Antigravity are trademarks of their re
 
 ## Power controls
 
-Closed-lid power controls and recovery behavior in `app/src-tauri/src/lid.rs`, `power.rs` and `setup-lid-mode.sh` adapt Steamcup by Yutai Lin, used under the MIT License. Its [license](docs/third-party/Steamcup-LICENSE) is retained and bundled with the desktop app. Running Steamcup is not required.
+Closed-lid power controls and recovery behavior in `crates/bca-app-core/src/lid.rs`, `power.rs` and `setup-lid-mode.sh` adapt Steamcup by Yutai Lin, used under the MIT License. Its [license](docs/third-party/Steamcup-LICENSE) is retained and bundled with the desktop app. Running Steamcup is not required.
 
 ## Browser control
 

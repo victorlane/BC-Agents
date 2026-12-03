@@ -7,7 +7,7 @@ bin_dir="$(swift build --package-path "$package_dir" -c release --show-bin-path)
 app_dir="$repo_dir/target/computer-use.noindex/BC Agents Computer Use.app"
 mkdir -p "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources"
 cp "$bin_dir/orca-computer-use-macos" "$app_dir/Contents/MacOS/bca-computer-use-macos"
-cp "$repo_dir/app/src-tauri/icons/icon.icns" "$app_dir/Contents/Resources/icon.icns"
+cp "$repo_dir/packaging/icons/icon.icns" "$app_dir/Contents/Resources/icon.icns"
 cp "$package_dir/LICENSE" "$app_dir/Contents/Resources/Orca-LICENSE"
 cat > "$app_dir/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -28,7 +28,6 @@ cat > "$app_dir/Contents/Info.plist" <<'PLIST'
 PLIST
 # A fixed identity keeps macOS permissions across rebuilds; see scripts/local-signing.sh.
 signing_identity="${BCA_SIGNING_IDENTITY:-$(bash "$repo_dir/scripts/local-signing.sh" name)}"
-if [ "$signing_identity" = "-" ]; then signing_identity=$(/usr/bin/plutil -extract bundle.macOS.signingIdentity raw "$repo_dir/app/src-tauri/tauri.conf.json"); fi
 # A real certificate signs with the hardened runtime (needed for notarization; the entitlements file says why it
 # needs no exceptions). BCA_SIGN_TIMESTAMP=1 adds Apple's secure timestamp, which a Developer ID release needs.
 if [ "$signing_identity" = "-" ]; then

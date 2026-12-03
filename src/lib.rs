@@ -1,7 +1,7 @@
-//! BC Agents' shared logic: both the command line (`bca`) and the desktop app (`app/src-tauri`) use these modules.
+//! BC Agents' shared logic: both the command line (`bca`) and the desktop app (`crates/bca-app-core`) use these modules.
 
-/// Fingerprint of this crate's `src/` (see `build.rs`). `bca version` prints it; the desktop app compares it
-/// with its own to notice a CLI built from other source.
+/// Fingerprint of this crate's `src/` (see `build.rs`). `bca version` prints it, so a CLI built from other
+/// source can be told apart.
 pub const SOURCE: &str = env!("BCA_SOURCE");
 
 pub mod actions;

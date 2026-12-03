@@ -536,6 +536,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tauri-winrt-notification 0.7.3",
  "toml 1.2.1+spec-1.1.0",
  "ureq",

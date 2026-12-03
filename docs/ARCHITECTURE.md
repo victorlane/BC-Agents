@@ -13,10 +13,10 @@ In one line: **tmux owns the processes, hooks report status, files are the inter
  ~/.bca/app/agents/<name>.json               (one agent record: kind, directory, status, start time, last line…)
         │  read every 500 ms and checked against the panes that actually exist in tmux
         ▼
- BC Agents desktop backend (Tauri / Rust) ── pushes to the frontend only when the list changes
+ BC Agents app logic (crates/bca-app-core) ── sends an event to the UI only when the list changes
         │
         ▼
- Frontend (TypeScript): sidebar, dockview split tabs, xterm.js terminals
+ Native UI (crates/bca-ui, gpui): sidebar, split tabs, terminals (crates/bca-term)
         │  each terminal tab = `tmux attach -t <name>` running in a PTY
         ▼
  What you see and use is the agent's own original terminal UI
@@ -55,11 +55,11 @@ Sub-agent events only count in two cases: when it needs approval (which blocks t
 | Directory | Contents |
 |---|---|
 | `src/` | The `bca` CLI: tmux wrapper (`tmux.rs`), agent records (`agent.rs`), hook entry (`hook.rs`), status rules (`status.rs`), per-agent launch flags and hook wiring (`launch.rs`), the in-tmux sidebar (`sidebar.rs`) |
-| `app/src-tauri/src/` | Desktop backend: reads and pushes the agent list (`agents.rs`), open/end/restore sessions (`session.rs`), PTY (`pty.rs`), tasks and membership (`tasks.rs`), per-task layout (`layout.rs`), usage limits (`limits.rs`, `statusline.rs`, `antigravity.rs`), system notifications (`notify.rs`), file reads/writes and drops (`files.rs`), keep-awake and lid recovery (`power.rs`, `lid.rs`) |
-| `app/src/` | Frontend: sidebar (`sidebar.ts`), splits and tabs (`workspace.ts`, `taskdock.ts`, `tab.ts`), terminal (`terminal.ts`, `imeinput.ts`, `links.ts`), limits bar (`limits.ts`, `limitsbar.ts`), new task (`newpopover.ts`) |
+| `crates/bca-app-core/src/` | App logic without UI: reads and publishes the agent list (`agents.rs`), open/end/restore sessions (`session.rs`), tasks and membership (`tasks.rs`), per-task layout (`layout.rs`), usage limits (`limits.rs`, `statusline.rs`, `antigravity.rs`), system notifications (`notify.rs`), file reads/writes and drops (`files.rs`), keep-awake and lid recovery (`power.rs`, `lid.rs`), self-updates (`update.rs`) |
+| `crates/bca-ui/src/`, `crates/bca-term/src/` | Native UI (gpui): window, sidebar and splits (`main.rs`, `workspace.rs`), new task (`newtask.rs`), Progress page (`progress.rs`), file tabs (`preview.rs`), Remote Access (`remote.rs`); the terminal view (`bca-term`) |
 | `tests/`, `scripts/smoke.sh` | Hook integration tests; smoke tests using a dedicated socket, temp directories and fake agents |
-| `remote/`, `remote/crypto/`, `app/remote/` | Local phone entry point, plus the optional HTTPS encrypted relay, pairing and device revocation, remote project and session creation; the desktop controller is `app/src/remotecontrol.ts`, setup in [REMOTE-RELAY.md](REMOTE-RELAY.md) |
-| `src/inbox.rs`, `app/src-tauri/src/taskgoals.rs`, `app/src/progress.ts` | Queued messages; each task's goal, focus and checklist, and the Progress page |
+| `remote/`, `remote/crypto/`, `remote/client/` | Local phone entry point, plus the optional HTTPS encrypted relay, pairing and device revocation, remote project and session creation; `remote/client/` is the web page the gateway serves (built into `remote/web-dist`), the desktop side is `crates/bca-app-core/src/remote.rs`, setup in [REMOTE-RELAY.md](REMOTE-RELAY.md) |
+| `src/inbox.rs`, `crates/bca-app-core/src/taskgoals.rs`, `crates/bca-ui/src/progress.rs` | Queued messages; each task's goal, focus and checklist, and the Progress page |
 | `src/app_session.rs`, `src/app_statusline.rs` | Session creation, hooks and status line logic shared by the desktop app and the remote service |
 | `native/computer-use-macos/`, `src/computer/` | Standalone macOS computer-use helper, CLI, observation and usage guide; see [COMPUTER-USE.md](COMPUTER-USE.md) |
 | `src/browser.rs`, `src/browser/`, `browser/` | Session isolation, JSON boundary, file paths and timeouts for the official Playwright CLI; pinned dependencies, install script and the [Browser Use guide](BROWSER-USE.md) |
@@ -67,7 +67,7 @@ Sub-agent events only count in two cases: when it needs approval (which blocks t
 ## Tasks, membership and layout
 
 - A **task** is a group of agents, stored in `tasks.json`. An agent belongs to exactly one task.
-- A **layout** is each task's own dockview split, stored in `layouts/<task id>.json`; switching tasks saves the old one and restores the new one.
+- A **layout** is each task's own split layout, stored in `layouts/<task id>.json`; switching tasks saves the old one and restores the new one.
 - They are stored separately: layout decides "how things are arranged on screen", membership decides "which task the sidebar lists it under". Dragging an agent onto another task changes its membership, and its tab leaves the current task and appears in the target task.
 - A layout carries `bcaAgentOwners`, recording each session's task ID at save time. On restore, cross-task tabs whose membership has changed are cleaned up and saved immediately; cross-task views whose membership is unchanged stay. Old layouts without this record clean up other tasks' session tabs by current membership; they can still be reopened manually. File tabs, splits and collapsed tabs are not rebuilt from the task's member list.
 
@@ -88,7 +88,7 @@ When the program needs to say something in an existing session (task goal notice
 
 ## A task's goal, focus and checklist
 
-Each task has one Markdown file: `goals/<task id>.md`, with four headings "Goal", "Focus", "Checklist" and "Notes". "Notes" is shared by the task's conversations: findings, decisions and pitfalls other conversations need to know, one per line, append-only. People view and edit it on the Progress page; agents read and write the same file directly and change `- [ ]` to `- [x]` when a step is done. The logic is in `app/src-tauri/src/taskgoals.rs`, the page in `app/src/progress.ts`.
+Each task has one Markdown file: `goals/<task id>.md`, with four headings "Goal", "Focus", "Checklist" and "Notes". "Notes" is shared by the task's conversations: findings, decisions and pitfalls other conversations need to know, one per line, append-only. People view and edit it on the Progress page; agents read and write the same file directly and change `- [ ]` to `- [x]` when a step is done. The logic is in `crates/bca-app-core/src/taskgoals.rs`, the page in `crates/bca-ui/src/progress.rs`.
 
 - How an agent learns about the file: on every start (new, `/clear`, after compaction, restore) the SessionStart hook finds its task in `tasks.json` and injects the file path and how to use it (`task_note` in `src/hook.rs`; not injected for the two fixed-role tasks, project manager and daily analysis). While the file only has headings, the note instead asks it to work out the direction, draft it, and ask a person to confirm. Kimi only gets it in a new session's first prompt. Queued messages also help: "Ask a session to draft" goes to one session (idle ones first), "Tell this task's sessions" goes to every session in the task that can receive.
 - Assignment: a trailing ` @<conversation name>` on a checklist line means that conversation owns it. On the Progress page, expand a task card, click an unfinished item and pick one of the task's Claude or Codex conversations; the line gets its name and that conversation receives a queued message, while other conversations see from the file that someone has it. The page identifies the line by "item number" plus "the text shown at the time"; if the file changed in the meantime it refuses, so the wrong line is never marked. A conversation told about the task file learns its own name: when what it is doing matches an item it may claim it by appending its name, but it will not pick up an item just because it is unassigned.

@@ -1,6 +1,6 @@
 //! What a native file tab shows for a path (the Tauri app's `preview.ts` / `filekind.ts`): Markdown, plain text or
 //! code, an image, or a note with a button that opens the file in its own app (web pages, PDFs, Word, video,
-//! spreadsheets). The web view's `preview:` protocol (`app/src-tauri/src/preview.rs`) has no counterpart: the native
+//! spreadsheets). The web view's `preview:` protocol has no counterpart: the native
 //! view reads the file itself and never runs anything in it.
 
 use std::io::Read;

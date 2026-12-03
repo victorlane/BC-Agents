@@ -32,8 +32,8 @@ BC Agents starts Claude/Codex with the permission setting you chose (in no-confi
 Prepare an HTTPS relay reachable from both ends and its join credential. Your own server administrator supplies these; the repository and package do not provide a public relay account. For self-hosting:
 
 ```sh
-npm --prefix app ci
-npm --prefix app run build:remote
+npm --prefix remote/client ci
+npm --prefix remote/client run build
 export BCA_RELAY_DOMAIN=relay.example.com
 docker compose -f remote/compose.yaml up -d --build
 ```

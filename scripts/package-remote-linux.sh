@@ -7,7 +7,7 @@ if [ "$(uname -s)-$(uname -m)" != Linux-x86_64 ]; then
   exit 1
 fi
 if [ ! -f "$project_root/remote/web-dist/index.html" ]; then
-  echo 'Run npm --prefix app run build:remote in the development environment first, then bring the web build into the Linux build environment.' >&2
+  echo 'Run npm --prefix remote/client ci && npm --prefix remote/client run build in the development environment first, then bring the web build into the Linux build environment.' >&2
   exit 1
 fi
 build_dir=${CARGO_TARGET_DIR:-"$project_root/remote/target"}

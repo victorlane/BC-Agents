@@ -2,9 +2,9 @@
 fn main() {
     #[cfg(windows)]
     {
-        println!("cargo:rerun-if-changed=../../app/src-tauri/icons/icon.ico");
+        println!("cargo:rerun-if-changed=../../packaging/icons/icon.ico");
         let mut res = winresource::WindowsResource::new();
-        res.set_icon("../../app/src-tauri/icons/icon.ico")
+        res.set_icon("../../packaging/icons/icon.ico")
             .set("ProductName", "BC Agents")
             .set("FileDescription", "BC Agents")
             .set("CompanyName", "BmLabs")

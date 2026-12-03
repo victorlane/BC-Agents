@@ -21,8 +21,8 @@ if [ -f "$script_dir/bin/bca-remote" ]; then
   remote_source="$script_dir/bin/bca-remote"
   web_source="$script_dir/web"
 else
-  if [ ! -d "$project_root/app/node_modules" ]; then npm --prefix "$project_root/app" ci; fi
-  npm --prefix "$project_root/app" run build:remote
+  if [ ! -d "$project_root/remote/client/node_modules" ]; then npm --prefix "$project_root/remote/client" ci; fi
+  npm --prefix "$project_root/remote/client" run build
   cargo build --locked --release --manifest-path "$project_root/remote/Cargo.toml" --target-dir "$build_dir"
   cargo build --locked --release --manifest-path "$project_root/Cargo.toml" --bin bca --target-dir "$build_dir"
   cli_source="$build_dir/release/bca"

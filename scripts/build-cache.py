@@ -17,7 +17,9 @@ import time
 
 MARKER = '.bca-cache.json'
 TAG = 'Signature: 8a477f597d28d172789f06886806bc55\n# BC Agents managed compiler cache. No source, reports, or handoffs.\n'
-KINDS = ('cli', 'desktop', 'remote')
+KINDS = ('cli', 'remote')
+# Caches of kinds no longer built (the Tauri app's 'desktop') stay recognised, so prune still reclaims them.
+RETIRED_KINDS = ('desktop',)
 DEFAULT_BUDGET_GIB = 8
 DEFAULT_IDLE_DAYS = 3
 
@@ -67,7 +69,7 @@ def metadata(path, common):
     data = json.loads((path / MARKER).read_text())
     try:
         valid = (data['version'] == 1 and data['repository'] == str(common)
-                 and data['kind'] in KINDS and math.isfinite(data['last_used'])
+                 and data['kind'] in KINDS + RETIRED_KINDS and math.isfinite(data['last_used'])
                  and cache_key(data['source'], data['gitdir'], data['kind']) == path.name
                  and (path / 'CACHEDIR.TAG').read_text().startswith(TAG.splitlines()[0]))
     except (KeyError, TypeError) as error:

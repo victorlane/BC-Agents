@@ -1,4 +1,4 @@
-//! The app's shared state and what the Tauri app's commands did (`app/src-tauri/src/main.rs`), as plain methods.
+//! The app's shared state and what the Tauri app's commands did, as plain methods.
 //! Methods that touch tmux, a subprocess, transcripts or the disk block; the UI calls them on its background
 //! executor. Changes the app notices on its own arrive as [`Event`]s from [`AppCore::bus`].
 //!

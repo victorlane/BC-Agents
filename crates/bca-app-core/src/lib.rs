@@ -1,8 +1,7 @@
 //! BC Agents app logic without a UI. The native UI (`bca-ui`) calls these functions directly (blocking ones on its
 //! background executor); changes reach it as [`Event`]s on an [`EventBus`] channel instead of Tauri events.
 //!
-//! Most modules are copies of the Tauri app's backend (`app/src-tauri/src`) with the Tauri types removed; the Tauri
-//! app stays as it is until the native UI reaches parity.
+//! Most modules began as copies of the retired Tauri app's backend with the Tauri types removed.
 
 pub mod agents;
 pub mod antigravity;

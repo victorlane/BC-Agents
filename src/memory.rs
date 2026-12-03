@@ -277,8 +277,7 @@ fn swap_usage() -> Option<(u64, u64)> {
     None
 }
 
-/// Binary units, as Activity Monitor counts them: "1.5 GB", "480 MB"; four-digit MB read as GB. The same as
-/// `formatBytes` in app/src/memory.ts.
+/// Binary units, as Activity Monitor counts them: "1.5 GB", "480 MB"; four-digit MB read as GB.
 pub fn format_bytes(bytes: u64) -> String {
     let mb = bytes as f64 / (1024.0 * 1024.0);
     if mb >= 1000.0 { format!("{:.1} GB", mb / 1024.0) } else { format!("{} MB", mb.round() as u64) }
