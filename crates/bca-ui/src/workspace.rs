@@ -1510,6 +1510,16 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::new_task))
             .on_action(cx.listener(Self::jump_waiting))
             .on_action(cx.listener(Self::preview_file))
+            // The menu's actions that act on the workspace are handled here, where the window is at hand: a
+            // shortcut dispatches them while the window is being updated, so the app-wide handlers in menu.rs
+            // could not reach it then (they still serve the menu bar when no window has focus).
+            .on_action(cx.listener(|ws, _: &crate::menu::CloseTab, _, cx| ws.close_active_tab(cx)))
+            .on_action(cx.listener(|ws, _: &crate::menu::AddAgent, window, cx| ws.add_agent_here(window, cx)))
+            .on_action(cx.listener(|ws, _: &crate::menu::OpenSettings, window, cx| ws.open_page(PageKind::Settings, window, cx)))
+            .on_action(cx.listener(|ws, _: &crate::menu::SetupChecklist, window, cx| ws.open_page(PageKind::Checklist, window, cx)))
+            .on_action(cx.listener(|ws, _: &crate::menu::FindProjects, window, cx| ws.open_page(PageKind::FindProjects, window, cx)))
+            .on_action(cx.listener(|ws, _: &crate::freememory::FreeMemory, window, cx| ws.open_page(PageKind::FreeMemory, window, cx)))
+            .on_action(cx.listener(|ws, _: &crate::menu::CheckForUpdates, _, cx| ws.check_for_updates(cx)))
             .size_full()
             .font_family(theme.font_family.clone())
             .text_size(px(13.))
