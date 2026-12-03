@@ -52,6 +52,7 @@ It asks quietly once a day at launch. To turn that off, add `"update_check": fal
 |---|---|
 | Create a task and pick an agent, folder and model | Starts a session in its own tmux server and listens for that agent's state; in a Git project the agent gets a worktree and branch of its own (Own worktree, on by default) |
 | Right-click a conversation | Commit, rebase on its base, push, open a pull request, merge back or discard its worktree; the sidebar shows its branch, commits ahead and behind, and a CI dot, and failing checks or review comments go to the agent with one click (or automatically) |
+| Press ⌘D (Ctrl+Shift+D on Windows), or right-click a conversation > Show Changes | Shows its Changes in place of its terminal: each turn's diff, or its branch against its base, unified or side by side; comment on lines and send the review to the agent with a verdict (and a sign-off when you approve); the sidebar shows what its last turn changed |
 | Let an agent work until it stops for approval or a reply | Marks it in the sidebar and lists it under “Waiting for you” |
 | Press ⌘J, or click a waiting conversation | Opens its task and activates the original terminal |
 | Drag a tab to the side or bottom of another panel | Puts terminals side by side or above each other, each keeping its own controls |
@@ -114,6 +115,7 @@ Conversation search, quotas and process usage live in the same window. The rest 
 | Add input to a working conversation and track actual batch outcomes | A durable input queue and receipt-based task progress, with stalled outcomes reported to the original controller. [Setup and limits](docs/AUTOPILOT.md#queued-input-and-outcome-progress-037-preview); needs the matching app and CLI |
 | Record Git worktree handoffs or restore an exited session | [`workspace` / `resume`](docs/WORKSPACES.md) |
 | Give each agent its own branch, and run its PR and CI loop from the app or a terminal | [Own worktrees and `bca git`](docs/WORKSPACES.md#an-own-worktree-per-agent); pull requests and CI need `gh`, signed in |
+| Review what an agent changed, turn by turn or its whole branch, and send it line comments | [The Changes tab, `bca changes` and `bca review`](docs/CHANGES.md) |
 | Use Bailian Token Plan with Qwen Code | [Qwen setup](docs/QWEN.md), requiring your own Qwen CLI and key |
 | Use a Step Plan subscription with StepFun | [StepFun setup](docs/STEPFUN.md), with Node/Pi and your own key |
 | Add an animal companion | Click “+” next to My Bots in the sidebar. Choose a companion, or use Random Animal before deciding whether to add it |

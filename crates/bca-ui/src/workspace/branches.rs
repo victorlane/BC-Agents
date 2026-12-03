@@ -10,7 +10,7 @@ use gpui::{AnyElement, Context, Hsla, IntoElement, ParentElement, PromptLevel, S
 use gpui_component::dialog::DialogButtonProps;
 use gpui_component::input::{Textarea, TextareaState};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
-use gpui_component::{ActiveTheme, WindowExt, v_flex};
+use gpui_component::{ActiveTheme, WindowExt, h_flex, v_flex};
 use std::collections::BTreeSet;
 use std::time::Duration;
 
@@ -69,11 +69,17 @@ impl Workspace {
         .detach();
     }
 
-    /// The line under a conversation's title, and its CI dot.
+    /// The line under a conversation's title (its branch, and what its last turn changed), and its CI dot.
     pub(super) fn branch_line(&self, agent: &str, active: bool, cx: &Context<Self>) -> (Option<AnyElement>, Option<AnyElement>) {
         let Some(git) = self.git.agents.get(agent) else { return (None, None) };
         let muted = if active { super::selected_fg(cx.theme()).opacity(0.8) } else { cx.theme().muted_foreground };
-        let line = div().text_size(px(10.5)).truncate().text_color(muted).child(branch_text(git)).into_any_element();
+        let line = h_flex()
+            .gap(px(6.))
+            .text_size(px(10.5))
+            .text_color(muted)
+            .child(div().min_w_0().truncate().child(branch_text(git)))
+            .children(git.last_turn.map(|stat| div().flex_none().child(stat.summary())))
+            .into_any_element();
         let dot = git.pr.as_ref().and_then(ci_color).map(|c| div().size(px(6.)).rounded_full().bg(c).into_any_element());
         (Some(line), dot)
     }
@@ -174,8 +180,15 @@ impl Workspace {
     }
 }
 
-/// The context menu of a conversation: its branch actions when it works in a worktree of its own.
+/// The context menu of a conversation: Show Changes, then its branch actions when it works in a worktree of its own.
 pub(super) fn menu(menu: PopupMenu, this: WeakEntity<Workspace>, conv: &Conversation, git: Option<&AgentGit>, gh_problem: Option<&str>) -> PopupMenu {
+    let show = {
+        let (this, agent) = (this.clone(), conv.agent.clone());
+        PopupMenuItem::new("Show Changes").on_click(move |_, window, cx| {
+            let _ = this.update(cx, |ws, cx| ws.show_changes(&agent, true, window, cx));
+        })
+    };
+    let menu = menu.item(show).item(PopupMenuItem::separator());
     let Some(g) = git else {
         return menu.item(PopupMenuItem::label("Not in a Git repository"));
     };

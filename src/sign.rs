@@ -444,6 +444,46 @@ pub fn cmd_sign(args: &[String]) -> Res<()> {
     crate::commands::write_report(|out| writeln!(out, "{}", rec.description()))
 }
 
+/// Approves the task conversation `name` belongs to, for a review of its work (`bca review --sign`, the app's
+/// Changes tab): signed by the conversation running this when it is a verified one of that task, else by the person
+/// as the master, confirmed with device-owner authentication. Returns what was recorded.
+pub fn approve_task_of(home: &Path, name: &str, checked: &str, commit: Option<&str>) -> Res<String> {
+    approve_with(home, name, Approval { checked, commit, in_conversation: std::env::var_os("BCA_ID").is_some() }, &DeviceOwner)
+}
+
+/// What [`approve_task_of`] records, and whether it runs inside a conversation (which never signs as the master).
+struct Approval<'a> {
+    checked: &'a str,
+    commit: Option<&'a str>,
+    in_conversation: bool,
+}
+
+fn approve_with(home: &Path, name: &str, approval: Approval, auth: &dyn Authenticator) -> Res<String> {
+    let list = named_tasks(home)?;
+    let task = list.iter().find(|t| t.agents.iter().any(|a| a == name)).ok_or_else(|| format!("{name} belongs to no task; there is nothing to sign off."))?;
+    let by = signer(home).ok();
+    match &by {
+        None if approval.in_conversation => {
+            return Err("Could not verify this conversation. Make a master sign-off from your own terminal or the app.".into());
+        }
+        Some(by) if !task.agents.contains(by) => {
+            return Err(format!("{by} is not part of the task of {name}; only its conversations or the master sign it off."));
+        }
+        _ => {}
+    }
+    let rec = SignOff {
+        at: agent::now_secs(),
+        by,
+        task_id: task.id.clone(),
+        task: task.name.clone(),
+        verdict: Verdict::Approved,
+        checked: approval.checked.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(MAX_CHECKED / 4).collect(),
+        commit: approval.commit.map(str::to_ascii_lowercase).filter(|c| valid_commit(c)),
+    };
+    record(home, &rec, auth)?;
+    Ok(rec.description())
+}
+
 /// Writes `rec`; a master sign-off only once `auth` has confirmed it, and only onto the history shown before.
 fn record(home: &Path, rec: &SignOff, auth: &dyn Authenticator) -> Res<()> {
     rec.validate(&rec.task_id)?;
@@ -464,7 +504,7 @@ fn history_error(id: &str, message: &str) -> String {
 }
 
 /// `at` as local `YYYY-MM-DD HH:MM`, or the bare seconds when the calendar cannot say.
-fn when(at: u64) -> String {
+pub fn when(at: u64) -> String {
     i64::try_from(at).ok().and_then(|t| crate::platform::broken_down(t, true)).map_or_else(
         || at.to_string(),
         |t| format!("{:04}-{:02}-{:02} {:02}:{:02}", t.year + 1900, t.mon + 1, t.mday, t.hour, t.min),
@@ -592,6 +632,21 @@ mod tests {
         ] {
             assert!(parse(&args(bad)).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn a_review_approves_the_task_of_the_reviewed_conversation() {
+        let h = fixture("review");
+        let approval = |in_conversation| Approval { checked: "Reviewed  the\nbranch", commit: Some("ABCDEF1"), in_conversation };
+        let auth = fake(true);
+        let said = approve_with(&h, "b", approval(false), &auth).unwrap();
+        assert_eq!(said, "Master (local record) · approved · Reviewed the branch @abcdef1");
+        assert_eq!(auth.asked.borrow().len(), 1, "the master confirms");
+        assert_eq!(read(&h, "t-2").unwrap().len(), 1);
+        assert!(approve_with(&h, "nobody", approval(false), &auth).unwrap_err().contains("belongs to no task"));
+        assert!(approve_with(&h, "a", approval(true), &auth).is_err(), "an unverified conversation never signs as the master");
+        assert!(approve_with(&h, "a", approval(false), &fake(false)).is_err());
+        assert!(read(&h, "t-1").unwrap().is_empty());
     }
 
     #[test]

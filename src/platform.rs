@@ -444,6 +444,39 @@ pub fn open_as_text(path: &str) -> Result<(), String> {
     }
 }
 
+/// How `editor` (`$VISUAL`/`$EDITOR`) opens `path` at `line`, for the editors that open a window of their own;
+/// `None` for terminal editors (vim, nano, …), which need a terminal.
+pub fn editor_command(editor: &str, path: &str, line: Option<u32>) -> Option<(String, Vec<String>)> {
+    let mut words = editor.split_whitespace();
+    let program = words.next()?.to_string();
+    let mut args: Vec<String> = words.map(str::to_string).collect();
+    let name = Path::new(&program).file_stem()?.to_string_lossy().to_ascii_lowercase();
+    let at = |l: u32| format!("{path}:{l}");
+    match (name.as_str(), line) {
+        ("code" | "code-insiders" | "cursor" | "windsurf" | "codium" | "vscodium", Some(l)) => args.extend(["-g".into(), at(l)]),
+        ("zed" | "subl" | "sublime_text" | "idea" | "pycharm" | "webstorm" | "rustrover" | "fleet", Some(l)) => args.push(at(l)),
+        ("mate", Some(l)) => args.extend(["-l".into(), l.to_string(), path.into()]),
+        ("code" | "code-insiders" | "cursor" | "windsurf" | "codium" | "vscodium" | "zed" | "subl" | "sublime_text" | "idea" | "pycharm"
+        | "webstorm" | "rustrover" | "fleet" | "mate" | "bbedit" | "notepad" | "notepad++" | "gedit" | "kate", _) => args.push(path.into()),
+        _ => return None,
+    }
+    Some((program, args))
+}
+
+/// Opens `path` at `line` in the user's editor: `$VISUAL` or `$EDITOR` when it is one that opens a window (VS Code,
+/// Cursor, Zed, Sublime Text, …), else the default text editor (macOS `open -t`), or the file's default app on
+/// Windows.
+pub fn open_in_editor(path: &str, line: Option<u32>) -> Result<(), String> {
+    let configured = ["VISUAL", "EDITOR"].iter().filter_map(|k| std::env::var(k).ok()).find(|v| !v.trim().is_empty());
+    if let Some((program, args)) = configured.and_then(|e| editor_command(&e, path, line)) {
+        let mut child = command(&program).args(&args).stdin(std::process::Stdio::null()).spawn().map_err(|e| format!("Could not start {program}: {e}"))?;
+        // `code -g` and the like return at once; reaped here so the app leaves no zombie.
+        std::thread::spawn(move || child.wait());
+        return Ok(());
+    }
+    if cfg!(windows) { open_target(path) } else { open_as_text(path) }
+}
+
 #[cfg(unix)]
 fn run_quiet(cmd: &mut Command) -> Result<(), String> {
     let out = cmd.output().map_err(|e| e.to_string())?;
@@ -1221,6 +1254,17 @@ pub fn local_midnight(y: i32, m: i32, d: i32) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn window_editors_open_at_the_line_and_terminal_editors_are_skipped() {
+        let args = |e: &str, line| editor_command(e, "/p/a.rs", line).map(|(p, a)| (p, a.join(" ")));
+        assert_eq!(args("code --wait", Some(7)), Some(("code".into(), "--wait -g /p/a.rs:7".into())));
+        assert_eq!(args("/usr/local/bin/zed", Some(3)), Some(("/usr/local/bin/zed".into(), "/p/a.rs:3".into())));
+        assert_eq!(args("mate", Some(2)), Some(("mate".into(), "-l 2 /p/a.rs".into())));
+        assert_eq!(args("subl", None), Some(("subl".into(), "/p/a.rs".into())));
+        assert_eq!(args("nvim", Some(1)), None);
+        assert_eq!(args("  ", Some(1)), None);
+    }
 
     #[test]
     fn utc_fields() {

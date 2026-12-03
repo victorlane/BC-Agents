@@ -5,6 +5,7 @@
 mod assets;
 mod attention;
 mod bots;
+mod changes;
 mod findprojects;
 mod freememory;
 mod instance;
@@ -23,6 +24,7 @@ mod scanlist;
 mod settings;
 mod setupcheck;
 mod statusbar;
+mod syntax;
 mod theme;
 mod updater;
 mod welcome;

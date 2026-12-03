@@ -21,7 +21,7 @@ use std::time::Duration;
 mod branches;
 mod taskdetails;
 
-actions!(bca, [ToggleSwitcher, NewTask, JumpWaiting, PreviewFile]);
+actions!(bca, [ToggleSwitcher, NewTask, JumpWaiting, PreviewFile, ToggleChanges]);
 
 /// What a tab shows: a conversation's terminal, or one of the app's own pages.
 enum TabView {
@@ -141,6 +141,10 @@ struct OpenTab {
     view: TabView,
     /// The attach client ended (the agent quit or the session went away).
     exited: bool,
+    /// A conversation's Changes tab, made the first time it is shown.
+    changes: Option<Entity<crate::changes::ChangesView>>,
+    /// The Changes tab is shown in place of the terminal.
+    show_changes: bool,
 }
 
 impl OpenTab {
@@ -466,7 +470,14 @@ impl Workspace {
                     }
                 })
                 .detach();
-                self.tabs.push(OpenTab { agent: conv.agent.clone(), title: conv.title.clone().into(), view: TabView::Terminal(view), exited: false });
+                self.tabs.push(OpenTab {
+                    agent: conv.agent.clone(),
+                    title: conv.title.clone().into(),
+                    view: TabView::Terminal(view),
+                    exited: false,
+                    changes: None,
+                    show_changes: false,
+                });
                 self.active = Some(self.tabs.len() - 1);
                 self.error = None;
             }
@@ -502,7 +513,7 @@ impl Workspace {
                 })
                 .detach();
                 let title = format!("{title} · {}", mac.name);
-                self.tabs.push(OpenTab { agent: key, title: title.into(), view: TabView::Terminal(view), exited: false });
+                self.tabs.push(OpenTab { agent: key, title: title.into(), view: TabView::Terminal(view), exited: false, changes: None, show_changes: false });
                 self.active = Some(self.tabs.len() - 1);
                 self.error = None;
             }
@@ -579,7 +590,7 @@ impl Workspace {
     }
 
     fn push_page(&mut self, key: String, title: SharedString, view: gpui::AnyView, cx: &mut Context<Self>) {
-        self.tabs.push(OpenTab { agent: key, title, view: TabView::Page(view), exited: false });
+        self.tabs.push(OpenTab { agent: key, title, view: TabView::Page(view), exited: false, changes: None, show_changes: false });
         self.active = Some(self.tabs.len() - 1);
         self.error = None;
         cx.notify();
@@ -716,6 +727,42 @@ impl Workspace {
             self.error = Some(e.into());
             cx.notify();
         }
+    }
+
+    /// Shows conversation `agent`'s Changes tab (`on`) or its terminal, opening its tab first. The Changes tab is
+    /// made the first time and read again each time it is shown.
+    pub fn show_changes(&mut self, agent: &str, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.activate_key(agent, cx) {
+            self.open_agent(agent, window, cx);
+        }
+        let Some(i) = self.tabs.iter().position(|t| t.agent == agent && matches!(t.view, TabView::Terminal(_))) else { return };
+        let core = self.core.clone();
+        let tab = &mut self.tabs[i];
+        tab.show_changes = on;
+        if on {
+            match &tab.changes {
+                Some(view) => view.update(cx, |v, cx| v.reload(cx)),
+                None => tab.changes = Some(cx.new(|cx| crate::changes::ChangesView::new(core, agent.to_string(), window, cx))),
+            }
+            if let Some(view) = &tab.changes {
+                view.update(cx, |v, cx| v.focus(window, cx));
+            }
+        } else if let TabView::Terminal(view) = &tab.view {
+            window.focus(&gpui::Focusable::focus_handle(view.read(cx), cx), cx);
+        }
+        cx.notify();
+    }
+
+    /// ⌘D / Ctrl+Shift+D: switches the conversation in front between its terminal and its Changes tab.
+    fn toggle_changes(&mut self, _: &ToggleChanges, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.active.and_then(|a| self.tabs.get(a)).filter(|t| Self::has_changes(t)) else { return };
+        let (agent, on) = (tab.agent.clone(), !tab.show_changes);
+        self.show_changes(&agent, on, window, cx);
+    }
+
+    /// A local conversation's tab: it has a Changes tab (pages and other machines' conversations do not).
+    fn has_changes(tab: &OpenTab) -> bool {
+        matches!(tab.view, TabView::Terminal(_)) && !tab.agent.starts_with("remote:")
     }
 
     fn preview_file(&mut self, _: &PreviewFile, window: &mut Window, cx: &mut Context<Self>) {
@@ -1499,7 +1546,38 @@ impl Workspace {
                     })),
             );
         }
+        if let Some(tab) = self.active.and_then(|i| self.tabs.get(i)).filter(|t| Self::has_changes(t)) {
+            let (agent, on) = (tab.agent.clone(), tab.show_changes);
+            let shortcut = if cfg!(target_os = "macos") { "⌘D" } else { "Ctrl+Shift+D" };
+            let segment = |id: &'static str, label: &'static str, selected: bool, cx: &mut Context<Self>| {
+                let agent = agent.clone();
+                div()
+                    .id(id)
+                    .px(px(10.))
+                    .h(px(22.))
+                    .flex()
+                    .items_center()
+                    .rounded(px(5.))
+                    .text_size(px(12.))
+                    .when(selected, |s| s.bg(theme.tab_active).shadow_sm().text_color(theme.tab_active_foreground))
+                    .when(!selected, |s| s.text_color(theme.tab_foreground))
+                    .child(label)
+                    .on_click(cx.listener(move |ws, _, window, cx| ws.show_changes(&agent, label == "Changes", window, cx)))
+            };
+            tabs = tabs.child(div().flex_1()).child(
+                h_flex()
+                    .id("terminal-or-changes")
+                    .p(px(2.))
+                    .gap(px(2.))
+                    .rounded(px(7.))
+                    .bg(theme.foreground.opacity(0.06))
+                    .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(format!("Terminal or Changes ({shortcut})")).build(window, cx))
+                    .child(segment("show-terminal", "Terminal", !on, cx))
+                    .child(segment("show-changes", "Changes", on, cx)),
+            );
+        }
         let body: AnyElement = match self.active.and_then(|i| self.tabs.get(i)) {
+            Some(OpenTab { changes: Some(changes), show_changes: true, .. }) => div().flex_1().min_h_0().child(changes.clone()).into_any_element(),
             Some(OpenTab { view: TabView::Terminal(view), .. }) => {
                 crate::menu::terminal_edit(div().flex_1().m(px(10.)).rounded(px(10.)).overflow_hidden(), view).child(view.clone()).into_any_element()
             }
@@ -1624,6 +1702,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::new_task))
             .on_action(cx.listener(Self::jump_waiting))
             .on_action(cx.listener(Self::preview_file))
+            .on_action(cx.listener(Self::toggle_changes))
             // The menu's actions that act on the workspace are handled here, where the window is at hand: a
             // shortcut dispatches them while the window is being updated, so the app-wide handlers in menu.rs
             // could not reach it then (they still serve the menu bar when no window has focus).

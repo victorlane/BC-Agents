@@ -43,7 +43,7 @@ pub struct Meta {
     pub created: u64,
 }
 
-fn git(cwd: &Path, args: &[&str], index: Option<&Path>) -> Res<String> {
+pub(crate) fn git(cwd: &Path, args: &[&str], index: Option<&Path>) -> Res<String> {
     let mut command = crate::platform::command("git");
     command.args(["--no-optional-locks", "-c", "core.hooksPath=/dev/null"]).args(args).current_dir(cwd).stdin(Stdio::null());
     if let Some(index) = index {
@@ -104,15 +104,8 @@ pub fn save(home: &Path, user_home: &Path, agent: &Agent) -> Res<Meta> {
     let cwd = Path::new(&agent.cwd);
     let root = PathBuf::from(git(cwd, &["rev-parse", "--show-toplevel"], None)?);
     let head = git(&root, &["rev-parse", "HEAD"], None)?;
-    let scratch = tempdir(home, "index")?;
-    let index = scratch.join("index");
-    git(&root, &["read-tree", "HEAD"], Some(&index))?;
-    let mut add = vec!["add", "-A", "--", "."];
-    add.extend(SECRETS);
-    git(&root, &add, Some(&index))?;
-    let tree = git(&root, &["write-tree"], Some(&index))?;
-    let commit = git(&root, &["-c", "user.name=BC Agents", "-c", "user.email=bca@localhost", "commit-tree", &tree, "-p", &head, "-m", &format!("BC Agents checkpoint of {}", agent.name)], None)?;
-    let _ = std::fs::remove_dir_all(&scratch);
+    let tree = working_tree(home, &root)?;
+    let commit = commit_tree(&root, &tree, Some(&head), &format!("BC Agents checkpoint of {}", agent.name))?;
     // Kept from garbage collection, and named for the bundle.
     let reference = format!("refs/bca/checkpoints/{}", agent.name);
     git(&root, &["update-ref", &reference, &commit], None)?;
@@ -150,8 +143,39 @@ pub fn save(home: &Path, user_home: &Path, agent: &Agent) -> Res<Meta> {
     Ok(meta)
 }
 
+/// The tree of the working tree of the repository at `root` as it is, tracked and untracked files alike (ignored
+/// files and [`SECRETS`] left out), written with a temporary index under `home` so the checkout, its index and
+/// stash are never touched. Checkpoints and turn snapshots (`changes`) both take it.
+pub(crate) fn working_tree(home: &Path, root: &Path) -> Res<String> {
+    let scratch = tempdir(home, "index")?;
+    let index = scratch.join("index");
+    let tree = (|| {
+        if git(root, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], None).is_ok() {
+            git(root, &["read-tree", "HEAD"], Some(&index))?;
+        }
+        let mut add = vec!["add", "-A", "--", "."];
+        add.extend(SECRETS);
+        git(root, &add, Some(&index))?;
+        git(root, &["write-tree"], Some(&index))
+    })();
+    let _ = std::fs::remove_dir_all(&scratch);
+    tree
+}
+
+/// A commit of `tree` on `parent` (none: a root commit) by BC Agents, which no branch points at.
+pub(crate) fn commit_tree(root: &Path, tree: &str, parent: Option<&str>, message: &str) -> Res<String> {
+    let mut args = vec!["-c", "user.name=BC Agents", "-c", "user.email=bca@localhost", "commit-tree", tree, "-m", message];
+    if let Some(parent) = parent {
+        args.extend(["-p", parent]);
+    }
+    git(root, &args, None)
+}
+
 fn tempdir(home: &Path, name: &str) -> Res<PathBuf> {
-    let dir = home.join("checkpoints/.staging").join(format!("{name}-{}-{}", std::process::id(), now()));
+    // Unique within this process too: the app takes working trees on several threads at once.
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = home.join("checkpoints/.staging").join(format!("{name}-{}-{}-{seq}", std::process::id(), now()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     Ok(dir)
@@ -170,9 +194,14 @@ pub fn due(home: &Path, agent: &str) -> bool {
 
 /// Takes a checkpoint of `agent` in a process of its own, so the hook that asks returns at once.
 pub fn spawn_save(agent: &str) {
+    spawn_bca(&["checkpoint", "save", agent]);
+}
+
+/// Runs `bca args` in a process of its own, detached from the caller (a hook that must return at once).
+pub(crate) fn spawn_bca(args: &[&str]) {
     let Ok(exe) = std::env::current_exe() else { return };
     let mut command = crate::platform::command(exe);
-    command.args(["checkpoint", "save", agent]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    command.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     crate::platform::own_process_group(&mut command);
     if let Ok(mut child) = command.spawn() {
         // Reaped by whoever waits; a hook process exits first and leaves it to the system.

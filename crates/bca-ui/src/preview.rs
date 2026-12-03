@@ -160,16 +160,19 @@ impl FilePreview {
         let digits = lines.len().max(1).to_string().len();
         let mono: SharedString = if cfg!(windows) { "Cascadia Mono".into() } else { "Menlo".into() };
         let (muted, hl) = (theme.muted_foreground, theme.primary.opacity(0.12));
+        // Coloured line by line as each comes into view, with the Changes tab's highlighter.
+        let (language, palette) = (crate::syntax::language_of(&self.path), crate::syntax::Palette::new(theme.is_dark()));
         uniform_list("lines", lines.len(), move |range, _, _| {
             range
                 .map(|i| {
+                    let text = gpui::StyledText::new(lines[i].clone()).with_highlights(crate::syntax::highlight(language, &lines[i], &palette));
                     h_flex()
                         .id(i)
                         .h(px(19.))
                         .px(px(12.))
                         .when(highlight == Some(i), |r| r.bg(hl))
                         .child(div().w(px(9. * digits as f32 + 14.)).flex_none().text_color(muted).child((i + 1).to_string()))
-                        .child(div().whitespace_nowrap().child(lines[i].clone()))
+                        .child(div().whitespace_nowrap().child(text))
                 })
                 .collect()
         })

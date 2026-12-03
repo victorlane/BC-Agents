@@ -18,6 +18,8 @@ pub struct AgentGit {
     pub info: BranchInfo,
     /// Its pull request, as last read (every couple of minutes, only for a pushed own worktree).
     pub pr: Option<Pr>,
+    /// What its last turn that changed files changed (`bca::changes`).
+    pub last_turn: Option<bca::changes::Stat>,
 }
 
 /// The sidebar's view of every conversation's branch.
@@ -68,7 +70,8 @@ impl GitWatch {
             } else {
                 old
             };
-            next.agents.insert(record.name.clone(), AgentGit { cwd: record.cwd.clone(), info, pr });
+            let last_turn = bca::changes::last_turn(Path::new(&record.cwd), &record.name).map(|t| t.stat);
+            next.agents.insert(record.name.clone(), AgentGit { cwd: record.cwd.clone(), info, pr, last_turn });
         }
         if prs {
             send_automatic(cfg, &file, &records, &next);

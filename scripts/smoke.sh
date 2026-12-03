@@ -315,5 +315,23 @@ check "without gh, pr says why" bash -c "BCA_GH='$TMP/no-gh' '$BIN' git pr sh-re
 check "--here keeps the project folder" grep -q "\"cwd\": \"$(cd "$REPO" && pwd -P)\"" "$BCA_HOME/agents/sh-repo-2.json"
 check "--here made no second worktree" test "$(ls "$TMP/repo-wt" | wc -l | tr -d ' ')" = 1
 
+echo "== Changes: a snapshot when a turn ends, bca changes and bca review"
+turns_of() { git -C "$WT" for-each-ref "refs/bca/turns/$1/" | wc -l | tr -d ' '; }
+echo three > "$WT/c.txt"
+hook_as sh-repo UserPromptSubmit '{}'
+hook_as sh-repo Stop '{}'
+wait_for "the turn's snapshot is recorded" bash -c "git -C '$WT' for-each-ref refs/bca/turns/sh-repo/ | grep -q ."
+check "the checkout is untouched" test "$(git -C "$WT" status --porcelain)" = "?? c.txt"
+check "bca changes lists the turn" bash -c "'$BIN' changes sh-repo | grep -q '^Turn 1.*2 files, +2 -0'"
+check "bca changes --turn last shows its diff" bash -c "'$BIN' changes sh-repo --turn last | grep -qx '+three'"
+check "bca changes --branch has the commit and the new file" bash -c "'$BIN' changes sh-repo --branch --stat > '$TMP/branch.txt' && grep -q 'b.txt' '$TMP/branch.txt' && grep -q 'c.txt' '$TMP/branch.txt' && grep -q 'against main' '$TMP/branch.txt'"
+hook_as sh-repo UserPromptSubmit '{}'
+hook_as sh-repo Stop '{}'
+sleep 2
+check "a turn that changed nothing records nothing" test "$(turns_of sh-repo)" = 1
+check "bca review checks its comments" bash -c "'$BIN' review sh-repo --comment 'c.txt: no line' 2>&1 | grep -q 'is not file:line'"
+check "bca review --sign needs --approve" bash -c "'$BIN' review sh-repo --sign 2>&1 | grep -q 'add --approve'"
+check "bca review goes only to agents with an inbox" bash -c "'$BIN' review sh-repo --comment 'c.txt:1: why three?' 2>&1 | grep -q 'Only Claude and Codex'"
+
 if [ "$fail" = 0 ]; then echo "SMOKE PASS"; else echo "SMOKE FAIL"; fi
 exit "$fail"

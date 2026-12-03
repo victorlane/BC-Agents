@@ -572,7 +572,7 @@ usage: bca git <action> <conversation> [options]
 <c> is a conversation name, or the folder of an agent's worktree. Pull requests and CI need gh, signed in.";
 
 /// The folder of conversation `who`, or `who` itself when it is a folder.
-fn folder_of(who: &str) -> Res<(Option<String>, PathBuf)> {
+pub(crate) fn folder_of(who: &str) -> Res<(Option<String>, PathBuf)> {
     if agent::is_safe_name(who)
         && let Some(record) = agent::load(who)?
     {
