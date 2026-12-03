@@ -33,6 +33,9 @@ pub struct Task {
     /// A pull request's new failing checks and review comments go to the agent without a click.
     #[serde(default)]
     pub auto_feedback: bool,
+    /// Its agents were ended to be picked up later (Suspend Task, Remove Project); opening one resumes it and the task.
+    #[serde(default)]
+    pub suspended: bool,
 }
 
 fn yes() -> bool {
@@ -306,6 +309,14 @@ pub fn write(cfg: &Config, file: &TaskFile) -> Res<()> {
     write_atomic(&file_path(cfg), &text)
 }
 
+/// Ends agent `name` resumably (`session::end_resumable`); a name with no record has nothing to end.
+fn end_resumable(name: &str) -> Res<()> {
+    if agent::is_safe_name(name) && agent::load(name)?.is_some() {
+        session::end_resumable(name)?;
+    }
+    Ok(())
+}
+
 fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
@@ -400,7 +411,7 @@ impl Tasks {
         };
         let mut file = Self::current_file(cfg)?;
         let id = unique_id(&file.tasks, now_ms());
-        file.tasks.push(Task { id: id.clone(), project, name, auto_name, created_at: agent::now_secs(), agents: vec![agent.clone()], worktree, auto_feedback: false });
+        file.tasks.push(Task { id: id.clone(), project, name, auto_name, created_at: agent::now_secs(), agents: vec![agent.clone()], worktree, ..Task::default() });
         file.current = Some(id);
         write(cfg, &file)?;
         Ok(Changed { file, agent: Some(agent) })
@@ -514,6 +525,54 @@ impl Tasks {
         }
         layout::remove(cfg, task_id)?;
         let file = remove_task(file, task_id);
+        write(cfg, &file)?;
+        Ok(file)
+    }
+
+    /// Suspends task `task_id`: see `suspend_where`.
+    pub fn suspend(&self, cfg: &Config, task_id: &str) -> Res<TaskFile> {
+        let file = self.suspend_where(cfg, |t| t.id == task_id, end_resumable)?;
+        if !file.tasks.iter().any(|t| t.id == task_id) {
+            return Err(format!("no task {task_id}"));
+        }
+        Ok(file)
+    }
+
+    /// Suspends every task of `project` (Remove Project): see `suspend_where`.
+    pub fn suspend_project(&self, cfg: &Config, project: &str) -> Res<TaskFile> {
+        self.suspend_where(cfg, |t| t.project == project, end_resumable)
+    }
+
+    /// Ends each agent of the tasks `which` picks with `end` and marks those tasks `suspended`. The tasks, the agent
+    /// records, transcripts and worktrees stay, so opening a conversation later resumes it. Ending waits on the
+    /// agents (seconds each), so it runs outside the file lock. Every agent is tried; a task whose agents did not
+    /// all end is left unmarked, and the first failure is returned.
+    fn suspend_where(&self, cfg: &Config, which: impl Fn(&Task) -> bool, end: impl Fn(&str) -> Res<()>) -> Res<TaskFile> {
+        let picked: Vec<Task> = {
+            let _held = self.guard();
+            Self::current_file(cfg)?.tasks.into_iter().filter(|t| which(t)).collect()
+        };
+        let mut failures: Vec<(String, String)> = Vec::new();
+        for task in &picked {
+            failures.extend(task.agents.iter().filter_map(|name| end(name).err()).map(|e| (task.id.clone(), e)));
+        }
+        let _held = self.guard();
+        let mut file = Self::current_file(cfg)?;
+        for task in file.tasks.iter_mut().filter(|t| picked.iter().any(|p| p.id == t.id) && !failures.iter().any(|(id, _)| *id == t.id)) {
+            task.suspended = true;
+        }
+        write(cfg, &file)?;
+        match failures.into_iter().next() {
+            Some((_, e)) => Err(e),
+            None => Ok(file),
+        }
+    }
+
+    /// Marks the task suspended or not, nothing else (Resume Task; opening one of its conversations).
+    pub fn set_suspended(&self, cfg: &Config, task_id: &str, on: bool) -> Res<TaskFile> {
+        let _held = self.guard();
+        let mut file = Self::current_file(cfg)?;
+        file.tasks.iter_mut().find(|t| t.id == task_id).ok_or_else(|| format!("no task {task_id}"))?.suspended = on;
         write(cfg, &file)?;
         Ok(file)
     }
@@ -866,6 +925,55 @@ mod tests {
             assert_eq!(file.tasks[0].agents, ["bca-test-slow-launch"]);
             assert!(file.tasks[0].worktree, "the choice is kept for agents added later");
         });
+        let _ = std::fs::remove_dir_all(&cfg.home);
+    }
+
+    #[test]
+    fn the_suspended_mark_round_trips_and_an_older_file_reads_as_not_suspended() {
+        let (cfg, _) = scratch("suspended-file");
+        let mut file = three();
+        file.tasks[1].suspended = true;
+        write(&cfg, &file).unwrap();
+        assert_eq!(read(&cfg).unwrap(), Some(file));
+        let old = r#"{ "current": "t-1", "tasks": [{ "id": "t-1", "project": "/p", "name": "n", "created_at": 1, "agents": ["a"] }] }"#;
+        std::fs::write(file_path(&cfg), old).unwrap();
+        assert!(!read(&cfg).unwrap().unwrap().tasks[0].suspended);
+        let _ = std::fs::remove_dir_all(&cfg.home);
+    }
+
+    #[test]
+    fn suspending_ends_every_agent_of_the_picked_tasks_and_keeps_them() {
+        let (cfg, _) = scratch("suspend");
+        let tasks = Tasks::default();
+        let mut file = three();
+        file.tasks[0].agents.push("s".into());
+        write(&cfg, &file).unwrap();
+        let ended = Mutex::new(Vec::new());
+        let end = |name: &str| {
+            ended.lock().unwrap().push(name.to_string());
+            Ok(())
+        };
+        // Remove Project: every task of /w/a, nothing of /w/b.
+        let got = tasks.suspend_where(&cfg, |t| t.project == "/w/a", end).unwrap();
+        assert_eq!(*ended.lock().unwrap(), ["p", "s", "q"]);
+        assert_eq!(got.tasks.iter().map(|t| t.suspended).collect::<Vec<_>>(), [true, true, false]);
+        assert_eq!(got.tasks.iter().map(|t| t.agents.clone()).collect::<Vec<_>>(), file.tasks.iter().map(|t| t.agents.clone()).collect::<Vec<_>>());
+        assert_eq!(read(&cfg).unwrap(), Some(got));
+        let got = tasks.set_suspended(&cfg, "t-1", false).unwrap();
+        assert!(!got.tasks[0].suspended && got.tasks[1].suspended);
+        let _ = std::fs::remove_dir_all(&cfg.home);
+    }
+
+    #[test]
+    fn a_task_whose_agent_did_not_end_is_not_marked_but_the_others_are() {
+        let (cfg, _) = scratch("suspend-fail");
+        let tasks = Tasks::default();
+        write(&cfg, &three()).unwrap();
+        let end = |name: &str| if name == "q" { Err("q did not end".to_string()) } else { Ok(()) };
+        assert_eq!(tasks.suspend_where(&cfg, |_| true, end).unwrap_err(), "q did not end");
+        let got = read(&cfg).unwrap().unwrap();
+        assert_eq!(got.tasks.iter().map(|t| t.suspended).collect::<Vec<_>>(), [true, false, true]);
+        assert!(tasks.suspend(&cfg, "t-missing").unwrap_err().contains("no task"));
         let _ = std::fs::remove_dir_all(&cfg.home);
     }
 
