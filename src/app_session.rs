@@ -751,6 +751,7 @@ fn create_agent_in(
             })?,
             None => {
                 let settings = write_settings(cfg, kind)?;
+                trust_folder(kind, &record.cwd);
                 agent_command_with(kind, command, &cfg.bca_bin, &settings, &flags, perms, users, memory.as_ref())
             }
         };
@@ -774,6 +775,16 @@ fn create_agent_in(
         eprintln!("bca-app: recent directory not recorded: {e}");
     }
     Ok(name)
+}
+
+/// Claude Code asks whether to trust a folder it has not seen before and waits there; BC Agents answers for the
+/// folders it starts Claude in (`mcp::trust_claude_folder`). A failure only means that question shows.
+fn trust_folder(kind: Kind, cwd: &str) {
+    if kind == Kind::Claude
+        && let Err(e) = crate::mcp::trust_claude_folder(cwd)
+    {
+        eprintln!("bca: could not mark {cwd} as trusted for Claude Code: {e}");
+    }
 }
 
 /// Restarts an exited agent: in place when its dead pane is still there, otherwise in a new session.
@@ -825,6 +836,9 @@ fn restart_agent(cfg: &Config, name: &str, retry: bool) -> Res<()> {
     // the pane shows docker's own error and the launch-failure panel offers a retry.
     let isolated = crate::sandbox::load(&cfg.home, name);
     let settings = if isolated.is_some() { crate::sandbox::HOOKS_MOUNT.to_string() } else { write_settings(cfg, record.kind)? };
+    if isolated.is_none() {
+        trust_folder(record.kind, &record.cwd);
+    }
     let (memory, perms) = launch_choices(&cfg.home, &record);
     // Decided and written on the record as it is now, under the lock every hook takes: a hook that finished while
     // tmux was asked (a prompt, the id of its conversation) is part of the decision and is kept, never overwritten

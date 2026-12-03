@@ -495,6 +495,32 @@ pub fn claude_json() -> PathBuf {
     }
 }
 
+/// Records `dir` as trusted in Claude Code's `.claude.json` (`projects[dir].hasTrustDialogAccepted`), as answering
+/// Yes to its "Do you trust the files in this folder?" does, so a conversation BC Agents starts (a Lead, its workers,
+/// an automation) begins working instead of waiting at that question. Nothing changes when Claude Code has no
+/// `.claude.json` yet or already trusts the folder.
+pub fn trust_claude_folder(dir: &str) -> Result<(), String> {
+    trust_claude_folder_in(&claude_json(), dir)
+}
+
+fn trust_claude_folder_in(file: &Path, dir: &str) -> Result<(), String> {
+    let Ok(text) = std::fs::read_to_string(file) else { return Ok(()) };
+    let mut config: Value = serde_json::from_str(&text).map_err(|e| format!("{} is not readable: {e}", file.display()))?;
+    // Claude Code's keys are the folder with forward slashes (`C:/Users/me/x` on Windows).
+    let key = dir.replace('\\', "/");
+    let Some(root) = config.as_object_mut() else { return Ok(()) };
+    let projects = root.entry("projects").or_insert_with(|| json!({}));
+    let Some(projects) = projects.as_object_mut() else { return Ok(()) };
+    let entry = projects.entry(key).or_insert_with(|| json!({}));
+    let Some(entry) = entry.as_object_mut() else { return Ok(()) };
+    if entry.get("hasTrustDialogAccepted") == Some(&Value::Bool(true)) {
+        return Ok(());
+    }
+    entry.insert("hasTrustDialogAccepted".into(), Value::Bool(true));
+    let text = serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?;
+    crate::app_session::write_atomic(file, &text)
+}
+
 /// Codex's configuration: `$CODEX_HOME/config.toml`, else `~/.codex/config.toml`.
 pub fn codex_toml() -> PathBuf {
     std::env::var_os("CODEX_HOME")
@@ -737,6 +763,23 @@ pub fn run(args: &[String]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_is_trusted_in_claude_json_keeping_everything_else() {
+        let dir = std::env::temp_dir().join(format!("bca-trust-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(".claude.json");
+        trust_claude_folder_in(&file, r"C:\x").unwrap();
+        assert!(!file.exists(), "no .claude.json: nothing is made");
+        std::fs::write(&file, r#"{"numStartups":3,"projects":{"C:/y":{"allowedTools":["a"]}}}"#).unwrap();
+        trust_claude_folder_in(&file, r"C:\x").unwrap();
+        trust_claude_folder_in(&file, "C:/y").unwrap();
+        let got: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(got["numStartups"], 3);
+        assert_eq!(got["projects"]["C:/x"]["hasTrustDialogAccepted"], true);
+        assert_eq!(got["projects"]["C:/y"], json!({"allowedTools": ["a"], "hasTrustDialogAccepted": true}));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn config_file_is_written_once_and_named_by_contents() {
