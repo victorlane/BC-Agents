@@ -556,8 +556,17 @@ impl Render for NewTaskSheet {
                 }))
         });
         div()
+            .id("new-task-backdrop")
             .absolute()
             .inset_0()
+            // The sheet is modal: clicks never reach the window behind, and a click beside the sheet keeps focus in it,
+            // so Esc still closes it (a click inside, on a field, focuses that field as usual).
+            .occlude()
+            .on_mouse_down(gpui::MouseButton::Left, cx.listener(|sheet, _, window, cx| {
+                if !sheet.focus.contains_focused(window, cx) {
+                    window.focus(&sheet.focus, cx);
+                }
+            }))
             // Esc closes the sheet, as Cancel does, wherever focus is in it (caught before the search field).
             .capture_key_down(cx.listener(|_, event: &gpui::KeyDownEvent, _, cx| {
                 if event.keystroke.key == "escape" {
