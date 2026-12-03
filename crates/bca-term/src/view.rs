@@ -169,7 +169,8 @@ impl TerminalView {
         let family = if cfg!(windows) {
             "Cascadia Mono"
         } else if cfg!(target_os = "macos") {
-            "SF Mono"
+            // SF Mono ships inside Terminal.app, not as a system font; Menlo is on every Mac.
+            if window.text_system().all_font_names().iter().any(|name| name == "SF Mono") { "SF Mono" } else { "Menlo" }
         } else {
             "monospace"
         };

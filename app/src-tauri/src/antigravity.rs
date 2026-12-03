@@ -163,6 +163,7 @@ fn read_with_cli(cli: &Path, directory: &Path) -> Result<Usage, String> {
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::os::unix::fs::PermissionsExt;
 
     fn report() -> Value {
         json!({"status":"SUCCESS","num_turns":0,"command":{"name":"usage","data":{"groups":[
