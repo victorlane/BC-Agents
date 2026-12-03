@@ -1,6 +1,6 @@
 //! Daily Analysis: the resident agent pinned below the Project Manager in the sidebar. It opens in its own folder
-//! (`<home>/daily`), whose CLAUDE.md / AGENTS.md hold its duties. An analysis is requested by hand; scheduling it is
-//! left to the user.
+//! (`<home>/daily`), whose CLAUDE.md / AGENTS.md hold its duties. An analysis is requested by hand, or on a schedule
+//! by the built-in automation `daily-analysis` (`bca::automation::DAILY_ID`), off until the user turns it on.
 
 use crate::config::Config;
 
@@ -15,7 +15,7 @@ You live in BC Agents as the task \"Daily Analysis\". When the user says \"Start
 3. In the reply, list first what the user needs to decide or handle, then each project's progress and blockers; use numbers only from sources you actually read. The report stays in this conversation unless the user names an output folder.
 4. Do not change project code, databases, cloud resources or credentials, pass messages to other conversations, grant or revoke permissions, or send or push anything outside.
 
-This version installs no scheduled task. For a daily scheduled analysis, the user sets up a scheduler that calls `bca tell`; permission to schedule does not replace the data access permissions above.
+BC Agents can ask you on a schedule: its built-in Daily Analysis automation (Automations page, off until the user turns it on) sends \"Start analysis <date>\" while the app runs. Permission to schedule does not replace the data access permissions above.
 ";
 
 /// The folder exists and its instructions are current. Returns the folder as tasks store it (canonical).

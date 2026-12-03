@@ -9,6 +9,8 @@ pub mod added;
 pub mod app_session;
 pub mod app_statusline;
 pub mod agent;
+pub mod automation;
+pub mod bot;
 pub mod agents_spec;
 pub mod branch;
 pub mod changes;

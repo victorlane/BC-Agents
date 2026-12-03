@@ -266,6 +266,11 @@ pub fn start_on(home: &Path, remote: &Path, mac: &RemoteMac, project: &str, kind
     remote_cli(home, remote, &["new", "--mac-id", &mac.host, project, kind])
 }
 
+/// Sends `text` to conversation `name` on `mac`, as typed into it (`bca-remote tell`).
+pub fn tell_on(home: &Path, remote: &Path, mac: &RemoteMac, name: &str, text: &str) -> Result<String, String> {
+    remote_cli(home, remote, &["tell", "--mac-id", &mac.host, name, text])
+}
+
 /// Where checkpoints pulled from other machines are kept: `<home>/fleet/checkpoints/<host>/<conversation>/`.
 pub fn checkpoints_dir(home: &Path) -> PathBuf {
     home.join("fleet").join("checkpoints")

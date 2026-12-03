@@ -112,7 +112,9 @@ Conversation search, quotas and process usage live in the same window. The rest 
 | Let several agents research the web at once | [`bca web`](docs/WEB-POOL.md): headless pages sized to free memory, queued when full, released by the agent when done |
 | Keep long tasks running | [The cup menu](docs/STEAMCUP.md), with display modes, timers and closed-lid operation |
 | See the overall state or relay a message | The project manager in the sidebar; relaying still requires your explicit instruction |
-| View daily analysis | Daily Analysis in the sidebar, with your own data sources; [scheduling and missed-report catch-up](docs/DAILY-ANALYSIS.md) |
+| View daily analysis | Daily Analysis in the sidebar, with your own data sources; [scheduling and missed-report catch-up](docs/DAILY-ANALYSIS.md), now a built-in automation |
+| Send a prompt on a schedule or when something happens (a task source item, failing CI, a review comment, a finished conversation, a file change, a webhook) | [Automations and `bca automation`](docs/AUTOMATIONS.md); runs while the app is open |
+| Keep a named agent setup for a recurring job, with its own instructions, MCP servers, memory and permissions | [Custom bots and `bca bot`](docs/BOTS.md) |
 | Follow up on existing Codex sessions while away | [Bounded background follow-up](docs/AUTOPILOT.md), a script requiring reviewed goals, authorization and a deadline; also included in the preview package |
 | Add input to a working conversation and track actual batch outcomes | A durable input queue and receipt-based task progress, with stalled outcomes reported to the original controller. [Setup and limits](docs/AUTOPILOT.md#queued-input-and-outcome-progress-037-preview); needs the matching app and CLI |
 | Record Git worktree handoffs or restore an exited session | [`workspace` / `resume`](docs/WORKSPACES.md) |
@@ -135,7 +137,7 @@ Conversation search, quotas and process usage live in the same window. The rest 
 | Other Macs and your phone | [Remote setup and pairing](docs/REMOTE-RELAY.md) · [Phone access](docs/REMOTE.md) |
 | Agents | [Agent table and your own CLIs](docs/AGENTS.md) · [Qwen Code](docs/QWEN.md) · [StepFun](docs/STEPFUN.md) |
 | Browser and Computer Use | [`bca computer`](docs/COMPUTER-USE.md) · [`bca browser`](docs/BROWSER-USE.md) · [Chrome bridge](docs/CHROME-BRIDGE.md) · [`bca web`](docs/WEB-POOL.md) |
-| Long-running work | [Cup menu](docs/STEAMCUP.md) · [Background follow-up](docs/AUTOPILOT.md) · [Workspaces and session recovery](docs/WORKSPACES.md) · [Goals](docs/GOALS.md) · [Daily analysis](docs/DAILY-ANALYSIS.md) · [Progress page](docs/PROGRESS.md) |
+| Long-running work | [Cup menu](docs/STEAMCUP.md) · [Background follow-up](docs/AUTOPILOT.md) · [Workspaces and session recovery](docs/WORKSPACES.md) · [Goals](docs/GOALS.md) · [Daily analysis](docs/DAILY-ANALYSIS.md) · [Automations](docs/AUTOMATIONS.md) · [Bots](docs/BOTS.md) · [Progress page](docs/PROGRESS.md) |
 | Development | [Contributing](CONTRIBUTING.md) · [Architecture](docs/ARCHITECTURE.md) · [First-run design notes](docs/ONBOARDING.md) · [Releasing](docs/RELEASING.md) · [Build caches](docs/BUILD-CACHE.md) · [Changelog](CHANGELOG.md) |
 
 ## Privacy

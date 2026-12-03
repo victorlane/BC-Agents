@@ -5,6 +5,7 @@
 mod agentcards;
 mod assets;
 mod attention;
+mod automations;
 mod bots;
 mod changes;
 mod findprojects;
@@ -23,6 +24,7 @@ mod preferences;
 mod preview;
 mod progress;
 mod remote;
+mod runform;
 mod scanlist;
 mod settings;
 mod sourcespage;
@@ -161,13 +163,14 @@ fn main() {
                     .detach();
             }
             // Development: open a screen at start for visual checks
-            // (`BCA_UI_DEMO=new-task|switcher|progress|bots|remote|memory|mcp|sources|welcome|checklist|find-projects|file:<path>`).
+            // (`BCA_UI_DEMO=new-task|switcher|progress|bots|automations|remote|memory|mcp|sources|welcome|checklist|find-projects|file:<path>`).
             let demo = std::env::var("BCA_UI_DEMO").unwrap_or_default();
             match demo.as_str() {
                 "new-task" => window.dispatch_action(Box::new(workspace::NewTask), cx),
                 "switcher" => window.dispatch_action(Box::new(workspace::ToggleSwitcher), cx),
                 "progress" => ws.update(cx, |ws, cx| ws.open_page(workspace::PageKind::Progress, window, cx)),
                 "bots" => ws.update(cx, |ws, cx| ws.open_page(workspace::PageKind::Bots, window, cx)),
+                "automations" => ws.update(cx, |ws, cx| ws.open_page(workspace::PageKind::Automations, window, cx)),
                 "remote" => ws.update(cx, |ws, cx| ws.open_page(workspace::PageKind::Remote, window, cx)),
                 "memory" => ws.update(cx, |ws, cx| ws.open_page(workspace::PageKind::Memory, window, cx)),
                 "mcp" => ws.update(cx, |ws, cx| ws.open_page(workspace::PageKind::Mcp, window, cx)),

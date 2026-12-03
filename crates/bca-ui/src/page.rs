@@ -21,6 +21,8 @@ pub enum PageEvent {
     Close(&'static str),
     /// Open the New Goal sheet (the Goals page's button).
     NewGoal,
+    /// Show the Automations page (a built-in bot's schedule is edited there).
+    OpenAutomations,
 }
 
 pub const WARNING: u32 = 0xc2410c;

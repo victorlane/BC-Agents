@@ -20,6 +20,8 @@ pub enum Event {
     NotifyJump { agent: String },
     /// A notification could not be shown (was `notify-error`).
     NotifyError(String),
+    /// An automation or a custom bot changed or ran (`automations`): pages showing them read them again.
+    Automations,
     /// A newer release is on the update feed (`update::check`, at most once a day at launch).
     UpdateAvailable(crate::update::Available),
 }

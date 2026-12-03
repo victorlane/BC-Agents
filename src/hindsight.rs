@@ -154,6 +154,39 @@ pub fn for_dir(cwd: &str) -> Option<Memory> {
     for_dir_in(&home, cwd)
 }
 
+/// The memory bank `bank` (a custom bot's own, `bot-<name>`) for an agent about to start; `None` while memory is
+/// off. Starts the built-in server first, as [`for_dir`] does.
+pub fn for_bank(bank: &str) -> Option<Memory> {
+    let home = crate::agent::bca_home();
+    if let Err(e) = ensure_builtin(&home) {
+        eprintln!("bca: {e}");
+    }
+    let settings = load(&home);
+    if let (true, Some(port)) = (settings.builtin(), settings.port) {
+        wait_ready(&home, port, READY_WAIT);
+    }
+    bank_in(&home, bank)
+}
+
+/// The memory of `bank` under `home`'s setting, starting nothing.
+pub fn bank_in(home: &Path, bank: &str) -> Option<Memory> {
+    let settings = load(home);
+    if !settings.enabled {
+        return None;
+    }
+    let server = settings.server_url()?;
+    Some(Memory { endpoint: format!("{server}/mcp/{bank}/"), bank: bank.to_string() })
+}
+
+/// The memory conversation `name` in `cwd` has: its custom bot's own bank when it was started with one
+/// (`app_session::Overrides`), else the project's.
+pub fn for_agent_in(home: &Path, name: &str, cwd: &str) -> Option<Memory> {
+    match crate::app_session::overrides(home, name).and_then(|o| o.memory_bank) {
+        Some(bank) => bank_in(home, &bank),
+        None => for_dir_in(home, cwd),
+    }
+}
+
 /// How long a launch waits for the built-in server: a warm start takes about 9 s. An agent connects to its MCP
 /// servers once, at its start, so one started earlier would never see the server.
 const READY_WAIT: std::time::Duration = std::time::Duration::from_secs(20);

@@ -43,6 +43,9 @@ per server (after BC Agents' hook overrides), and to opencode in `OPENCODE_CONFI
 own configuration is written. Other agents get none. A change applies to conversations started or resumed after
 it. A project is the repository's main checkout, so a task's own worktrees count as the project.
 
+A custom bot's runs are the exception: they get exactly the servers the bot chose, plus memory (its own bank or the
+project's), instead of the list above ([BOTS.md](BOTS.md)).
+
 ### `bca mcp`
 
 ```

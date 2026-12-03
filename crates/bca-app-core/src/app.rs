@@ -36,6 +36,7 @@ pub struct AppCore {
     pub gates: InputGates,
     pub remote_macs: Arc<remote::RemoteMacs>,
     pub git: Arc<gitflow::GitWatch>,
+    pub automations: Arc<crate::automations::Scheduler>,
 }
 
 fn pick<'a>(model: Option<&'a str>, effort: Option<&'a str>) -> Pick<'a> {
@@ -91,6 +92,7 @@ impl AppCore {
             gates: InputGates::default(),
             remote_macs: Arc::default(),
             git: Arc::default(),
+            automations: Arc::default(),
         }
     }
 
@@ -105,6 +107,8 @@ impl AppCore {
         power::spawn_watcher(self.power.clone(), self.bus.clone());
         agents::spawn_watcher(self.cfg.clone(), self.branches.clone(), self.pending.clone(), self.gates.clone(), self.bus.clone());
         limits::spawn_watcher(self.cfg.clone(), self.slow_limits.clone(), self.bus.clone());
+        // Automations and custom bots run while the app runs (`automations`).
+        crate::automations::spawn(self.cfg.clone(), self.git.clone(), self.automations.clone(), self.bus.clone());
         // Other machines' checkpoints, kept here so their conversations can continue after a machine goes away.
         crate::fleet::spawn_sync(self.cfg.home.clone());
         // Project memory's built-in server, so it is ready before the first agent starts.

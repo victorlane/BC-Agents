@@ -22,6 +22,8 @@ minisign-verify = "0.2"
 base64 = "0.22"
 # Join request codes (fleet.rs), as the gateway computes them.
 sha2 = "0.10"
+# File triggers of automations (automations.rs); already in the tree through the native app.
+notify = "9"
 
 [target.'cfg(windows)'.dependencies]
 # Toasts with a click callback.
