@@ -79,7 +79,7 @@ BC Agents checks for a new `native-v…` release at most once a day. When there 
 |---|---|
 | Cmd+N | New task |
 | Cmd+T | Add an agent to the current task |
-| Cmd+W | Close the current panel (the agent keeps running) |
+| Cmd+W (Ctrl+W on Windows) | Close the current panel (the agent keeps running) |
 | Cmd+J | Jump to the most urgent waiting agent (approvals, then questions, then finished results; longest wait first in each) |
 | Cmd+, | Settings |
 | Cmd+Q | Quit BC Agents (agents keep running) |

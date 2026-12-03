@@ -68,7 +68,7 @@ On Windows the same keys are Ctrl+Shift plus the letter (Settings is Ctrl+,).
 |---|---|
 | Cmd+N | New task |
 | Cmd+T | Add an agent to the current task |
-| Cmd+W | Close the current panel (the agent keeps running) |
+| Cmd+W (Ctrl+W on Windows) | Close the current panel (the agent keeps running) |
 | Cmd+J | Jump to a waiting conversation, approvals first |
 | Cmd+P | Search projects, conversations and messages |
 | Cmd+O | Open a file in a tab |

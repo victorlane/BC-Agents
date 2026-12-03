@@ -685,7 +685,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// ⌘W / Ctrl+Shift+W: closes the tab in front; its agent keeps running.
+    /// ⌘W / Ctrl+W: closes the tab in front; its agent keeps running.
     pub fn close_active_tab(&mut self, cx: &mut Context<Self>) {
         if let Some(i) = self.active {
             self.close_tab(i, cx);

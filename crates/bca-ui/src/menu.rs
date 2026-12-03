@@ -31,7 +31,7 @@ fn bindings() -> Vec<KeyBinding> {
         KeyBinding::new(shortcut("cmd-t", "ctrl-shift-t"), AddAgent, None),
         KeyBinding::new(shortcut("cmd-j", "ctrl-shift-j"), JumpWaiting, None),
         KeyBinding::new(shortcut("cmd-o", "ctrl-shift-o"), PreviewFile, None),
-        KeyBinding::new(shortcut("cmd-w", "ctrl-shift-w"), CloseTab, None),
+        KeyBinding::new(shortcut("cmd-w", "ctrl-w"), CloseTab, None),
         KeyBinding::new(shortcut("cmd-q", "ctrl-shift-q"), Quit, None),
         KeyBinding::new(shortcut("cmd-,", "ctrl-,"), OpenSettings, None),
     ];
@@ -179,7 +179,7 @@ mod tests {
         for (action, on_mac, elsewhere) in [
             (&NewTask as &dyn gpui::Action, "cmd-n", "ctrl-shift-n"),
             (&AddAgent, "cmd-t", "ctrl-shift-t"),
-            (&CloseTab, "cmd-w", "ctrl-shift-w"),
+            (&CloseTab, "cmd-w", "ctrl-w"),
             (&ToggleSwitcher, "cmd-p", "ctrl-shift-p"),
             (&JumpWaiting, "cmd-j", "ctrl-shift-j"),
             (&PreviewFile, "cmd-o", "ctrl-shift-o"),

@@ -484,6 +484,10 @@ impl TerminalView {
                 }
             }
             if cfg!(windows) && m.control && !m.shift && !m.alt {
+                // Ctrl+W closes the tab (the app's binding), as Cmd+W does on macOS; shells lose it as delete-word.
+                if key == "w" {
+                    return;
+                }
                 // Windows Terminal's keys: Ctrl+C copies a selection (else interrupts), Ctrl+V pastes.
                 if key == "c" && self.has_selection() {
                     self.copy_selection(cx);
