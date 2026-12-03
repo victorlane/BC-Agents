@@ -107,6 +107,25 @@ const SWITCHER_COMMANDS: [(&str, &str, SwitcherCommand); 10] = [
     ("Find Projects…", "folder-search", SwitcherCommand::Page(PageKind::FindProjects)),
 ];
 
+/// A joined machine in the sidebar: its conversations as it last listed them.
+struct RemoteMachine {
+    mac: bca_app_core::remote::RemoteMac,
+    online: bool,
+    conversations: Vec<RemoteConversation>,
+}
+
+struct RemoteConversation {
+    name: String,
+    title: String,
+    kind: String,
+    status: Status,
+}
+
+/// The tab key of a conversation on another machine.
+fn remote_key(host: &str, name: &str) -> String {
+    format!("remote:{host}:{name}")
+}
+
 struct OpenTab {
     /// The conversation's agent name, `page:<name>` or `file:<path>`.
     agent: String,
@@ -148,6 +167,8 @@ pub struct Workspace {
     updater: Entity<crate::updater::Updater>,
     /// Terminals send the files clicked in them here (their handler has no access to the window).
     file_opens: std::sync::mpsc::Sender<(String, String)>,
+    /// Joined machines and their conversations, read every ten seconds.
+    machines: Vec<RemoteMachine>,
     focus: FocusHandle,
 }
 
@@ -230,6 +251,51 @@ impl Workspace {
             });
         })
         .detach();
+        // Other machines' conversations, every ten seconds, for the sidebar (one encrypted round trip each).
+        let fleet_core = core.clone();
+        cx.spawn(async move |this, cx| {
+            loop {
+                let core = fleet_core.clone();
+                let read = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let Some(remote) = bca_app_core::fleet::remote_bin() else { return Vec::new() };
+                        let home = core.cfg.home.clone();
+                        core.remote_macs_load()
+                            .unwrap_or_default()
+                            .into_iter()
+                            .map(|mac| {
+                                let listed = bca_app_core::fleet::agents(&home, &remote, &mac);
+                                let online = listed.is_ok();
+                                let conversations = listed
+                                    .unwrap_or_default()
+                                    .iter()
+                                    .filter_map(|a| {
+                                        let status: Status = serde_json::from_value(a["status"].clone()).ok()?;
+                                        let name = a["name"].as_str()?.to_string();
+                                        let title = a["title"].as_str().filter(|t| !t.is_empty()).unwrap_or(&name).to_string();
+                                        (status != Status::Exited).then(|| RemoteConversation {
+                                            name,
+                                            title,
+                                            kind: a["kind"].as_str().unwrap_or_default().to_string(),
+                                            status,
+                                        })
+                                    })
+                                    .collect();
+                                RemoteMachine { mac, online, conversations }
+                            })
+                            .collect()
+                    })
+                    .await;
+                let Some(this) = this.upgrade() else { return };
+                this.update(cx, |ws, cx| {
+                    ws.machines = read;
+                    cx.notify();
+                });
+                cx.background_executor().timer(Duration::from_secs(10)).await;
+            }
+        })
+        .detach();
         // Memory: read every five seconds off the UI thread (a process walk).
         let mem_core = core.clone();
         cx.spawn(async move |this, cx| {
@@ -265,6 +331,7 @@ impl Workspace {
             clis: Vec::new(),
             new_task: None,
             file_opens,
+            machines: Vec::new(),
             focus: cx.focus_handle(),
         }
     }
@@ -336,6 +403,78 @@ impl Workspace {
             Err(e) => self.error = Some(format!("Could not start the terminal: {e}").into()),
         }
         cx.notify();
+    }
+
+    /// Opens a conversation on another machine in a terminal tab (`bca remote attach` in it).
+    fn open_remote(&mut self, mac: &bca_app_core::remote::RemoteMac, name: &str, title: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let key = remote_key(&mac.host, name);
+        if self.activate_key(&key, cx) {
+            return;
+        }
+        let Some(remote) = bca_app_core::fleet::remote_bin() else {
+            self.error = Some("bca-remote was not found, so other machines cannot be reached.".into());
+            cx.notify();
+            return;
+        };
+        let (program, args) = bca_app_core::fleet::attach_command(&self.core.cfg.home, &remote, mac, name);
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        match Session::spawn(&program, &args, GridSize { cols: 120, rows: 34 }) {
+            Ok(s) => {
+                let view = cx.new(|cx| TerminalView::new(s, window, cx));
+                let watched = key.clone();
+                cx.subscribe(&view, move |ws, _, event: &bca_term::TerminalEvent, cx| {
+                    if let bca_term::TerminalEvent::Exited = event
+                        && let Some(tab) = ws.tabs.iter_mut().find(|t| t.agent == watched)
+                    {
+                        tab.exited = true;
+                        cx.notify();
+                    }
+                })
+                .detach();
+                let title = format!("{title} · {}", mac.name);
+                self.tabs.push(OpenTab { agent: key, title: title.into(), view: TabView::Terminal(view), exited: false });
+                self.active = Some(self.tabs.len() - 1);
+                self.error = None;
+            }
+            Err(e) => self.error = Some(format!("Could not start the terminal: {e}").into()),
+        }
+        cx.notify();
+    }
+
+    /// The conversations on joined machines, one section per machine.
+    fn machine_sections(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let theme = cx.theme().clone();
+        let current = self.active.and_then(|a| self.tabs.get(a)).map(|t| t.agent.clone());
+        let mut out = Vec::new();
+        for m in &self.machines {
+            let label = if m.online { format!("On {}", m.mac.name) } else { format!("On {} (not answering)", m.mac.name) };
+            out.push(Self::section_label(&label, cx));
+            for (i, c) in m.conversations.iter().enumerate() {
+                let key = remote_key(&m.mac.host, &c.name);
+                let active = current.as_deref() == Some(key.as_str());
+                let (mac, name, title) = (m.mac.clone(), c.name.clone(), c.title.clone());
+                out.push(
+                    h_flex()
+                        .id(SharedString::from(format!("remote-{}-{i}", m.mac.host)))
+                        .ml(px(8.))
+                        .h(px(28.))
+                        .px(px(8.))
+                        .gap(px(8.))
+                        .rounded(px(7.))
+                        .when(active, |r| r.bg(selected_bg(&theme)).text_color(theme.primary_foreground))
+                        .hover({
+                            let theme = theme.clone();
+                            move |s| if active { s } else { s.bg(hover_bg(&theme)) }
+                        })
+                        .child(div().size(px(7.)).rounded_full().bg(Self::status_color(c.status)))
+                        .child(div().flex_1().truncate().child(c.title.clone()))
+                        .child(div().text_size(px(11.)).text_color(theme.muted_foreground).child(c.kind.clone()))
+                        .on_click(cx.listener(move |ws, _, window, cx| ws.open_remote(&mac, &name, &title, window, cx)))
+                        .into_any_element(),
+                );
+            }
+        }
+        out
     }
 
     fn open_agent(&mut self, agent: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -981,6 +1120,7 @@ impl Workspace {
                 list = list.child(self.project_row(p, &format!("{si}-{pi}"), cx));
             }
         }
+        list = list.children(self.machine_sections(cx));
         let search_hint = if cfg!(target_os = "macos") { "Search  ⌘P" } else { "Search  Ctrl+Shift+P" };
         v_flex()
             .w(px(272.))
