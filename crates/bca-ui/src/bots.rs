@@ -839,7 +839,7 @@ impl Render for BotsPage {
         let mut body = page::frame(
             "bots",
             "Bots",
-            Some("Built-in roles, your custom bots for recurring jobs, and companions; each with its own instructions.".into()),
+            None,
             cx,
         );
         if let Some(e) = self.error.clone().filter(|_| self.bot_editor.is_none()) {
@@ -869,8 +869,7 @@ impl Render for BotsPage {
         body = body.child(page::section("Custom Bots", cx)).child(
             h_flex()
                 .gap(px(8.))
-                .child(page::button("custom-new", "New Bot", Look::Primary, true, cx, cx.listener(|p, _, w, cx| p.open_bot_editor(None, w, cx))))
-                .child(page::note("A named agent setup for a recurring job: its schedule, tools and memory. bca bot help does the same from a terminal.", cx)),
+                .child(page::button("custom-new", "New Bot", Look::Primary, true, cx, cx.listener(|p, _, w, cx| p.open_bot_editor(None, w, cx)))),
         );
         for view in &self.custom {
             body = body.child(self.custom_card(view, cx));

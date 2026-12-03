@@ -292,7 +292,6 @@ impl MemoryPage {
                     .child(page::button("memory-save", "Save", Look::Plain, !self.busy, cx, cx.listener(|p, _, _, cx| p.save_server(cx))))
                     .child(page::note("Leave empty to use the built-in server.", cx)),
             )
-            .child(page::note("Point BC Agents at a Hindsight server you run yourself, for example one shared by your machines.", cx))
             .into_any_element()
     }
 }
@@ -302,7 +301,7 @@ impl Render for MemoryPage {
         if let Some(server) = self.server_pending.take() {
             self.server.update(cx, |st, cx| st.set_value(server, window, cx));
         }
-        let mut body = page::frame("memory", "Memory", Some("Long-term memory per project, shared by every agent that works in it.".into()), cx);
+        let mut body = page::frame("memory", "Memory", None, cx);
         if let Some(e) = self.error.clone().filter(|_| !self.needs_uv) {
             body = body.child(page::error(e));
         }

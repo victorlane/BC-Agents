@@ -117,6 +117,12 @@ impl AppCore {
         crate::automations::spawn(self.cfg.clone(), self.git.clone(), self.automations.clone(), self.bus.clone());
         // Other machines' checkpoints, kept here so their conversations can continue after a machine goes away.
         crate::fleet::spawn_sync(self.cfg.home.clone());
+        // Tailnet access left on needs its gateway running, or other machines find nothing (Serve answers 502):
+        // after an update or a reboot without start at login it would stay down.
+        {
+            let home = self.cfg.home.clone();
+            std::thread::spawn(move || crate::fleet::keep_tailnet_gateway(&home));
+        }
         // Project memory's built-in server, so it is ready before the first agent starts.
         if let Err(e) = bca::hindsight::ensure_builtin(&self.cfg.home) {
             eprintln!("bca-app: {e}");

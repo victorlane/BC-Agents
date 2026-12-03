@@ -291,7 +291,7 @@ impl McpPage {
                     card = card.child(page::field(label, Input::new(input), cx));
                 }
                 if !d.needs.is_empty() {
-                    card = card.child(page::note("Leave a value empty to read it from your environment (${NAME}) when an agent starts.", cx));
+                    card = card.child(page::note("Empty values come from your environment.", cx));
                 }
                 let scope = match self.project_path() {
                     Some(p) => format!("On for {}", short(&p)),
@@ -464,7 +464,7 @@ impl Render for McpPage {
                 })
                 .collect();
         }
-        let mut body = page::frame("mcp", "MCP Servers", Some("Tools every agent gets: Claude Code, Codex and opencode, per project or everywhere.".into()), cx);
+        let mut body = page::frame("mcp", "MCP Servers", None, cx);
         if let Some(e) = self.error.clone() {
             body = body.child(page::error(e));
         }
@@ -501,7 +501,7 @@ impl Render for McpPage {
                     .child(page::note(c.source.clone(), cx)),
             );
         }
-        agents = agents.child(page::note("Read-only: BC Agents never changes these files. Each agent uses its own as before.", cx));
+        agents = agents;
         body.child(page::section("BC Agents' Servers", cx))
             .child(managed)
             .child(page::section("Add from a Repository", cx))

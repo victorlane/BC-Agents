@@ -99,7 +99,7 @@ impl Render for FindProjectsPage {
         page::frame(
             "find-projects",
             "Find Projects",
-            Some("Projects on this computer that are not in the sidebar yet. Tick them and open them with an agent.".into()),
+            None,
             cx,
         )
         .child(page::section("Projects", cx))

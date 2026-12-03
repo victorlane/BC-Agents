@@ -296,7 +296,7 @@ impl RemotePage {
                         }))),
                 );
             }
-            card = card.child(page::note("Approve only a device you are holding that shows the same code. Anyone signed in to your Tailscale account can ask.", cx));
+            card = card.child(page::note("Approve only a device showing the same code.", cx));
         }
         card = card.child(page::section("Authorized Devices", cx));
         if s.devices.is_empty() {
@@ -348,7 +348,7 @@ impl Render for RemotePage {
         if let Some(relay) = self.relay_pending.take() {
             self.relay.update(cx, |st, cx| st.set_value(relay, window, cx));
         }
-        let mut body = page::frame("remote", "Remote Access", Some("Control this computer's conversations from a phone or another computer.".into()), cx);
+        let mut body = page::frame("remote", "Remote Access", None, cx);
         if let Some(e) = self.error.clone() {
             body = body.child(page::error(e));
         }

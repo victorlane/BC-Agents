@@ -396,7 +396,7 @@ impl ChangesView {
             let current = self.target().map(|t| t.to.clone());
             let mut list = v_flex().id("turns").max_h(px(240.)).overflow_y_scroll().px(px(6.)).pb(px(6.));
             if loaded.turns.is_empty() {
-                list = list.child(div().px(px(6.)).child(page::note("No turns yet: a snapshot is taken when a turn that changed files ends.", cx)));
+                list = list.child(div().px(px(6.)).child(page::note("No changes yet.", cx)));
             }
             for turn in loaded.turns.iter().rev() {
                 let on = current.as_deref() == Some(turn.commit.as_str());
@@ -565,7 +565,7 @@ impl ChangesView {
         let comments: Vec<LineComment> = self.pending.comments.clone();
         let mut list = v_flex().id("review-comments").flex_1().min_h_0().overflow_y_scroll().gap(px(8.));
         if comments.is_empty() && self.composer.is_none() {
-            list = list.child(page::note("Click a line number (shift-click for more lines) or the + beside a line to comment.", cx));
+            list = list;
         }
         if let Some(c) = &self.composer {
             list = list.child(self.composer_view(c, cx));

@@ -318,7 +318,7 @@ impl Render for StartLeadSheet {
                             .child(agents)
                             .child(label("Runs on"))
                             .child(machines)
-                            .when(!self.machines.is_empty(), |c| c.child(page::note("A Lead on another machine is coming; for now it runs on this computer.", cx)))
+                            .when(!self.machines.is_empty(), |c| c)
                             .child(label("Workers at once"))
                             .child(workers)
                             .child(
@@ -515,7 +515,7 @@ impl LeadsPage {
         let theme = cx.theme().clone();
         let mut card = page::card(cx);
         if lead.plan.milestones.is_empty() && lead.plan.items.is_empty() {
-            return card.child(page::note("No plan yet: the Lead's first shift writes its milestones and work items.", cx)).into_any_element();
+            return card.child(page::note("No plan yet.", cx)).into_any_element();
         }
         let groups: Vec<(Option<String>, String)> = lead
             .plan
@@ -593,10 +593,10 @@ fn capitalized(text: &str) -> String {
 impl Render for LeadsPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let mut body = page::frame("leads", "Leads", Some("An agent on a long goal: it plans, starts workers, reviews and merges their work, for days.".into()), cx)
+        let mut body = page::frame("leads", "Leads", None, cx)
             .child(h_flex().child(page::button("leads-start", "Start Lead…", Look::Primary, true, cx, cx.listener(|_, _, _, cx| cx.emit(PageEvent::StartLead)))));
         if self.leads.is_empty() {
-            body = body.child(page::note("No Leads yet. Start Lead gives one a goal (or a task source item or milestone), a project, a budget and a deadline.", cx));
+            body = body.child(page::note("No Leads yet.", cx));
         }
         for lead in &self.leads.clone() {
             body = body.child(self.lead_card(lead, cx));

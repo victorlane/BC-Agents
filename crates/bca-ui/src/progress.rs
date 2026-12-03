@@ -558,7 +558,7 @@ use gpui::App;
 
 impl Render for ProgressPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut body = page::frame("progress", "Progress", Some("Where each task is going, and what is done.".into()), cx);
+        let mut body = page::frame("progress", "Progress", None, cx);
         if !self.loaded {
             return body.child(page::note("Reading…", cx));
         }

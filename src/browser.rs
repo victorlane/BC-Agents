@@ -27,7 +27,7 @@ Actions return JSON. By default a dedicated windowless Chrome runs in the backgr
 --show opens a visible window for the person to log in or watch; focus taken when the window starts is handed straight back to the previous app. The old --headless still works and is the same as the default.
 --session defaults to BCA_ID, else default; sessions are independent, and changing the working folder does not change the session.
 Global options go before the command; --timeout-ms 1000..120000 sets the wait limit, default 45000.
-The dedicated browser's logins are kept on this Mac by default; --ephemeral uses a one-time in-memory profile and never borrows your everyday Chrome profile.
+The dedicated browser's logins are kept on this computer by default; --ephemeral uses a one-time in-memory profile and never borrows your everyday Chrome profile.
 Screenshots return only a local path; the agent must open it with its own image viewer.
 The runtime installs itself on first use (needs Node.js 20+); you can also run bca browser install first."#;
 
@@ -36,7 +36,7 @@ pub const GUIDE: &str = r#"BC Agents browser guide
 
 For web pages, prefer the DOM actions of bca browser; for system windows use bca computer guide.
 Run doctor first; open URL by default starts BC Agents' dedicated windowless Chrome in the background with its own saved logins: no pop-up windows, no taking the foreground, and your everyday browser is left alone.
-The person is using this Mac, and the default never interrupts them; screenshots, snapshots, clicks and typing all happen windowless.
+The person is using this computer, and the default never interrupts them; screenshots, snapshots, clicks and typing all happen windowless.
 Add --show (same as --headed) only when the person wants to log in, enter a verification code or watch: the window opens behind, and focus taken when it starts or opens a tab is handed straight back to the person's previous app; once they switch to it themselves it is not taken back. After logging in, close, then open the default way; the logins of the same session or the same --profile still work.
 Add --ephemeral when logins should not be kept. The old --headless in older scripts still works and is the same as the default.
 To work with existing tabs, the person must first authorize it through Chrome's debugging entry or the Playwright extension, then attach --cdp=local endpoint or attach --extension=chrome. Do not restart the everyday Chrome to connect, copy personal profiles, export login credentials or turn off browser protections.

@@ -274,14 +274,14 @@ fn run() -> Result<()> {
             let cfg = pairing::Store::new(home()).configure(url, token.trim())?;
             // The page of the gateway actually running, found as `status` finds it; the default port may not be it.
             let page = match running() {
-                Ok(s) => format!("Management page on this Mac: http://127.0.0.1:{}", s.port),
-                Err(_) => "Management page on this Mac: run bca remote status once the gateway is running".to_string(),
+                Ok(s) => format!("Management page on this computer: http://127.0.0.1:{}", s.port),
+                Err(_) => "Management page on this computer: run bca remote status once the gateway is running".to_string(),
             };
             println!("Relay set up: {}\n{page}\nMake a pairing code: bca remote pair", cfg.relay);
         }
         "pair" => {
             let (_, url) = pairing::Store::new(home()).pair()?;
-            println!("One-time pairing address (valid for 10 minutes; show it on this Mac only):\n{url}\nOnce the phone asks to pair, approve it on the management page or run bca remote approve <REQUEST-ID>.");
+            println!("One-time pairing address (valid for 10 minutes; show it on this computer only):\n{url}\nOnce the phone asks to pair, approve it on the management page or run bca remote approve <REQUEST-ID>.");
         }
         "expose" => {
             let mode = match args.get(1).map(String::as_str) {
@@ -361,7 +361,7 @@ fn run() -> Result<()> {
         ),
         "status" => {
             let s = running()?;
-            println!("Management page on this Mac: http://127.0.0.1:{}", s.port);
+            println!("Management page on this computer: http://127.0.0.1:{}", s.port);
             if let Ok(cfg) = pairing::Store::new(home()).network() {
                 println!("Remote address: {}/h/{}\nThe connection state is on the management page.", cfg.relay, cfg.host);
             } else {
@@ -416,7 +416,7 @@ fn run() -> Result<()> {
             let end = Instant::now() + Duration::from_secs(10);
             loop {
                 if let Ok(s) = running() {
-                    println!("The remote gateway started: http://127.0.0.1:{}\nRun bca remote code on this Mac to see the access code.", s.port);
+                    println!("The remote gateway started: http://127.0.0.1:{}\nRun bca remote code on this computer to see the access code.", s.port);
                     break;
                 }
                 if child.try_wait().map_err(|e| e.to_string())?.is_some() {

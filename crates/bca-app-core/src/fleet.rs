@@ -53,9 +53,10 @@ fn agent(timeout: Duration) -> ureq::Agent {
         .into()
 }
 
-/// The address where `dns` runs a BC Agents gateway (443, else 8443), if it does.
+/// The address where `dns` runs a BC Agents gateway (443, else 8443), if it does. Generous: Tailscale fetches a
+/// machine's HTTPS certificate on the first visit, which can take several seconds.
 fn gateway_url(dns: &str) -> Option<String> {
-    let http = agent(Duration::from_secs(3));
+    let http = agent(Duration::from_secs(10));
     ["", ":8443"].into_iter().map(|port| format!("https://{dns}{port}")).find(|url| {
         http.get(format!("{url}/health"))
             .call()
@@ -82,6 +83,17 @@ pub fn discover(saved: &[RemoteMac]) -> Result<Vec<Peer>, String> {
         .map(|(name, dns, os)| std::thread::spawn(move || gateway_url(&dns).map(|url| Peer { name, os, url })))
         .collect();
     Ok(probes.into_iter().filter_map(|probe| probe.join().ok().flatten()).collect())
+}
+
+/// Starts this computer's gateway when tailnet access is on and it is not running.
+pub fn keep_tailnet_gateway(home: &Path) {
+    let Some(remote) = remote_bin() else { return };
+    let on = exposure(home, &remote).is_ok_and(|said| said.contains("https://"));
+    if on && crate::remote::status().is_ok_and(|s| s.available && !s.active()) {
+        if let Err(e) = crate::remote::start() {
+            eprintln!("bca-app: tailnet access is on but its gateway did not start: {e}");
+        }
+    }
 }
 
 /// This computer's name as people know it, for a machine's list of approved devices.

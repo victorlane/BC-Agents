@@ -17,6 +17,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+/// How often the tailnet is searched again while tailnet access is on and the page is open.
+const SEARCH_EVERY: Duration = Duration::from_secs(30);
+
 /// What one joined machine answered last.
 #[derive(Clone, Default)]
 struct Seen {
@@ -33,6 +36,8 @@ pub struct MachinesPage {
     seen: HashMap<String, Seen>,
     peers: Option<Vec<Peer>>,
     searching: bool,
+    /// When the tailnet was last searched; it is searched again every `SEARCH_EVERY` while tailnet access is on.
+    searched: Option<std::time::Instant>,
     joining: Option<(JoinRequest, JoinOutcome)>,
     exposure: Option<String>,
     /// Conversations from other machines that can continue here.
@@ -89,6 +94,10 @@ impl MachinesPage {
                     p.seen = read.0;
                     p.exposure = read.1;
                     p.resumable = read.2;
+                    // Tailnet on: the other machines that share theirs are found without a click.
+                    if p.tailnet_on() && !p.searching && p.searched.is_none_or(|t| t.elapsed() >= SEARCH_EVERY) {
+                        p.search(cx);
+                    }
                     cx.notify();
                 });
                 cx.background_executor().timer(Duration::from_secs(10)).await;
@@ -102,6 +111,7 @@ impl MachinesPage {
             seen: HashMap::new(),
             peers: None,
             searching: false,
+            searched: None,
             joining: None,
             exposure: None,
             resumable: Vec::new(),
@@ -114,8 +124,13 @@ impl MachinesPage {
         }
     }
 
+    fn tailnet_on(&self) -> bool {
+        self.exposure.as_deref().is_some_and(|e| e.contains("https://"))
+    }
+
     fn search(&mut self, cx: &mut Context<Self>) {
         self.searching = true;
+        self.searched = Some(std::time::Instant::now());
         self.error = None;
         cx.notify();
         let macs = self.macs.clone();
@@ -308,9 +323,7 @@ impl MachinesPage {
 
     fn resume_card(&self, cx: &mut Context<Self>) -> AnyElement {
         let mut card = page::card(cx);
-        if self.resumable.is_empty() {
-            return card.child(page::note("None yet. Conversations on your machines appear here once a turn ends there.", cx)).into_any_element();
-        }
+
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         for r in &self.resumable {
             let online = self.seen.get(&r.host).and_then(|s| s.online) == Some(true);
@@ -338,11 +351,7 @@ impl MachinesPage {
                     }))),
             );
         }
-        card.child(page::note(
-            "Continuing restores the files as they were at the checkpoint in a new worktree (branch bca/resumed/…) and reopens the conversation. Work after the checkpoint stays on the other machine.",
-            cx,
-        ))
-        .into_any_element()
+        card.into_any_element()
     }
 
     fn set_exposure(&mut self, mode: &'static str, cx: &mut Context<Self>) {
@@ -356,7 +365,14 @@ impl MachinesPage {
             this.update(cx, |p, cx| {
                 p.busy = false;
                 match done {
-                    Ok(said) => p.exposure = Some(said),
+                    Ok(said) => {
+                        p.exposure = Some(said);
+                        if p.tailnet_on() {
+                            p.search(cx);
+                        } else {
+                            p.peers = None;
+                        }
+                    }
                     Err(e) => p.error = Some(e.into()),
                 }
                 cx.notify();
@@ -369,7 +385,7 @@ impl MachinesPage {
         let theme = cx.theme().clone();
         let mut card = page::card(cx);
         if self.macs.is_empty() {
-            card = card.child(page::note("No machines yet. Add one below.", cx));
+            card = card.child(page::note("None yet.", cx));
         }
         for mac in &self.macs {
             let seen = self.seen.get(&mac.host).cloned().unwrap_or_default();
@@ -412,99 +428,97 @@ impl MachinesPage {
         card.into_any_element()
     }
 
-    fn add_card(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// Tailnet access to this computer, and below it, while it is on, the machines found there.
+    fn tailnet_card(&self, cx: &mut Context<Self>) -> AnyElement {
+        let on = self.tailnet_on();
+        let state = match &self.exposure {
+            None => "Checking…".to_string(),
+            Some(e) if on => e.lines().next().unwrap_or_default().trim_start_matches("Reachable from: ").to_string(),
+            Some(_) => "Off".to_string(),
+        };
         let mut card = page::card(cx).child(
             h_flex()
                 .gap(px(10.))
-                .child(div().flex_1().child(page::note("Machines on your tailnet that run BC Agents with tailnet access turned on.", cx)))
-                .child(page::button("machines-search", if self.searching { "Searching…" } else { "Search Tailnet" }, Look::Plain, !self.searching, cx, cx.listener(|p, _, _, cx| p.search(cx)))),
+                .child(v_flex().flex_1().min_w_0().child(div().font_weight(gpui::FontWeight::MEDIUM).child("Share on Tailnet")).child(page::note(state, cx)))
+                .child(page::button(
+                    "machines-expose",
+                    if on { "Turn Off" } else { "Turn On" },
+                    if on { Look::Plain } else { Look::Primary },
+                    !self.busy && self.remote.is_some(),
+                    cx,
+                    cx.listener(move |p, _, _, cx| p.set_exposure(if on { "off" } else { "tailnet" }, cx)),
+                )),
         );
+        if !on {
+            return card.into_any_element();
+        }
         if let Some((request, outcome)) = &self.joining {
             let line = match outcome {
-                JoinOutcome::Waiting => format!(
-                    "Waiting for approval. Code {}: approve it on {} (Remote Access page) or from another device it trusts, only if that screen shows the same code.",
-                    request.code, request.name
-                ),
-                JoinOutcome::Joined(_) => format!("{} approved this computer.", request.name),
-                JoinOutcome::Denied => format!("{} turned the request down.", request.name),
-                JoinOutcome::Lapsed => "The request expired before anyone answered it. Ask again.".to_string(),
+                JoinOutcome::Waiting => format!("Code {}: approve it on {}.", request.code, request.name),
+                JoinOutcome::Joined(_) => format!("Paired with {}.", request.name),
+                JoinOutcome::Denied => format!("{} declined.", request.name),
+                JoinOutcome::Lapsed => "The request expired.".to_string(),
             };
             card = card.child(page::note(line, cx));
         }
-        card = card
-            .child(page::note("Or through a relay: on the other machine press Pair Device (Remote Access), then paste its pairing address here.", cx))
-            .child(page::field("Pairing address", Input::new(&self.address), cx))
-            .child(page::field("Name", Input::new(&self.address_name), cx))
-            .child(
-                h_flex()
-                    .pl(px(130.))
-                    .gap(px(10.))
-                    .child(page::button("machines-pair", if self.pairing { "Waiting for Approval…" } else { "Pair" }, Look::Plain, !self.pairing && self.remote.is_some(), cx, cx.listener(|p, _, _, cx| p.pair_with(cx))))
-                    .when(self.pairing, |row| row.child(page::note("Approve this computer on that machine under Remote Access → Needs Approval.", cx))),
-            );
         match &self.peers {
-            Some(peers) if peers.is_empty() => card = card.child(page::note("None found. On the other machine, turn on tailnet access below.", cx)),
+            None => card = card.child(page::note("Searching…", cx)),
+            Some(peers) if peers.is_empty() => {
+                card = card.child(page::note(if self.searching { "Searching…" } else { "No other machines are sharing." }, cx))
+            }
             Some(peers) => {
                 for peer in peers {
                     let asked = peer.clone();
                     card = card.child(
                         h_flex()
                             .gap(px(10.))
-                            .child(v_flex().flex_1().min_w_0().child(peer.name.clone()).child(page::note(format!("{} · {}", peer.os, peer.url), cx)))
-                            .child(page::button(SharedString::from(format!("ask-{}", peer.url)), "Ask to Join", Look::Primary, !self.busy, cx, cx.listener(move |p, _, _, cx| {
+                            .child(div().size(px(9.)).rounded_full().bg(cx.theme().primary))
+                            .child(v_flex().flex_1().min_w_0().child(peer.name.clone()).child(page::note(peer.os.clone(), cx)))
+                            .child(page::button(SharedString::from(format!("ask-{}", peer.url)), "Pair", Look::Primary, !self.busy, cx, cx.listener(move |p, _, _, cx| {
                                 p.ask(asked.clone(), cx)
                             }))),
                     );
                 }
             }
-            None => {}
         }
         card.into_any_element()
     }
 
-    fn this_card(&self, cx: &mut Context<Self>) -> AnyElement {
-        let on = self.exposure.as_deref().is_some_and(|e| e.contains("https://"));
+    /// Pairing through a relay address, for machines that are not on the tailnet.
+    fn relay_card(&self, cx: &mut Context<Self>) -> AnyElement {
         page::card(cx)
+            .child(page::field("Pairing address", Input::new(&self.address), cx))
+            .child(page::field("Name", Input::new(&self.address_name), cx))
             .child(
-                h_flex()
-                    .gap(px(10.))
-                    .child(v_flex().flex_1().min_w_0().child(div().font_weight(gpui::FontWeight::MEDIUM).child("Tailnet access to this computer")).child(page::note(
-                        self.exposure.clone().unwrap_or_else(|| "Checking…".into()),
-                        cx,
-                    )))
-                    .child(page::button(
-                        "machines-expose",
-                        if on { "Turn Off" } else { "Turn On" },
-                        if on { Look::Plain } else { Look::Primary },
-                        !self.busy && self.remote.is_some(),
-                        cx,
-                        cx.listener(move |p, _, _, cx| p.set_exposure(if on { "off" } else { "tailnet" }, cx)),
-                    )),
+                h_flex().pl(px(130.)).gap(px(10.)).child(page::button(
+                    "machines-pair",
+                    if self.pairing { "Waiting for Approval…" } else { "Pair" },
+                    Look::Plain,
+                    !self.pairing && self.remote.is_some(),
+                    cx,
+                    cx.listener(|p, _, _, cx| p.pair_with(cx)),
+                )),
             )
-            .child(page::note(
-                "On, other devices on your tailnet can ask to control this computer's conversations. Each request waits until you approve it here (Remote Access) or from a device you approved before.",
-                cx,
-            ))
             .into_any_element()
     }
 }
 
 impl Render for MachinesPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut body = page::frame("machines", "Machines", Some("Other computers running BC Agents, and who may control this one.".into()), cx);
+        let mut body = page::frame("machines", "Machines", None, cx);
         if self.remote.is_none() {
-            body = body.child(page::error("bca-remote was not found in this app, ~/.bca/remote/bin or the PATH, so other machines cannot be reached."));
+            body = body.child(page::error("bca-remote is missing from this install."));
         }
         if let Some(e) = self.error.clone() {
             body = body.child(page::error(e));
         }
-        body.child(page::section("Your Machines", cx))
-            .child(self.machines_card(cx))
-            .child(page::section("Continue Here", cx))
-            .child(self.resume_card(cx))
-            .child(page::section("Add a Machine", cx))
-            .child(self.add_card(cx))
-            .child(page::section("This Computer", cx))
-            .child(self.this_card(cx))
+        body = body.child(page::section("Your Machines", cx)).child(self.machines_card(cx));
+        if !self.resumable.is_empty() {
+            body = body.child(page::section("Continue Here", cx)).child(self.resume_card(cx));
+        }
+        body.child(page::section("Tailnet", cx))
+            .child(self.tailnet_card(cx))
+            .child(page::section("Pair Through a Relay", cx))
+            .child(self.relay_card(cx))
     }
 }

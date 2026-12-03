@@ -193,7 +193,6 @@ impl SettingsPage {
         page::card(cx)
             .child(page::field("Now", line, cx))
             .child(buttons)
-            .child(page::note("You grant the access yourself in System Settings; BC Agents never clicks it for you.", cx))
             .into_any_element()
     }
 }

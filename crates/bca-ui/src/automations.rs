@@ -435,7 +435,7 @@ impl AutomationsPage {
             body = body
                 .child(page::field("Reports", Input::new(&editor.reports), cx))
                 .child(page::field("From", Input::new(&editor.first_day), cx))
-                .child(page::note("With a reports folder, each run asks for the oldest day since From whose YYYY-MM-DD.md is missing, three times at most per day.", cx));
+                .child(page::note("Asks for the oldest missing day's report.", cx));
         }
         for row in runform::limits_rows(&editor.limits, "auto", cx, |p: &mut Self, value| {
             if let Some(e) = p.editor.as_mut() {
@@ -465,7 +465,7 @@ impl AutomationsPage {
 
 impl Render for AutomationsPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut body = page::frame("automations", "Automations", Some("Prompts BC Agents sends on a schedule or when something happens, while it is open.".into()), cx);
+        let mut body = page::frame("automations", "Automations", None, cx);
         if self.editor.is_none()
             && let Some(e) = self.error.clone()
         {

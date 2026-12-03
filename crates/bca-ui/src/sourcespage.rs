@@ -476,16 +476,14 @@ impl SourcesPage {
                 .child(field(KANEO_URL, cx))
                 .child(field(KANEO_HEADER, cx))
                 .child(server_chips(cx))
-                .child(field(KANEO_PROJECT, cx))
-                .child(page::note("Lists the project's tasks with list_tasks, reads one with get_task, moves it with update_task_status (in-progress, then done) and comments with create_task_comment.", cx)),
+                .child(field(KANEO_PROJECT, cx)),
             Kind::Github => card
-                .child(field(REPO, cx))
-                .child(page::note("Issues through the GitHub CLI (gh) and its own sign-in: open issues are listed, a merge closes the issue. GitHub has no In progress; give a label as the started status to add one.", cx)),
+                .child(field(REPO, cx)),
             Kind::Mcp => {
                 let tools = match &self.tools {
                     Some(Ok(found)) => page::note(format!("Its tools: {}", found.iter().map(|t| t.name.as_str()).collect::<Vec<_>>().join(", ")), cx),
                     Some(Err(e)) => page::error(e.clone()),
-                    None => page::note("Pick a server, then Load Tools: BC Agents suggests which tool does what.", cx),
+                    None => div().into_any_element(),
                 };
                 card.child(server_chips(cx))
                     .child(h_flex().pl(px(130.)).gap(px(8.)).child(page::button("src-load-tools", "Load Tools", Look::Plain, self.server.is_some(), cx, cx.listener(|p, _, _, cx| p.load_tools(cx)))).child(tools))
@@ -518,7 +516,6 @@ impl SourcesPage {
                     .child(div().flex_1())
                     .child(page::button("src-save", "Add Source", Look::Primary, true, cx, cx.listener(|p, _, _, cx| p.save(cx)))),
             )
-            .child(page::note("Credentials stay with the MCP server's settings or with gh; BC Agents keeps the address and the mapping. The source's MCP server is given to the project's agents, so a worker can read its item.", cx))
             .into_any_element()
     }
 }
@@ -567,7 +564,7 @@ impl Render for SourcesPage {
         for (field, text) in std::mem::take(&mut self.fill) {
             self.inputs[field].update(cx, |st, cx| st.set_value(text, window, cx));
         }
-        let mut body = page::frame("sources", "Task Sources", Some("Work items from Kaneo, GitHub or any MCP server, started as tasks.".into()), cx);
+        let mut body = page::frame("sources", "Task Sources", None, cx);
         if let Some(e) = self.error.clone() {
             body = body.child(page::error(e));
         }

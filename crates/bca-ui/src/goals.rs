@@ -191,7 +191,7 @@ impl Render for NewGoalSheet {
                 cx.notify();
             })));
         }
-        let codex_note = (self.agent != 0).then(|| page::note("Codex has no /goal: BC Agents sends the condition as a prompt and decides by each sub-goal's check command.", cx));
+        let codex_note = (self.agent != 0).then(|| page::note("Codex: each sub-goal is judged by its check command.", cx));
         div()
             .id("new-goal-backdrop")
             .absolute()
@@ -699,10 +699,10 @@ fn progress_bar(done: usize, total: usize, cx: &gpui::App) -> gpui::Div {
 impl Render for GoalsPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let wide = window.viewport_size().width >= px(TWO_PANES);
-        let body = page::frame("goals", "Goals", Some("One goal, split into sub-goals that each run in their own conversation with /goal.".into()), cx)
+        let body = page::frame("goals", "Goals", None, cx)
             .child(h_flex().child(page::button("goals-new", "New Goal…", Look::Primary, true, cx, cx.listener(|_, _, _, cx| cx.emit(PageEvent::NewGoal)))));
         if self.runs.is_empty() {
-            return body.child(page::note("No goals yet. New Goal describes one; a planning conversation splits it into sub-goals for you to review.", cx));
+            return body.child(page::note("No goals yet.", cx));
         }
         let runs = self.runs.clone();
         let list = v_flex().gap(px(8.)).children(runs.iter().map(|run| self.run_card(run, cx)).collect::<Vec<_>>());
@@ -776,10 +776,10 @@ impl GoalsPage {
         }
         col = col.child(info).child(self.run_actions(run, cx));
         if run.state == RunState::Planning {
-            col = col.child(page::note("The planning conversation is writing plan.json; the plan shows here when it is ready.", cx));
+            col = col.child(page::note("Planning…", cx));
         }
         if run.state == RunState::Review {
-            col = col.child(page::note("Review the plan: nothing runs until you press Run. Sub-goals without a check are trusted to the goal evaluator alone, which can be fooled.", cx));
+            col = col.child(page::note("Nothing runs until you press Run.", cx));
         }
         if let Some(n) = &self.notice {
             col = col.child(page::note(n.clone(), cx));
