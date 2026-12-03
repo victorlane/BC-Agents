@@ -239,6 +239,12 @@ pub fn expose(home: &Path, remote: &Path, mode: &str) -> Result<String, String> 
     remote_cli(home, remote, &["expose", mode])
 }
 
+/// Pairs with the machine of a relay pairing address (`bca remote pair-with`): blocks until a person approves it
+/// there (up to the address's ten minutes) and the machine is saved as `name`.
+pub fn pair_with(home: &Path, remote: &Path, address: &str, name: &str) -> Result<String, String> {
+    remote_cli(home, remote, &["pair-with", address.trim(), name.trim()])
+}
+
 /// Where checkpoints pulled from other machines are kept: `<home>/fleet/checkpoints/<host>/<conversation>/`.
 pub fn checkpoints_dir(home: &Path) -> PathBuf {
     home.join("fleet").join("checkpoints")

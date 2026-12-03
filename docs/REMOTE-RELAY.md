@@ -33,7 +33,7 @@ These commands assume a dedicated server, your own domain and DNS, and available
 
 1. **Computer that runs the agents:** open Remote Access in the sidebar, enter your relay HTTPS URL and join credential, Save, then Turn On and wait for the relay to show as connected. Start at login is optional.
 2. **Same computer:** press Pair Device shortly before connecting. The pairing address expires after ten minutes; share it only with your own controller.
-3. **Computer you sit at:** joining by pairing address is not in the native app yet (it joins over the tailnet, above). Until it is, use the web panel: open the pairing address in a browser.
+3. **Computer you sit at:** Machines → Add a Machine: paste the pairing address, give the machine a name and press Pair (or `bca remote pair-with ADDRESS NAME`). It waits for the approval.
 4. **Computer that runs the agents:** review the request under Needs Approval and approve it.
 
 Each Mac generates its own identity; do not copy another machine's `~/.bca` directory. “Forget” removes locally saved connection details; “Revoke” on the remote host revokes that device. Keep your existing remote desktop connection for maintenance.

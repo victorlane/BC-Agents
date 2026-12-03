@@ -8,7 +8,8 @@ use crate::page::{self, Look, PageEvent};
 use bca_app_core::AppCore;
 use bca_app_core::fleet::{self, JoinOutcome, JoinRequest, Peer, Resumable};
 use bca_app_core::remote::RemoteMac;
-use gpui::{AnyElement, Context, EventEmitter, IntoElement, ParentElement, Render, SharedString, Styled, Window, div, prelude::*, px};
+use gpui::{AnyElement, Context, Entity, EventEmitter, IntoElement, ParentElement, Render, SharedString, Styled, Window, div, prelude::*, px};
+use gpui_component::input::{Input, InputState};
 use gpui_component::{ActiveTheme, h_flex, v_flex};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -38,6 +39,11 @@ pub struct MachinesPage {
     resumable: Vec<Resumable>,
     /// A resume that found no checkout of its repository: offered a folder to choose.
     needs_folder: Option<Resumable>,
+    /// Joining through a relay: the pairing address and the name to save the machine under.
+    address: Entity<InputState>,
+    address_name: Entity<InputState>,
+    /// A pairing through a relay waiting for approval on the other machine.
+    pairing: bool,
     busy: bool,
     error: Option<SharedString>,
 }
@@ -45,7 +51,9 @@ pub struct MachinesPage {
 impl EventEmitter<PageEvent> for MachinesPage {}
 
 impl MachinesPage {
-    pub fn new(core: Arc<AppCore>, _window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(core: Arc<AppCore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let address = cx.new(|cx| InputState::new(window, cx).placeholder("https://relay…/h/…#pair=…"));
+        let address_name = cx.new(|cx| InputState::new(window, cx).placeholder("Name for this machine"));
         let macs = core.remote_macs_load().unwrap_or_default();
         let remote = fleet::remote_bin();
         // Each machine every ten seconds while the page is open, and how this computer is reached.
@@ -98,6 +106,9 @@ impl MachinesPage {
             exposure: None,
             resumable: Vec::new(),
             needs_folder: None,
+            address,
+            address_name,
+            pairing: false,
             busy: false,
             error: None,
         }
@@ -182,6 +193,37 @@ impl MachinesPage {
                     return;
                 }
             }
+        })
+        .detach();
+    }
+
+    /// Pairs through a relay pairing address, waiting while a person approves it on that machine.
+    fn pair_with(&mut self, cx: &mut Context<Self>) {
+        let (Some(remote), home) = (self.remote.clone(), self.core.cfg.home.clone()) else { return };
+        let address = self.address.read(cx).value().trim().to_string();
+        let name = self.address_name.read(cx).value().trim().to_string();
+        if address.is_empty() || name.is_empty() {
+            self.error = Some("Enter the pairing address and a name for the machine.".into());
+            cx.notify();
+            return;
+        }
+        self.pairing = true;
+        self.error = None;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let done = cx.background_executor().spawn(async move { fleet::pair_with(&home, &remote, &address, &name) }).await;
+            let Some(this) = this.upgrade() else { return };
+            this.update(cx, |p, cx| {
+                p.pairing = false;
+                match done {
+                    Ok(_) => {
+                        p.macs = p.core.remote_macs_load().unwrap_or_default();
+                        cx.emit(PageEvent::Refresh);
+                    }
+                    Err(e) => p.error = Some(e.into()),
+                }
+                cx.notify();
+            });
         })
         .detach();
     }
@@ -389,6 +431,17 @@ impl MachinesPage {
             };
             card = card.child(page::note(line, cx));
         }
+        card = card
+            .child(page::note("Or through a relay: on the other machine press Pair Device (Remote Access), then paste its pairing address here.", cx))
+            .child(page::field("Pairing address", Input::new(&self.address), cx))
+            .child(page::field("Name", Input::new(&self.address_name), cx))
+            .child(
+                h_flex()
+                    .pl(px(130.))
+                    .gap(px(10.))
+                    .child(page::button("machines-pair", if self.pairing { "Waiting for Approval…" } else { "Pair" }, Look::Plain, !self.pairing && self.remote.is_some(), cx, cx.listener(|p, _, _, cx| p.pair_with(cx))))
+                    .when(self.pairing, |row| row.child(page::note("Approve this computer on that machine under Remote Access → Needs Approval.", cx))),
+            );
         match &self.peers {
             Some(peers) if peers.is_empty() => card = card.child(page::note("None found. On the other machine, turn on tailnet access below.", cx)),
             Some(peers) => {
