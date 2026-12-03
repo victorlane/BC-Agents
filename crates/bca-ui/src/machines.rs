@@ -39,6 +39,10 @@ pub struct MachinesPage {
     /// When the tailnet was last searched; it is searched again every `SEARCH_EVERY` while tailnet access is on.
     searched: Option<std::time::Instant>,
     joining: Option<(JoinRequest, JoinOutcome)>,
+    /// Devices asking to join this computer.
+    incoming: Vec<bca_app_core::remote::Device>,
+    /// Devices approved to use this computer.
+    guests: Vec<bca_app_core::remote::Device>,
     exposure: Option<String>,
     /// Conversations from other machines that can continue here.
     resumable: Vec<Resumable>,
@@ -68,6 +72,7 @@ impl MachinesPage {
                 let (core, remote, macs) = page.update(cx, |p, _| (p.core.clone(), p.remote.clone(), p.macs.clone()));
                 let Some(remote) = remote else { return };
                 let home = core.cfg.home.clone();
+                let asking = core.clone();
                 let read = cx
                     .background_executor()
                     .spawn(async move {
@@ -86,7 +91,8 @@ impl MachinesPage {
                                 (mac.host.clone(), seen)
                             })
                             .collect();
-                        (seen, fleet::exposure(&home, &remote).ok(), fleet::resumable(&home))
+                        let incoming = asking.remote_status().map(|s| (s.pending, s.devices.into_iter().filter(|d| !d.revoked).collect())).unwrap_or_default();
+                        (seen, fleet::exposure(&home, &remote).ok(), fleet::resumable(&home), incoming)
                     })
                     .await;
                 let Some(page) = this.upgrade() else { return };
@@ -94,6 +100,7 @@ impl MachinesPage {
                     p.seen = read.0;
                     p.exposure = read.1;
                     p.resumable = read.2;
+                    (p.incoming, p.guests) = read.3;
                     // Tailnet on: the other machines that share theirs are found without a click.
                     if p.tailnet_on() && !p.searching && p.searched.is_none_or(|t| t.elapsed() >= SEARCH_EVERY) {
                         p.search(cx);
@@ -113,6 +120,8 @@ impl MachinesPage {
             searching: false,
             searched: None,
             joining: None,
+            incoming: Vec::new(),
+            guests: Vec::new(),
             exposure: None,
             resumable: Vec::new(),
             needs_folder: None,
@@ -122,6 +131,38 @@ impl MachinesPage {
             busy: false,
             error: None,
         }
+    }
+
+    /// Approves (Some(true)) or denies (Some(false)) a device asking to join this computer, or removes (None) an approved one.
+    fn answer_incoming(&mut self, id: String, allow: Option<bool>, cx: &mut Context<Self>) {
+        self.busy = true;
+        let core = self.core.clone();
+        cx.spawn(async move |this, cx| {
+            let done = cx
+                .background_executor()
+                .spawn(async move {
+                    match allow {
+                        Some(true) => core.remote_approve(&id),
+                        Some(false) => core.remote_deny(&id),
+                        None => core.remote_revoke(&id),
+                    }?;
+                    core.remote_status().map(|s| (s.pending, s.devices.into_iter().filter(|d| !d.revoked).collect()))
+                })
+                .await;
+            let Some(page) = this.upgrade() else { return };
+            page.update(cx, |p, cx| {
+                p.busy = false;
+                match done {
+                    Ok(left) => {
+                        (p.incoming, p.guests) = left;
+                        p.error = None;
+                    }
+                    Err(e) => p.error = Some(e.into()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn tailnet_on(&self) -> bool {
@@ -384,8 +425,25 @@ impl MachinesPage {
     fn machines_card(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let mut card = page::card(cx);
-        if self.macs.is_empty() {
+        if self.macs.is_empty() && self.guests.is_empty() {
             card = card.child(page::note("None yet.", cx));
+        }
+        // Paired the other way: these use this computer. Pairing from here as well lets this computer use them.
+        for d in &self.guests {
+            let id = d.id.clone();
+            let controls = self.macs.iter().any(|m| m.name == d.name);
+            if controls {
+                continue;
+            }
+            card = card.child(
+                h_flex()
+                    .gap(px(10.))
+                    .child(div().size(px(9.)).rounded_full().bg(theme.primary))
+                    .child(v_flex().flex_1().min_w_0().child(div().font_weight(gpui::FontWeight::MEDIUM).child(d.name.clone())).child(page::note("Can use this computer", cx)))
+                    .child(page::button(SharedString::from(format!("revoke-{}", d.id)), "Remove", Look::Danger, !self.busy, cx, cx.listener(move |p, _, _, cx| {
+                        p.answer_incoming(id.clone(), None, cx)
+                    }))),
+            );
         }
         for mac in &self.macs {
             let seen = self.seen.get(&mac.host).cloned().unwrap_or_default();
@@ -449,6 +507,26 @@ impl MachinesPage {
                     cx.listener(move |p, _, _, cx| p.set_exposure(if on { "off" } else { "tailnet" }, cx)),
                 )),
         );
+        // Devices asking to join this computer, whichever way they asked.
+        for d in &self.incoming {
+            let (id, deny_id) = (d.id.clone(), d.id.clone());
+            let detail = match &d.code {
+                Some(code) => format!("Wants to pair · code {code}"),
+                None => "Wants to pair".to_string(),
+            };
+            card = card.child(
+                h_flex()
+                    .gap(px(10.))
+                    .child(div().size(px(9.)).rounded_full().bg(cx.theme().warning))
+                    .child(v_flex().flex_1().min_w_0().child(d.name.clone()).child(page::note(detail, cx)))
+                    .child(page::button(SharedString::from(format!("in-deny-{}", d.id)), "Deny", Look::Danger, !self.busy, cx, cx.listener(move |p, _, _, cx| {
+                        p.answer_incoming(deny_id.clone(), Some(false), cx)
+                    })))
+                    .child(page::button(SharedString::from(format!("in-allow-{}", d.id)), "Approve", Look::Primary, !self.busy, cx, cx.listener(move |p, _, _, cx| {
+                        p.answer_incoming(id.clone(), Some(true), cx)
+                    }))),
+            );
+        }
         if !on {
             return card.into_any_element();
         }
