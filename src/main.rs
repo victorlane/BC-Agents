@@ -80,11 +80,11 @@ const APP_COMMANDS: [&str; 9] = ["agents", "status", "tell", "resume", "inbox", 
 /// home's settings.json, and a CLI-only install keeps `~/.bca/settings.json`, as docs/COMPUTER-USE.md says.
 fn choose_home(args: &[String]) {
     let Some(cmd) = args.first().map(String::as_str) else { return };
-    // Files only the desktop app writes into its home when it starts (its permissions choice in settings.json, the
-    // Mac's language), not the folder: the CLI itself can create `~/.bca/app` and its subfolders (`bca ask`).
+    // Files only the desktop app writes into its home (its permissions choice in settings.json; `system-language`,
+    // which earlier versions recorded at start), not the folder: the CLI itself can create `~/.bca/app` (`bca ask`).
     let app_installed = || {
         let app = std::path::Path::new(&std::env::var_os("HOME").unwrap_or_default()).join(".bca/app");
-        app.join("settings.json").is_file() || app.join(bca::lang::SYSTEM_LANGUAGE_FILE).is_file()
+        app.join("settings.json").is_file() || app.join("system-language").is_file()
     };
     if APP_COMMANDS.contains(&cmd) || (cmd == "computer" && app_installed()) {
         bridge::default_to_app();

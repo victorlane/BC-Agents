@@ -8,7 +8,6 @@ const CJK = /[　-〿一-鿿＀-￯]/;
 
 /** Chinese that is data, not text the page shows. An empty `texts` allows the whole file's. */
 const DATA: { file: string; texts: string[]; why: string }[] = [
-  { file: "attacherror.ts", texts: ["会话还未接回", "会话窗格已经改变", " 失败: "], why: "backend error wording, matched" },
   { file: "links.ts", texts: [], why: "patterns that find paths in agent output (full-width punctuation ends a path)" },
 ];
 

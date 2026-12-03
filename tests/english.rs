@@ -17,7 +17,6 @@ fn an_english_mac_gets_english_from_the_cli_and_the_session_note() {
     let _ = fs::remove_dir_all(&home);
     fs::create_dir_all(home.join("agents")).unwrap();
     fs::write(home.join("settings.json"), r#"{"agent_permissions":"bypass"}"#).unwrap();
-    bca::lang::save_system_language(&home, "en-US").unwrap();
     for (name, status) in [("claude-a", "needs_reply"), ("codex-b", "idle")] {
         fs::write(home.join(format!("agents/{name}.json")), json!({
             "name":name, "kind":name.split('-').next().unwrap(), "command":"x", "cwd":"/tmp", "created_at":100,
@@ -84,9 +83,7 @@ fn an_english_mac_gets_english_from_the_cli_and_the_session_note() {
     // Kept short: agents read it at every start. With the task note about 1,900 characters, roughly the tokens of
     // the Chinese note (English runs about four characters a token).
     assert!(context.chars().count() < 2200, "{} characters", context.chars().count());
-    // Only the task file's own headings stay Chinese: the app reads them from the file.
-    let without_headings = ["# 终点", "# 重点", "# 清单", "# 记录"].iter().fold(context.to_string(), |c, h| c.replace(h, ""));
-    assert!(!has_cjk(&without_headings), "{context}");
+    assert!(!has_cjk(context), "{context}");
     fs::remove_dir_all(&home).unwrap();
 }
 
@@ -97,7 +94,6 @@ fn an_unset_bca_home_still_follows_the_mac_s_language() {
     let home = std::env::temp_dir().join(format!("bca-english-unset-{}", std::process::id()));
     let _ = fs::remove_dir_all(&home);
     fs::create_dir_all(home.join(".bca/app")).unwrap();
-    bca::lang::save_system_language(&home.join(".bca/app"), "en-US").unwrap();
     for args in [&["tell", "--help"][..], &["status", "--bogus"][..]] {
         let out = Command::new(env!("CARGO_BIN_EXE_bca")).args(args).env("HOME", &home).env_remove("BCA_HOME")
             .env_remove("BCA_SOCKET").env_remove("TMUX").env_remove("TMUX_PANE").output().unwrap();

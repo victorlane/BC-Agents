@@ -72,7 +72,7 @@ describe("statusLabel / statusLine", () => {
       expect(statusHint(displayKey(a, 100_000))).toBe(status === "exited" ? "Click to resume, or right-click and choose \"Resume Conversation\"." : "");
     }
     expect(displayKey(agent("a", "needs_reply", 1000, "parked"), 100_000)).toBe("parked");
-    expect(displayKey(agent("a", "needs_reply", 1000, "new", null, "继续吗？"), 100_000)).toBe("asked");
+    expect(displayKey(agent("a", "needs_reply", 1000, "new", null, "Shall I go on?"), 100_000)).toBe("asked");
   });
 
   it("splits a reply into new and parked; a reply nobody marked counts as new", () => {
@@ -83,23 +83,23 @@ describe("statusLabel / statusLine", () => {
 
   it("a new reply whose last line asks something is a question; looked-at ones stay parked", () => {
     const reply = (last: string, mark: Mark = "new") => viewKey(agent("a", "needs_reply", 1, mark, null, last));
-    expect(reply("要我接着把正式版也装上吗？")).toBe("asked");
+    expect(reply("Shall I install the release build as well?")).toBe("asked");
     expect(reply("Which one should I keep?\n\n")).toBe("asked");
-    expect(reply("先做 A 还是 B？**")).toBe("asked");
-    expect(reply("要不要推？\n\n改动都在 HANDOFF 里。")).toBe("new");
-    expect(reply("已经装好了。")).toBe("new");
-    expect(reply("要我接着装吗？", "parked")).toBe("parked");
-    expect(needsYou(agent("a", "needs_reply", 1, "new", null, "装吗？"))).toBe(true);
+    expect(reply("A first, or B?**")).toBe("asked");
+    expect(reply("Push it?\n\nThe changes are in HANDOFF.")).toBe("new");
+    expect(reply("It is installed.")).toBe("new");
+    expect(reply("Shall I install it?", "parked")).toBe("parked");
+    expect(needsYou(agent("a", "needs_reply", 1, "new", null, "Install it?"))).toBe(true);
   });
 
   it("parks quoted samples while keeping their new-reply notification", () => {
     for (const text of [
-      '资料里没有设备编号。\n可以这样问管理员：\n“设备 A 的使用编号是多少？”',
-      '资料里没有设备编号。可以这样问管理员：“设备 A 的使用编号是多少？”',
-      '> “设备 A 的使用编号是多少？”',
-      '**“设备 A 的使用编号是多少？”**',
-      '报告称“A”。可以这样问：“编号是多少？”',
-      '“设备 A 的使用编号是多少？”',
+      'The notes have no device number.\nYou could ask the admin:\n“What is the number of device A?”',
+      'The notes have no device number. You could ask the admin: “What is the number of device A?”',
+      '> “What is the number of device A?”',
+      '**“What is the number of device A?”**',
+      'The report says “A”. You could ask: “What is the number?”',
+      '“What is the number of device A?”',
     ]) {
       for (const waiting of [undefined, text.split("\n").at(-1)]) {
         const reply = { ...agent("a", "needs_reply", 1, "new", null, text), waiting_for: waiting };
@@ -109,19 +109,19 @@ describe("statusLabel / statusLine", () => {
         expect(needsYou({ ...reply, mark: "parked" })).toBe(false);
       }
     }
-    const long = { ...agent("a", "needs_reply", 1, "parked", null, "字".repeat(300)), waiting_for: '“设备 A 的使用编号是多少？”' };
+    const long = { ...agent("a", "needs_reply", 1, "parked", null, "x".repeat(300)), waiting_for: '“What is the number of device A?”' };
     expect(displayKey(long)).toBe("parked");
   });
 
   it("keeps direct requests, outer questions and follow-ups after samples", () => {
     for (const text of [
-      "请回答‘设备 A 的编号是多少？’",
-      '请回答：“编号是多少？”',
-      '请回答共 2 问：“编号是多少？”',
-      '请回答：\n“编号是多少？”',
-      '我应该填「A」还是「B」？',
-      '“设备 A 的编号是多少？”\n你要我继续查吗？',
-      '请回答“设备 A 的编号是多少？”',
+      "Answer ‘What is the number of device A?’",
+      'Answer: “What is the number?”',
+      'Answer 2 questions: “What is the number?”',
+      'Answer:\n“What is the number?”',
+      'Should I fill in “A”, or B?',
+      '“What is the number of device A?”\nShall I keep looking?',
+      'Answer “What is the number of device A?”',
     ]) {
       expect(displayKey(agent("a", "needs_reply", 1, "parked", null, text))).toBe("asked");
     }
@@ -129,14 +129,14 @@ describe("statusLabel / statusLine", () => {
 
   it("keeps a follow-up icon after reading, with only its age beside it", () => {
     for (const mark of ["new", "parked"] as const) {
-      const followup = agent("a", "needs_reply", 1000, mark, null, "接下来选哪一项？");
+      const followup = agent("a", "needs_reply", 1000, mark, null, "Which one next?");
       expect(displayKey(followup, 1180)).toBe("asked");
       expect(statusLine(followup, 1180)).toBe("3m");
       expect(statusHint(displayKey(followup, 1180))).toBe("Open the conversation to answer the follow-up question.");
       expect(needsYou(followup)).toBe(mark === "new");
       expect(displayKey({ ...followup, status: "running" }, 1180)).toBe("running");
       expect(displayKey({ ...followup, status: "idle" }, 1180)).toBe("idle");
-      expect(displayKey({ ...followup, last_message: "已经完成。" }, 1180)).toBe(mark === "new" ? "new" : "parked");
+      expect(displayKey({ ...followup, last_message: "It is done." }, 1180)).toBe(mark === "new" ? "new" : "parked");
     }
   });
 });
@@ -178,29 +178,29 @@ describe("sortAgents", () => {
 
 describe("waitingFor", () => {
   it("says what a waiting agent wants; records without it fall back to the reply's last line", () => {
-    expect(waitingFor({ ...agent("a", "needs_approval", 1), waiting_for: "Bash：npm publish" })).toBe("Bash：npm publish");
+    expect(waitingFor({ ...agent("a", "needs_approval", 1), waiting_for: "Bash: npm publish" })).toBe("Bash: npm publish");
     expect(waitingFor({ ...agent("a", "needs_reply", 1, "new", null, "The previous reply"), waiting_for: "Which database?" })).toBe("Which database?");
-    expect(waitingFor(agent("a", "needs_reply", 1, "new", null, "改好了。\n\n  要合并吗？ \n"))).toBe("要合并吗？");
-    expect(waitingFor(agent("a", "needs_reply", 1, "new", null, "清单：\n- 当前 **4/5 位**，`main` 未动"))).toBe("当前 4/5 位，main 未动");
+    expect(waitingFor(agent("a", "needs_reply", 1, "new", null, "Fixed it.\n\n  Merge it? \n"))).toBe("Merge it?");
+    expect(waitingFor(agent("a", "needs_reply", 1, "new", null, "Checklist:\n- now **4 of 5 done**, `main` untouched"))).toBe("now 4 of 5 done, main untouched");
     // Cut off at the saved length: its last line is wherever the cut fell, not what the agent closed on.
-    expect(waitingFor(agent("a", "needs_reply", 1, "new", null, `${"字".repeat(290)}\n- 棱织收纳包 $2`))).toBe("");
+    expect(waitingFor(agent("a", "needs_reply", 1, "new", null, `${"x".repeat(290)}\n- Woven storage bag $2`))).toBe("");
     expect(waitingFor(agent("a", "needs_approval", 1))).toBe("");
     // A record whose line is a citation, a lone link or a path: the sentence before it, when the saved reply has one.
-    const cited = ':codex-file-citation{path="/Users/example/out/进度.xlsx" artifact_kind="workbook"}';
-    expect(waitingFor({ ...agent("a", "needs_reply", 1, "new", null, `表格已更新。\n\n:${cited}`), waiting_for: cited })).toBe("表格已更新。");
-    expect(waitingFor({ ...agent("a", "needs_reply", 1, "new", null, "字".repeat(300)), waiting_for: "[月活（某站）](https://example.com/a)" })).toBe("");
-    expect(waitingFor(agent("a", "needs_reply", 1, "new", null, "对照写好了。\n\n文件在这里：\n/Users/example/项目/对照.md"))).toBe("对照写好了。");
+    const cited = ':codex-file-citation{path="/Users/example/out/progress.xlsx" artifact_kind="workbook"}';
+    expect(waitingFor({ ...agent("a", "needs_reply", 1, "new", null, `The sheet is updated.\n\n:${cited}`), waiting_for: cited })).toBe("The sheet is updated.");
+    expect(waitingFor({ ...agent("a", "needs_reply", 1, "new", null, "x".repeat(300)), waiting_for: "[Monthly actives (one site)](https://example.com/a)" })).toBe("");
+    expect(waitingFor(agent("a", "needs_reply", 1, "new", null, "The comparison is written.\n\nThe file is here:\n/Users/example/project/compare.md"))).toBe("The comparison is written.");
     expect(waitingFor(agent("a", "needs_reply", 1))).toBe("");
     expect(waitingFor({ ...agent("a", "running", 1), waiting_for: "stale" })).toBe("");
   });
 
   it("a reply is a question when its closing line asks, however long the reply or however it was asked", () => {
-    const long = { ...agent("a", "needs_reply", 1, "new", null, "字".repeat(300)), waiting_for: "要我现在合并吗？" };
+    const long = { ...agent("a", "needs_reply", 1, "new", null, "x".repeat(300)), waiting_for: "Shall I merge now?" };
     expect(viewKey(long)).toBe("asked");
     expect(displayKey({ ...long, mark: "parked" as const }, 5)).toBe("asked");
-    const tool = { ...agent("a", "needs_reply", 1, "new", null, "上一轮做完了。"), waiting_for: "共 2 问：用哪个数据库？" };
+    const tool = { ...agent("a", "needs_reply", 1, "new", null, "The last round is done."), waiting_for: "2 questions: Which database?" };
     expect(viewKey(tool)).toBe("asked");
-    expect(viewKey({ ...agent("a", "needs_reply", 1, "new", null, "要不要推？"), waiting_for: "改动都在 HANDOFF 里。" })).toBe("new");
+    expect(viewKey({ ...agent("a", "needs_reply", 1, "new", null, "Push it?"), waiting_for: "The changes are in HANDOFF." })).toBe("new");
   });
 });
 

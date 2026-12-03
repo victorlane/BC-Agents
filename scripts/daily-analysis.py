@@ -96,7 +96,7 @@ def run_once(args, now):
               "agent": selected["name"], "outcome": "sending"}
     days[key] = record
     save_state(args.state, state)
-    prompt = f"Start the analysis for {key}. Follow the daily analysis brief in this folder for that day and save the report to {args.reports / (key + '.md')}. This is an automatic catch-up run: analyse only that date, and do not regenerate a report that is already complete."
+    prompt = f"Start analysis {key}. Follow the daily analysis brief in this folder for that day and save the report to {args.reports / (key + '.md')}. This is an automatic catch-up run: analyse only that date, and do not regenerate a report that is already complete."
     try:
         sent = subprocess.run([str(args.bca), "tell", selected["name"], "--from", "scheduler", prompt],
                               capture_output=True, text=True, timeout=30)

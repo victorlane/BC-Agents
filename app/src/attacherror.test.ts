@@ -3,16 +3,15 @@ import { attachErrorText, MAX_NOTICES, shellWord, withNotice, workbenchOnlyText 
 
 describe("attachErrorText", () => {
   it("says which conversation lost its session instead of tmux's text", () => {
-    const raw = "\"/opt/homebrew/bin/tmux\" 失败: can't find session: antigravity-2026-11";
-    const english = attachErrorText("antigravity-2026-11", raw);
-    expect(english).toBe("antigravity-2026-11: its terminal session is gone. If it has ended, resume it from the sidebar.");
-    expect(english).not.toMatch(/[一-鿿]/);
-    expect(attachErrorText("a", "会话还未接回")).toContain("session is gone");
-    expect(attachErrorText("a", "会话窗格已经改变，请重新连接")).toBe("a: its terminal moved to another pane; reconnecting.");
+    const raw = "\"/opt/homebrew/bin/tmux\" failed: can't find session: antigravity-2026-11";
+    expect(attachErrorText("antigravity-2026-11", raw)).toBe(
+      "antigravity-2026-11: its terminal session is gone. If it has ended, resume it from the sidebar.",
+    );
+    expect(attachErrorText("a", "The session is not reattached yet")).toContain("session is gone");
+    expect(attachErrorText("a", "The session's pane has changed; reconnect")).toBe("a: its terminal moved to another pane; reconnecting.");
     expect(attachErrorText("a", "boom")).toBe("Couldn't open a's terminal: boom");
-    const unmapped = attachErrorText("a", "\"/opt/homebrew/bin/tmux\" 失败: server exited unexpectedly");
-    expect(unmapped).toBe("Couldn't open a's terminal: \"/opt/homebrew/bin/tmux\" failed: server exited unexpectedly");
-    expect(unmapped).not.toMatch(/[一-鿿]/);
+    const unmapped = "\"/opt/homebrew/bin/tmux\" failed: server exited unexpectedly";
+    expect(attachErrorText("a", unmapped)).toBe(`Couldn't open a's terminal: ${unmapped}`);
   });
 });
 

@@ -912,23 +912,6 @@ pub fn local_utc_offset() -> i64 {
     day_diff * 86_400 + secs(&l) - secs(&u)
 }
 
-/// The user's preferred language tag, e.g. `en-US` (Windows: the user default locale). `None` when unknown.
-pub fn user_locale() -> Option<String> {
-    #[cfg(windows)]
-    {
-        unsafe extern "system" {
-            fn GetUserDefaultLocaleName(name: *mut u16, len: i32) -> i32;
-        }
-        let mut buf = [0u16; 85];
-        // SAFETY: `buf` is ours for its length.
-        let n = unsafe { GetUserDefaultLocaleName(buf.as_mut_ptr(), buf.len() as i32) };
-        (n > 1).then(|| String::from_utf16_lossy(&buf[..n as usize - 1]))
-    }
-    #[cfg(unix)]
-    {
-        std::env::var("LANG").ok().map(|l| l.split('.').next().unwrap_or("").replace('_', "-")).filter(|l| !l.is_empty())
-    }
-}
 
 /// A number naming this user, for per-user folders (Unix uid; Windows has none, so 0).
 pub fn user_id() -> u32 {

@@ -89,17 +89,17 @@ const RANK: Record<ViewKey, number> = {
 function endsOnQuestion(text: string | null): boolean {
   const lines = (text ?? "").trimEnd().split("\n");
   const last = lines.pop() ?? "";
-  const plain = last.replace(/^[*_`~\s]+/, "").replace(/[*_`~\s)）]+$/, "").trim();
+  const plain = last.replace(/^[*_`~\s]+/, "").replace(/[*_`~\s)]+$/, "").trim();
   // A quote alone, or introduced by a colon, is a sample rather than a request.
   // Keep a request before a quote and questions with an outer question mark.
-  const quoted = plain.match(/^(.*)[“「『‘"]([^“”「」『』‘’"\n]*)[”」』’"]$/);
+  const quoted = plain.match(/^(.*)[“‘"]([^“”‘’"\n]*)[”’"]$/);
   if (quoted) {
     const lead = quoted[1].replace(/^[\s>]+/, "").trim();
     const previous = lines.reverse().find((line) => line.trim())?.trim() ?? "";
-    const direct = /^请回答(?:共 \d+ 问)?[:：]?$/.test(lead || previous);
-    return (direct || (!!lead && !/[:：]$/.test(lead))) && /[?？]$/.test(quoted[2]);
+    const direct = /^Answer(?: \d+ questions)?:?$/.test(lead || previous);
+    return (direct || (!!lead && !/:$/.test(lead))) && /\?$/.test(quoted[2]);
   }
-  return /[?？]$/.test(plain);
+  return /\?$/.test(plain);
 }
 
 type Waits = Pick<AgentView, "status" | "mark" | "last_message" | "waiting_for">;
@@ -121,7 +121,7 @@ const SAVED_REPLY_CHARS = 300;
 /** A line that points at something instead of saying something: a Codex directive, a lone link, URL or path, or
  *  the label above such a list. Mirrors `points_elsewhere` in src/hook.rs, for records written before it. */
 const pointsElsewhere = (line: string): boolean =>
-  /^:+[A-Za-z][^{]*\{.*\}$/.test(line) || /^\[[^\]]*\]\([^)]*\)$/.test(line) || /^(https?:\/\/|\/|~\/)\S*$/.test(line) || /[:：]$/.test(line);
+  /^:+[A-Za-z][^{]*\{.*\}$/.test(line) || /^\[[^\]]*\]\([^)]*\)$/.test(line) || /^(https?:\/\/|\/|~\/)\S*$/.test(line) || /:$/.test(line);
 
 /** What a waiting agent wants, in one line; empty when it does not wait or nothing says. */
 export function waitingFor(agent: Pick<AgentView, "status" | "last_message" | "waiting_for">): string {
@@ -143,11 +143,11 @@ const READS = new Set(["Read", "read", "read_file", "Glob", "glob", "Grep", "gre
 const FETCHES = new Set(["WebFetch", "web_fetch", "webfetch", "fetch"]);
 const SEARCHES = new Set(["WebSearch", "web_search", "websearch", "google_web_search"]);
 
-/** An approval in words: `src/hook.rs` records it as "<tool>：<what it touches>" ("Bash：git push", with a full-width colon); this says
+/** An approval in words: `src/hook.rs` records it as "<tool>: <what it touches>" ("Bash: git push"); this says
  *  "Run: git push". Text that is not in that form (Kimi's own wording, older records) is kept as it is. */
 export function approvalSummary(what: string): string {
   const text = what.trim();
-  const split = text.match(/^([A-Za-z_][\w.:-]*)[:：]([\s\S]*)$/);
+  const split = text.match(/^([A-Za-z_][\w.:-]*):([\s\S]*)$/);
   const [tool, detail] = split ? [split[1], split[2].trim()] : /^[A-Za-z_][\w.:-]*$/.test(text) ? [text, ""] : ["", text];
   if (!tool) return detail;
   const command = detail.replace(/^(?:\S*\/)?(?:ba|z)?sh\s+-l?c\s+/, "");

@@ -20,7 +20,6 @@ pub mod find;
 pub mod hindsight;
 pub mod hook;
 pub mod inbox;
-pub mod lang;
 pub mod launch;
 pub mod launch_failure;
 pub mod memory;

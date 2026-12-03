@@ -1,13 +1,12 @@
 
-/** Backend wording of "this conversation has no session to open" (tmux's own, `attachment_target`, `term_attach`);
- *  the core's `app_session` and `tmux::run_command` still word theirs in Chinese. */
-const GONE = ["can't find session", "会话还未接回", "conversation not found"];
-const CHANGED = "会话窗格已经改变";
-const FAILED = " 失败: ";
+/** Backend wording of "this conversation has no session to open" (tmux's own, `app_session`, `attachment_target`,
+ *  `term_attach`). */
+const GONE = ["can't find session", "not reattached yet", "conversation not found"];
+const CHANGED = "pane has changed";
 
 /**
  * What to tell the person when a conversation's terminal could not be opened: which conversation, and what to do,
- * in plain English; not tmux's raw "…/tmux 失败: can't find session: …". Each failure names its conversation,
+ * in plain English; not tmux's raw "\"…/tmux\" failed: can't find session: …". Each failure names its conversation,
  * so several shown at once stay apart.
  */
 /** Starts the backend's error for a conversation left to the terminal workbench, followed by JSON
@@ -49,9 +48,7 @@ export function attachErrorText(name: string, raw: string): string {
   if (raw.includes(CHANGED)) {
     return `${name}: its terminal moved to another pane; reconnecting.`;
   }
-  // tmux's own errors come wrapped as `"…/tmux" 失败: <tmux's English>` (`tmux::run_command`).
-  const english = raw.replaceAll(FAILED, " failed: ");
-  return `Couldn't open ${name}'s terminal: ${english}`;
+  return `Couldn't open ${name}'s terminal: ${raw}`;
 }
 
 /** A notice on screen: its text, and the id that tells two notices with the same text apart in time. */

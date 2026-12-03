@@ -107,7 +107,7 @@ Conversation search, quotas and process usage live in the same window. The rest 
 | Record Git worktree handoffs or restore an exited session | [`workspace` / `resume`](docs/WORKSPACES.md) |
 | Use Bailian Token Plan with Qwen Code | [Qwen setup](docs/QWEN.md), requiring your own Qwen CLI and key |
 | Use a Step Plan subscription with StepFun | [StepFun setup](docs/STEPFUN.md), with Node/Pi and your own key |
-| Add an animal companion | Click “＋” next to My Bots in the sidebar. Choose a companion, or use Random Animal before deciding whether to add it |
+| Add an animal companion | Click “+” next to My Bots in the sidebar. Choose a companion, or use Random Animal before deciding whether to add it |
 
 </details>
 

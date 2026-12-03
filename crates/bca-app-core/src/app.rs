@@ -70,12 +70,6 @@ impl AppCore {
                 eprintln!("bca-app: qualified the psmux ids of {fixed} conversation(s)");
             }
         }
-        // Recorded for the CLI and the agents' hooks, which follow the system when no language is chosen.
-        if let Some(tag) = crate::preferred_language()
-            && let Err(e) = bca::lang::save_system_language(&cfg.home, &tag)
-        {
-            eprintln!("bca-app: system language not recorded: {e}");
-        }
         // Read before the window can start an agent: one new session and the tmux server no longer looks gone.
         let power = Arc::new(Power::new(&cfg.home));
         Self::with_config(cfg, power)

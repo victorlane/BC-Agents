@@ -53,7 +53,7 @@ describe("Waiting for you order", () => {
 
 describe("one line on what happened", () => {
   it("says what an approval is for in words", () => {
-    expect(approvalSummary("Bash：git push origin main")).toBe("Run: git push origin main");
+    expect(approvalSummary("Bash: git push origin main")).toBe("Run: git push origin main");
     expect(approvalSummary("shell: bash -lc npm publish")).toBe("Run: npm publish");
     expect(approvalSummary("exec_command: /bin/zsh -lc 'rm -rf build'")).toBe("Run: 'rm -rf build'");
     expect(approvalSummary("Edit: config.toml")).toBe("Edit: config.toml");

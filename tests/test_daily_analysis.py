@@ -59,7 +59,7 @@ else:
     def test_oldest_gap_then_next_date_only_after_report(self):
         event = self.check()
         self.assertEqual((event["action"], event["day"]), ("sent", "2026-11-15"))
-        self.assertIn("开始分析 2026-11-15", self.tells()[0][-1])
+        self.assertIn("Start analysis 2026-11-15", self.tells()[0][-1])
         self.assertEqual(self.check(5)["action"], "cooldown")
         self.conversations("running")
         self.report("2026-11-15")

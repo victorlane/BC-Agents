@@ -114,7 +114,7 @@ fn context(output: &str) -> String {
 #[test]
 fn a_conversation_in_a_task_without_a_goal_is_asked_to_draft_it() {
     let path = home("task-empty", "claude", None);
-    let file = put_in_task(&path, Some("# 终点\n\n\n# 重点\n\n\n# 清单\n\n\n# 记录\n\n"));
+    let file = put_in_task(&path, Some("# Goal\n\n\n# Focus\n\n\n# Checklist\n\n\n# Notes\n\n"));
     let text = context(&hook(&path, "claude", "SessionStart", json!({"session_id":"s-1","source":"startup"})));
     assert!(text.contains("computer guide"), "{text}");
     assert!(text.contains("the task \"Job search\"") && text.contains(&file.display().to_string()), "{text}");
@@ -124,7 +124,7 @@ fn a_conversation_in_a_task_without_a_goal_is_asked_to_draft_it() {
 #[test]
 fn a_conversation_in_a_task_with_a_goal_is_told_to_read_and_tick_it() {
     let path = home("task-written", "codex", None);
-    let file = put_in_task(&path, Some("# 终点\nGet an offer\n\n# 清单\n- [ ] Apply to ten companies\n"));
+    let file = put_in_task(&path, Some("# Goal\nGet an offer\n\n# Checklist\n- [ ] Apply to ten companies\n"));
     let text = context(&hook(&path, "codex", "SessionStart", json!({"session_id":"s-1"})));
     assert!(text.contains(&file.display().to_string()) && text.contains("- [x]"), "{text}");
     assert!(text.contains("`agent`"), "the conversation learns its own name for @ marks: {text}");

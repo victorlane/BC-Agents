@@ -49,13 +49,3 @@ pub use app::AppCore;
 pub use config::Config;
 pub use events::{Event, EventBus};
 
-/// The system's preferred language tag (e.g. `en-US`), recorded for the CLI and the agents' hooks.
-#[cfg(target_os = "macos")]
-pub fn preferred_language() -> Option<String> {
-    objc2_foundation::NSLocale::preferredLanguages().firstObject().map(|l| l.to_string())
-}
-
-#[cfg(not(target_os = "macos"))]
-pub fn preferred_language() -> Option<String> {
-    bca::platform::user_locale()
-}

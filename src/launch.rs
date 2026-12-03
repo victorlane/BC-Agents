@@ -783,9 +783,8 @@ mod tests {
         std::fs::create_dir_all(&home).unwrap();
         let path = home.join("settings.json");
         type Writer<'a> = &'a dyn Fn() -> Result<(), String>;
-        let writers: [(&str, Writer); 5] = [
-            ("language en", &|| crate::lang::save_choice(&home, crate::lang::Choice::English)),
-            ("language follows the Mac", &|| crate::lang::save_choice(&home, crate::lang::Choice::Mac)),
+        let writers: [(&str, Writer); 4] = [
+            ("memory", &|| save_setting_in(&path, "memory", json!({"enabled": true}))),
             ("permissions", &|| save_permissions_in(&path, Permissions::Bypass)),
             ("guide_done", &|| save_setting_in(&path, "guide_done", json!(true))),
             ("remove", &|| remove_setting_in(&path, ASK_KEY)),
@@ -824,11 +823,11 @@ mod tests {
             std::fs::write(&path, r#"{"other": 1}"#).unwrap();
             let start = std::sync::Barrier::new(3);
             std::thread::scope(|s| {
-                s.spawn(|| { start.wait(); crate::lang::save_choice(&home, crate::lang::Choice::English).unwrap() });
+                s.spawn(|| { start.wait(); save_setting_in(&path, "memory", json!({"enabled": true})).unwrap() });
                 s.spawn(|| { start.wait(); save_permissions_in(&path, Permissions::Bypass).unwrap() });
                 s.spawn(|| { start.wait(); save_setting_in(&path, "guide_done", json!(true)).unwrap() });
             });
-            assert_eq!(settings(&home), json!({"other": 1, "language": "en", "agent_permissions": "bypass", "guide_done": true}), "round {round}");
+            assert_eq!(settings(&home), json!({"other": 1, "memory": {"enabled": true}, "agent_permissions": "bypass", "guide_done": true}), "round {round}");
         }
         std::fs::remove_file(&path).unwrap();
         assert!(home.join(".settings.lock").is_file());

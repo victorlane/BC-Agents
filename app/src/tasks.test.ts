@@ -162,9 +162,9 @@ describe("waitingList", () => {
 
   it("keeps read questions from any local agent while excluding read completions and sample questions", () => {
     for (const kind of ["codex", "claude", "kimi"]) {
-      const question = { ...agent("a1", "needs_reply", 30, "parked"), kind, waiting_for: "请回答“要用哪份？”" };
+      const question = { ...agent("a1", "needs_reply", 30, "parked"), kind, waiting_for: "Answer “Which copy should I use?”" };
       const completed = { ...agent("a2", "needs_reply", 1, "parked"), kind, last_message: "Done." };
-      const example = { ...agent("b1", "needs_reply", 1, "parked"), kind, last_message: "可以这样问：\n“设备编号是多少？”" };
+      const example = { ...agent("b1", "needs_reply", 1, "parked"), kind, last_message: "You could ask:\n“What is the device number?”" };
       expect(waitingList(tasks, [example, completed, question]).map(w => w.agent.name)).toEqual(["a1"]);
     }
   });
