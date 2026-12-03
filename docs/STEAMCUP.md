@@ -2,6 +2,8 @@
 
 The cup in the bottom-right corner offers: normal sleep, stay awake but let the display sleep, keep the display on, and a duration of indefinitely, 30 minutes, or 1/2/4/8 hours. Picking a duration starts keeping the Mac awake immediately; switching the display mode keeps the original end time. Normal sleep, the timer running out, or quitting BC Agents releases the hold.
 
+In the native app the same choices are in Settings (⌘,) under Keep Awake and Run with the Lid Closed; the cup menu keeps the modes and timers and links to them.
+
 With "Keep running with the lid closed" checked, the Mac keeps working with the lid shut. The first time, when the permission is missing, confirm in the same menu, then enter your password in the macOS prompt yourself. The new rule allows exactly two fixed commands: `pmset -a disablesleep 1` and `0`. If this Mac already grants both, they are reused. The authorization script writes `/etc/sudoers.d/bca-steamcup` and leaves the old Steamcup rule alone.
 
 On battery at 10% or less, or when macOS reports serious/critical thermal state, lid mode pauses within 15 seconds. A low-battery pause resumes when power is connected; a thermal pause resumes when the temperature returns to normal. The ordinary display/idle hold keeps following its option.

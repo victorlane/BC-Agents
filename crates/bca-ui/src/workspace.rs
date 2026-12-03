@@ -425,7 +425,7 @@ impl Workspace {
                 page.into()
             }
             PageKind::Settings => {
-                let page = cx.new(|_| crate::preferences::SettingsPage::new(core, self.updater.clone()));
+                let page = cx.new(|cx| crate::preferences::SettingsPage::new(core, self.updater.clone(), cx));
                 cx.subscribe_in(&page, window, |ws, _, e, window, cx| ws.on_page_event(e, window, cx)).detach();
                 page.into()
             }
@@ -1309,7 +1309,14 @@ impl Workspace {
                     .item(timer("For 1 Hour", Some(60)))
                     .item(timer("For 2 Hours", Some(120)))
                     .item(timer("For 4 Hours", Some(240)))
+                    .item(timer("For 8 Hours", Some(480)))
                     .item(timer("Indefinitely", None))
+                    .when(cfg!(target_os = "macos"), |menu| {
+                        let this = this.clone();
+                        menu.item(PopupMenuItem::separator()).item(PopupMenuItem::new("Run with the Lid Closed…").on_click(move |_, window, cx| {
+                            let _ = this.update(cx, |ws, cx| ws.open_page(PageKind::Settings, window, cx));
+                        }))
+                    })
             });
         h_flex()
             .h(px(28.))

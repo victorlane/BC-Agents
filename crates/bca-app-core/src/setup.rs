@@ -115,18 +115,24 @@ fn cli_json(bin: &str, args: &[&str]) -> Option<serde_json::Value> {
 /// the helper in the background for a moment to read its permissions, so this is asked only while the checklist is
 /// open.
 pub fn setup_extras(cfg: &Config) -> Extras {
-    let bin = cfg.bca_bin.as_str();
-    {
-        let browser = cli_json(bin, &["browser", "doctor", "--json"]).is_some_and(|v| v["result"]["installed"] == true);
-        // Computer Use is a macOS helper; on Windows the checklist leaves the row out ("missing").
-        let computer = if cfg!(windows) { None } else { cli_json(bin, &["computer", "doctor", "--json"]) };
-        let computer = match computer {
-            Some(v) if v["ok"] == true => "ready",
-            Some(v) if v["result"]["installed"] == true => "permissions",
-            Some(v) if v["result"]["nextStep"].as_str().is_some_and(|s| s.contains("bca computer install")) => "install",
-            _ => "missing",
-        };
-        Extras { browser, computer: computer.into() }
+    let browser = cli_json(&cfg.bca_bin, &["browser", "doctor", "--json"]).is_some_and(|v| v["result"]["installed"] == true);
+    Extras { browser, computer: computer_status(cfg).into() }
+}
+
+/// How far Computer Use is set up (`bca computer doctor`): `ready`, `permissions`, `install` or `missing` (see
+/// [`Extras::computer`]). Computer Use is a macOS helper; on Windows it is always `missing`.
+pub fn computer_status(cfg: &Config) -> &'static str {
+    let doctor = if cfg!(windows) { None } else { cli_json(&cfg.bca_bin, &["computer", "doctor", "--json"]) };
+    doctor.as_ref().map_or("missing", computer_state)
+}
+
+/// Reads `bca computer doctor --json`.
+fn computer_state(doctor: &serde_json::Value) -> &'static str {
+    match doctor {
+        v if v["ok"] == true => "ready",
+        v if v["result"]["installed"] == true => "permissions",
+        v if v["result"]["nextStep"].as_str().is_some_and(|s| s.contains("bca computer install")) => "install",
+        _ => "missing",
     }
 }
 
@@ -180,6 +186,15 @@ mod tests {
         assert_eq!(terminal_command(&found, "", "browser", "/s", true).as_deref(), Some("'/s' node install && '/s' browser install"));
         assert_eq!(terminal_command(&found, "", "node", "/s", true).as_deref(), Some("'/s' node install"));
         assert_eq!(terminal_command(&found, "", "node-update", "/s", false).as_deref(), Some("'/s' node update"));
+    }
+
+    #[test]
+    fn computer_use_state_comes_from_the_doctor() {
+        use serde_json::json;
+        assert_eq!(computer_state(&json!({"ok": true, "result": {"installed": true}})), "ready");
+        assert_eq!(computer_state(&json!({"ok": false, "result": {"installed": true}})), "permissions");
+        assert_eq!(computer_state(&json!({"ok": false, "result": {"installed": false, "nextStep": "Run bca computer install"}})), "install");
+        assert_eq!(computer_state(&json!({"ok": false, "result": {"installed": false, "nextStep": "Build the helper"}})), "missing");
     }
 
     #[test]

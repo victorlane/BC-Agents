@@ -7,6 +7,7 @@ mod attention;
 mod bots;
 mod findprojects;
 mod instance;
+mod keepawake;
 mod machines;
 mod memory;
 mod menu;
