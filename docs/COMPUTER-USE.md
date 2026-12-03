@@ -1,6 +1,6 @@
 # BC Agents Computer Use
 
-Lets Claude Code, Codex, Kimi and other agents in BC Agents view and operate windows on this Mac through `bca computer`. Supports macOS 14+ and runs without Orca. First use requires granting Accessibility and Screen Recording to **BC Agents Computer Use**.
+Lets Claude Code, Codex, Kimi and other agents in BC Agents view and operate windows on this computer through `bca computer`. Supports macOS 14+ and Windows 10/11, and runs without Orca. On macOS, first use requires granting Accessibility and Screen Recording to **BC Agents Computer Use**; on Windows nothing is installed or granted (see [Windows](#windows)).
 
 ## One shared guide
 
@@ -17,7 +17,19 @@ Claude and Codex sessions created by BC Agents automatically get a short pointer
 
 Screenshots are still returned as local paths. The calling agent must open `result.screenshot.path` with its own image tool; the file existing or the path being returned does not mean the model has seen the image, and this round adds no automatic image feedback.
 
-## Install and permissions
+## Windows
+
+On Windows `bca computer` answers the same commands with the same JSON, in its own process: there is no helper app, no install step and no permission to grant (`doctor` reports ready, `install` and `permissions` only say so).
+
+- Apps are named by their program: `notepad`, `Code`, `chrome.exe`, a full path, or `pid:1234` (`list-apps` shows `name`, `pid` and `path`; `bundleId` is null). Window IDs are window handles.
+- The element tree comes from UI Automation's control view, written in the macOS tree's words (`button`, `text field`, `check box`, `link`, `standard window`; panes and groups are `container`), so `--role`, `--match`, `--within` and the waits work unchanged. Traits: `selected`, `checked`, `expanded`, `disabled`, `settable`; secondary actions: `expand`, `collapse`, `scroll up`/`scroll down` (also `toggle`, `select`, `press`).
+- Screenshots: the window drawn by itself (`PrintWindow`), also when covered, PNG only (`--screenshot-format jpeg` reports the screenshot as failed), scaled down by `--screenshot-scale` / `--screenshot-max-edge`. A minimized window has no screenshot. Coordinates and screenshots use the window's physical pixels, so `scaleX`/`scaleY` work as on macOS.
+- Background (no foreground, no pointer, no clipboard): reads; `click` by element runs the element's own action (Invoke, Toggle, Select, Expand/Collapse), otherwise the button messages are posted to the child window under the point; `set-value` (ValuePattern); `type-text` and single keys posted to the window's focused control; `scroll` (ScrollPattern on the element or the nearest ancestor that scrolls). Some apps (browsers, many WinUI apps) ignore posted input: use an element action, `set-value`, or the foreground.
+- Foreground, only through the [idle gate](#not-interrupting-the-user): `--restore-window` brings the window forward with `SendInput` and afterwards hands back the previous window and pointer (`result.foregroundRestore`); key combinations with modifiers (`hotkey CmdOrCtrl+A`, where Cmd is Ctrl) and `drag` need it, and refuse with `foreground_required` without it. `paste-text` uses the clipboard and restores its previous text.
+- Not on Windows yet: `type-text --element-index` (`typeTextElement:false`), tree diffs (an action's read-back is the full tree), element frames, and menus/dialogs as separate surfaces.
+- Each `bca computer` call is its own process, so an element index is checked against the session's last read of that window (`~/.bca/computer/win-snapshots/`): a changed element is refused with `element_not_found`, never guessed.
+
+## Install and permissions (macOS)
 
 Download build: the released BC Agents.app carries the helper (`Contents/Resources/helpers/`). Clicking "Set up" for computer use in "Readiness…", or running any `bca computer` command for the first time (`bca computer install` does only this step), verifies its signature and puts it at `~/Applications/BC Agents Computer Use.app`; an existing install is left alone. Then run `bca computer permissions` (or "Authorize" in "Readiness") and grant access yourself in System Settings.
 

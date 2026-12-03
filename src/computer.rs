@@ -1,16 +1,19 @@
-//! CLI boundary for BC Agents' independent macOS computer-use helper.
+//! CLI boundary for BC Agents' computer use: the independent macOS helper, or on Windows the in-process provider
+//! (`win`), which answers the same requests in the same JSON.
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::io::Read;
 
 #[cfg(target_os = "macos")]
 mod runtime;
+#[cfg(windows)]
+mod win;
 mod guide;
 mod observation;
 pub(crate) mod foreground;
 
 
-pub const HELP: &str = "bca computer — operate windows on this Mac, without Orca
+pub const HELP: &str = "bca computer — operate windows on this computer (macOS or Windows), without Orca
 
   doctor [--json]               check the helper, its signature and system permissions; opens no permission prompt
   guide [--json]
@@ -46,7 +49,9 @@ they run only once the person has not touched keyboard or mouse for 10 seconds: 
 A middle step of a multi-step foreground flow may add --keep-foreground to keep the foreground for now (the mouse is still restored).
 BCA_COMPUTER_FOREGROUND=never or \"computer_foreground\": \"never\" in settings.json forbids the foreground entirely;
 BCA_COMPUTER_IDLE_SECONDS / \"computer_idle_seconds\" sets the idle seconds.
-On first use run permissions, and the person grants BC Agents Computer Use access in System Settings.";
+On first use run permissions, and the person grants BC Agents Computer Use access in System Settings.
+On Windows nothing is installed or granted; apps are named by their program (notepad, pid:1234). Background clicks and
+keys are posted to the window; key combinations and drags need --restore-window there.";
 
 pub fn run(args: &[String]) -> Result<(), String> {
     if args.is_empty() || matches!(args[0].as_str(), "help" | "--help" | "-h") {
@@ -84,8 +89,35 @@ pub fn run(args: &[String]) -> Result<(), String> {
         if response["ok"] == false { return Err("The action did not complete; see error above".into()); }
         Ok(())
     }
-    #[cfg(not(target_os = "macos"))]
-    Err("computer use only supports macOS for now".into())
+    #[cfg(windows)]
+    {
+        match args[0].as_str() {
+            "doctor" => {
+                if !args[1..].iter().all(|arg| arg == "--json") { return Err("computer doctor only takes --json".into()); }
+                println!("{}", serde_json::to_string_pretty(&win::doctor()).map_err(|e| e.to_string())?);
+                return Ok(());
+            }
+            "install" => {
+                println!("{}", serde_json::to_string_pretty(&json!({"ok":true,"result":{"installed":"built_in",
+                    "nextStep":"Nothing to install on Windows; bca computer doctor"}})).map_err(|e| e.to_string())?);
+                return Ok(());
+            }
+            "permissions" => {
+                println!("Windows needs no permission for computer use; bca computer doctor reports ready.");
+                return Ok(());
+            }
+            _ => {}
+        }
+        let namespace = std::env::var("BCA_ID").unwrap_or_else(|_| "default".into());
+        let r = request(args, &namespace)?;
+        let gate = foreground::Gate::from_environment(win::home()?)?;
+        let response = observation::execute_gated(r, &gate, win::call)?;
+        println!("{}", serde_json::to_string_pretty(&response).map_err(|e| e.to_string())?);
+        if response["ok"] == false { return Err("The action did not complete; see error above".into()); }
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    Err("computer use supports macOS and Windows".into())
 }
 
 pub fn request(args: &[String], namespace: &str) -> Result<Value, String> {

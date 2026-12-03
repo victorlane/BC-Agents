@@ -17,8 +17,14 @@ ureq = { version = "3", features = ["json"] }
 
 # Windows Hello for master sign-offs (platform::confirm_device_owner); already in the tree through the native app.
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = ["Security_Credentials_UI", "Win32_System_Console", "Win32_System_WinRT"] }
+windows = { version = "0.62", features = ["Security_Credentials_UI", "Win32_System_Console", "Win32_System_WinRT",
+    # Computer Use (src/computer/win.rs): UI Automation, windows, screenshots, input, the clipboard.
+    "Win32_UI_Accessibility", "Win32_System_Com", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm",
+    "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Threading", "Win32_System_DataExchange", "Win32_System_Memory",
+    "Win32_Storage_Xps", "Win32_UI_HiDpi", "Win32_System_SystemInformation"] }
 windows-future = "0.3"
+# Computer Use screenshots as PNG; already in the tree.
+flate2 = "1"
 
 # Compiles the macOS LocalAuthentication prompt (src/sign_auth.m).
 [build-dependencies]
