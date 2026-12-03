@@ -528,7 +528,10 @@ fn inputs(home: &Path, name: &str) -> Res<Vec<(PathBuf, Input)>> {
     let mut found = Vec::new();
     for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
         let p = entry.map_err(|e| e.to_string())?.path();
-        if p.extension().is_some_and(|e| e == "json") {
+        // Hidden files are not messages: macOS writes `._*` sidecars beside files on some volumes, and reading one
+        // as a message failed the whole scan, stalling delivery.
+        let hidden = p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with('.'));
+        if !hidden && p.extension().is_some_and(|e| e == "json") {
             found.push((p.clone(), read(&p)?));
         }
     }
@@ -967,6 +970,18 @@ pub fn acknowledge(home: &Path, agent: &Agent, prompt: &str) -> Res<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hidden_sidecar_is_not_read_as_a_message() {
+        let home = std::env::temp_dir().join(format!("bca-inbox-hidden-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let dir = directory(&home, "claude-a").unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        // What macOS writes beside a file on some volumes: not JSON at all.
+        std::fs::write(dir.join("._ask-1.json"), [0u8, 5, 22, 7, 0, 2]).unwrap();
+        assert!(inputs(&home, "claude-a").unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&home);
+    }
 
     #[test]
     fn an_inbox_is_always_a_folder_inside_inbox() {
