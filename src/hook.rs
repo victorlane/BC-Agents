@@ -306,6 +306,11 @@ fn handle(kind: &str, event: &str) -> Res<()> {
     }
     if updated.status != agent.status {
         announce_status(updated.status)?;
+        // A turn ended: keep what the conversation needs to continue elsewhere (`checkpoint`).
+        let stopped = matches!(updated.status, crate::status::Status::Idle | crate::status::Status::NeedsReply | crate::status::Status::NeedsApproval);
+        if stopped && agent.status == crate::status::Status::Running && crate::checkpoint::due(&agent::bca_home(), &name) {
+            crate::checkpoint::spawn_save(&name);
+        }
     }
     if let Some(context) = guide_context(kind, event, &name, &agent, &input)? {
         writeln!(std::io::stdout().lock(), "{context}").map_err(|e| format!("Writing the guide context failed: {e}"))?;

@@ -72,7 +72,7 @@ fn wants_help(args: &[String]) -> bool {
 /// Commands that work on the desktop app's conversations and settings. They choose its home before anything else,
 /// in particular before any text is put into a language: `bca::lang` decides once, from the home in effect, so
 /// the app's own language choice counts.
-const APP_COMMANDS: [&str; 9] = ["agents", "status", "tell", "resume", "inbox", "ask", "reply", "read", "remote"];
+const APP_COMMANDS: [&str; 10] = ["agents", "status", "tell", "resume", "inbox", "ask", "reply", "read", "remote", "checkpoint"];
 
 /// Picks the home for this run, once, at the real entry point (it sets environment variables, which is only safe
 /// while the process is single-threaded; `dispatch` itself never does, so tests can call it). App commands use the
@@ -114,6 +114,7 @@ fn dispatch(args: &[String]) -> Result<(), String> {
         Some("stepfun") => bca::stepfun::run(&args[1..]),
         Some("qwen") => bca::qwen::run(&args[1..]),
         Some("workspace") => bca::workspace::run(&args[1..]),
+        Some("checkpoint") => bca::checkpoint::run(&args[1..]),
         Some("tally") => commands::cmd_tally(),
         Some("act") => commands::cmd_act(&args[1..]),
         Some("status") => {

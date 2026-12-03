@@ -152,6 +152,49 @@ fn tempdir(home: &Path, name: &str) -> Res<PathBuf> {
     Ok(dir)
 }
 
+/// Seconds between checkpoints of one agent: a turn ending sooner after the last one does not take another.
+const MIN_GAP: u64 = 120;
+
+/// Whether `agent` is due a checkpoint: none yet, or the last one is older than [`MIN_GAP`].
+pub fn due(home: &Path, agent: &str) -> bool {
+    std::fs::read(dir(home, agent).join("meta.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Meta>(&bytes).ok())
+        .is_none_or(|meta| now().saturating_sub(meta.created) >= MIN_GAP)
+}
+
+/// Takes a checkpoint of `agent` in a process of its own, so the hook that asks returns at once.
+pub fn spawn_save(agent: &str) {
+    let Ok(exe) = std::env::current_exe() else { return };
+    let mut command = crate::platform::command(exe);
+    command.args(["checkpoint", "save", agent]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    crate::platform::own_process_group(&mut command);
+    if let Ok(mut child) = command.spawn() {
+        // Reaped by whoever waits; a hook process exits first and leaves it to the system.
+        std::thread::spawn(move || child.wait());
+    }
+}
+
+/// `bca checkpoint save NAME`: saves a checkpoint of the agent NAME (the hook runs this when a turn ends).
+/// `bca checkpoint restore DIR CHECKOUT`: restores the checkpoint in DIR into CHECKOUT and prints the folder and
+/// session to resume.
+pub fn run(args: &[String]) -> Res<()> {
+    match args {
+        [cmd, name] if cmd == "save" => {
+            let agent = crate::agent::load(name)?.ok_or_else(|| format!("No agent named {name}"))?;
+            let meta = save(&crate::agent::bca_home(), &crate::platform::home_dir(), &agent)?;
+            println!("{}", serde_json::to_string(&meta).map_err(|e| e.to_string())?);
+            Ok(())
+        }
+        [cmd, checkpoint, checkout] if cmd == "restore" => {
+            let restored = restore(Path::new(checkpoint), Path::new(checkout), &crate::platform::home_dir())?;
+            println!("{}", serde_json::json!({"cwd": restored.cwd, "session_id": restored.session_id}));
+            Ok(())
+        }
+        _ => Err("Usage: bca checkpoint save NAME | bca checkpoint restore DIR CHECKOUT".into()),
+    }
+}
+
 /// What a restore made: the folder to start the agent in, and the session to resume there.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Restored {
@@ -268,6 +311,23 @@ mod tests {
         let text = std::fs::read_to_string(moved).unwrap();
         assert!(text.contains(restored.cwd.to_str().unwrap()) && !text.contains(&format!("\"{}\"", here.display())), "{text}");
         assert!(restore(&dir(&home, "claude-proj"), &there, &user_b).is_err(), "never over an earlier resume");
+    }
+
+    #[test]
+    fn a_checkpoint_is_due_once_the_last_is_two_minutes_old() {
+        let root = temp("due");
+        let home = root.join("bca");
+        assert!(due(&home, "a"), "none yet");
+        let mut meta = Meta {
+            agent: "a".into(), kind: Kind::Claude, session_id: None, model: None, effort: None, cwd: "/p".into(),
+            origin: None, branch: None, head: "h".into(), commit: "c".into(), base: None, created: now(),
+        };
+        std::fs::create_dir_all(dir(&home, "a")).unwrap();
+        std::fs::write(dir(&home, "a").join("meta.json"), serde_json::to_vec(&meta).unwrap()).unwrap();
+        assert!(!due(&home, "a"), "just taken");
+        meta.created -= MIN_GAP;
+        std::fs::write(dir(&home, "a").join("meta.json"), serde_json::to_vec(&meta).unwrap()).unwrap();
+        assert!(due(&home, "a"));
     }
 
     #[test]
