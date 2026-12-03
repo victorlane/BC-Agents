@@ -43,6 +43,7 @@ fn run(agent: &str, parallel: u32) -> Run {
         pr: None,
         error: None,
         resumed: Default::default(),
+        plain: false,
         lead: None,
     }
 }
@@ -354,4 +355,17 @@ fn a_lead_run_takes_sub_goals_over_time_and_never_finishes_by_itself() {
     assert_eq!(starts(&next(&mut r, &world(1006, &[]))), vec!["b"], "a dependency already done");
     apply(&mut r, Event::User(Action::Stop), 1007).unwrap();
     assert!(apply(&mut r, Event::User(Action::Add { item: item("c", &[], None) }), 1008).is_err());
+}
+
+#[test]
+fn a_plain_folder_run_starts_without_a_run_branch() {
+    let mut r = run("claude", 1);
+    r.plain = true;
+    apply(&mut r, Event::PlanRead(Ok(Plan { subgoals: vec![item("a", &[], None), item("b", &[], None)], check: None })), 1000).unwrap();
+    apply(&mut r, Event::User(Action::Run), 1000).unwrap();
+    let effects = next(&mut r, &world(1000, &[]));
+    assert!(!effects.contains(&Effect::CreateRunBranch), "{effects:?}");
+    assert_eq!(starts(&effects), ["a"], "one at a time in the shared folder");
+    apply(&mut r, Event::Started { id: "a".into(), agent: "claude-a".into(), branch: None, worktree: None }, 1000).unwrap();
+    assert_eq!(state(&r, "a"), SubState::Working);
 }

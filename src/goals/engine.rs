@@ -225,6 +225,10 @@ pub struct Run {
     /// ([`Action::Add`]) over days, and the run never finishes by itself; its blocked sub-goals go to the Lead.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lead: Option<String>,
+    /// The project folder is not in Git (or has no commit): no run branch, worktrees, merges or pull request; each
+    /// sub-goal works in the folder itself, one at a time, and is done when its goal (and check) is met.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub plain: bool,
 }
 
 /// What the user can do to a run.
@@ -877,7 +881,7 @@ pub fn next(run: &mut Run, world: &World) -> Vec<Effect> {
             }
         }
         RunState::Running => {
-            if run.run_branch.is_none() {
+            if run.run_branch.is_none() && !run.plain {
                 if run.branch_job.is_none() || stale(run.branch_job) {
                     run.branch_job = Some(now);
                     effects.push(Effect::CreateRunBranch);

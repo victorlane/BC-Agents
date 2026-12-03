@@ -547,7 +547,7 @@ pub fn project_root(cwd: &Path) -> PathBuf {
         .ok()
         .map(PathBuf::from)
         .and_then(|common| common.parent().map(Path::to_path_buf))
-        .unwrap_or_else(|| cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf()))
+        .unwrap_or_else(|| crate::platform::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf()))
 }
 
 /// `bca-<folder name>-<8 hex of the path's SHA-256>`: readable in Hindsight's UI, distinct for two folders with the
@@ -814,6 +814,6 @@ mod tests {
         assert_eq!(project_root(&repo.join(".git")).file_name(), main.file_name());
         let plain = root.join("plain");
         std::fs::create_dir_all(&plain).unwrap();
-        assert_eq!(project_root(&plain), plain.canonicalize().unwrap());
+        assert_eq!(project_root(&plain), crate::platform::canonicalize(&plain).unwrap());
     }
 }

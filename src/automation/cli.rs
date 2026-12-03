@@ -152,7 +152,7 @@ fn trigger_text(value: &str, project: &str) -> Res<String> {
 }
 
 fn canonical(dir: &str) -> Res<String> {
-    PathBuf::from(dir).canonicalize().map(|p| p.to_string_lossy().into_owned()).map_err(|e| format!("{dir} is not usable: {e}"))
+    crate::platform::canonicalize(dir).map(|p| p.to_string_lossy().into_owned()).map_err(|e| format!("{dir} is not usable: {e}"))
 }
 
 fn print_json(value: &impl serde::Serialize) -> Res<()> {

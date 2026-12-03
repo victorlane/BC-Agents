@@ -765,7 +765,7 @@ pub fn daily_pick(reports: &DailyReports, yesterday: i64, reported: &dyn Fn(&str
 pub fn resolve<'a>(home: &Path, wanted: &str, records: &'a [Agent], runs: &[Run]) -> Res<&'a Agent> {
     let wanted = wanted.trim();
     let in_dir = |folder: &str| {
-        let dir = home.join(folder).canonicalize().ok().map(|d| d.to_string_lossy().into_owned());
+        let dir = crate::platform::canonicalize(home.join(folder)).ok().map(|d| d.to_string_lossy().into_owned());
         let mut found: Vec<&Agent> = records.iter().filter(|a| Some(&a.cwd) == dir.as_ref()).collect();
         found.sort_by_key(|a| (a.status == Status::Exited, std::cmp::Reverse(a.created_at)));
         found.first().copied()

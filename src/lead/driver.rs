@@ -43,9 +43,8 @@ pub fn create(home: &Path, new: &NewLead) -> Res<String> {
     if !matches!(Kind::of_command(&agent), Kind::Claude | Kind::Codex) {
         return Err("A Lead runs on Claude Code or Codex (BC Agents delivers its messages through their input).".into());
     }
-    let project = new.project.canonicalize().map_err(|e| format!("Project folder {} unusable: {e}", new.project.display()))?;
-    crate::workspace::value(&project, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])
-        .map_err(|_| format!("{} is not in a Git repository with a commit; a Lead needs one.", project.display()))?;
+    let project = crate::platform::canonicalize(&new.project).map_err(|e| format!("Project folder {} unusable: {e}", new.project.display()))?;
+    // A folder outside Git works too: its workers then take turns in the folder itself (`goals::Run::plain`).
     let now = now_secs();
     let title = goals::engine::one_line(goal.lines().next().unwrap_or(goal), 60);
     let slug = crate::branch::slug(&title.chars().take(30).collect::<String>());
@@ -454,7 +453,7 @@ pub fn open_pr(cfg: &Config, id: &str, title: Option<&str>) -> Res<String> {
 /// its workers') and goes into the Lead's base or `main`/`master`, the Lead's approval to merge there; `Ok(None)` when
 /// no Lead is concerned; an error when the approval is missing.
 pub fn merge_gate(home: &Path, caller: Option<&str>, root: &Path, base: &str) -> Res<Option<(String, String)>> {
-    let same = |a: &Path, b: &str| a.canonicalize().ok() == Path::new(b).canonicalize().ok();
+    let same = |a: &Path, b: &str| crate::platform::canonicalize(a).ok() == crate::platform::canonicalize(b).ok();
     let id = caller.and_then(|c| store::lead_of_agent(home, c)).or_else(|| {
         goals::store::list(home).into_iter().filter(|r| r.lead.is_some()).find(|r| r.subgoals.iter().any(|s| s.worktree.as_deref().is_some_and(|w| same(root, w)))).and_then(|r| r.lead)
     });
@@ -479,7 +478,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("bca-lead-driver-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        dir.canonicalize().unwrap()
+        crate::platform::canonicalize(&dir).unwrap()
     }
 
     fn sh(dir: &Path, args: &[&str]) -> String {

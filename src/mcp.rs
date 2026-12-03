@@ -588,7 +588,7 @@ fn project_arg(dir: Option<&String>) -> Result<String, String> {
         Some(d) => PathBuf::from(d),
         None => current_dir()?,
     };
-    let dir = dir.canonicalize().map_err(|e| format!("{} is not usable: {e}", dir.display()))?;
+    let dir = crate::platform::canonicalize(&dir).map_err(|e| format!("{} is not usable: {e}", dir.display()))?;
     Ok(crate::hindsight::project_root(&dir).to_string_lossy().into_owned())
 }
 
@@ -828,7 +828,7 @@ mod tests {
         let home = temp_home("launch");
         let project = home.join("proj");
         std::fs::create_dir_all(&project).unwrap();
-        let project = project.canonicalize().unwrap();
+        let project = crate::platform::canonicalize(&project).unwrap();
         let mut keyed = Managed { name: "keyed".into(), transport: http("k", &[("Authorization", "Bearer ${MCP_TEST_KEY}")]).transport, all_projects: true, projects: vec![], off_in: vec![] };
         upsert(&home, keyed.clone()).unwrap();
         keyed.name = "missing".into();

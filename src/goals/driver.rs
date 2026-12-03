@@ -53,10 +53,11 @@ fn create_run(home: &Path, new: &NewGoal, lead: Option<&str>) -> Res<String> {
     if goal.is_empty() {
         return Err("Describe the goal first.".into());
     }
-    let project = new.project.canonicalize().map_err(|e| format!("Project folder {} unusable: {e}", new.project.display()))?;
+    let project = crate::platform::canonicalize(&new.project).map_err(|e| format!("Project folder {} unusable: {e}", new.project.display()))?;
     if !project.is_dir() {
         return Err(format!("{} is not a folder", project.display()));
     }
+    let plain = git(&project, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).is_err();
     let now = now_secs();
     let title = engine::one_line(goal.lines().next().unwrap_or(goal), 60);
     let slug = crate::branch::slug(&title.chars().take(30).collect::<String>());
@@ -72,7 +73,8 @@ fn create_run(home: &Path, new: &NewGoal, lead: Option<&str>) -> Res<String> {
         project: project.to_string_lossy().into_owned(),
         folder: folder.to_string_lossy().into_owned(),
         agent: if new.agent.trim().is_empty() { "claude".into() } else { new.agent.trim().to_string() },
-        parallel: new.parallel.clamp(1, 8),
+        // Without worktrees, sub-goals would edit the same files at once.
+        parallel: if plain { 1 } else { new.parallel.clamp(1, 8) },
         budget_turns: new.budget_turns,
         review: new.review && lead.is_none(),
         state: if lead.is_some() { engine::RunState::Running } else { engine::RunState::Planning },
@@ -96,6 +98,7 @@ fn create_run(home: &Path, new: &NewGoal, lead: Option<&str>) -> Res<String> {
         error: None,
         resumed: Default::default(),
         lead: lead.map(str::to_string),
+        plain,
     };
     store::save(home, &run)?;
     store::journal(home, &id, &format!("Goal created in {}: {}", run.project, engine::one_line(goal, 300)));
@@ -341,6 +344,17 @@ fn run_branch(run: &Run) -> Res<(String, String)> {
 /// A fresh conversation for sub-goal `sub`, in its own worktree on `bca/<goal>/<sub>` from the run branch.
 fn start(cfg: &Config, run: &Run, sub: &str) -> Event {
     let fail = |error: String| Event::StartFailed { id: sub.to_string(), error };
+    if run.plain {
+        return match app_session::create_agent_placed(cfg, &run.agent, &run.project, None, None, &[], &Place::Here) {
+            Ok(agent) => {
+                if let Err(e) = store::index_agent(&cfg.home, &agent, &run.id) {
+                    store::journal(&cfg.home, &run.id, &format!("Could not index {agent}: {e}"));
+                }
+                Event::Started { id: sub.to_string(), agent, branch: None, worktree: None }
+            }
+            Err(e) => fail(e),
+        };
+    }
     let Some(from) = run.run_branch.as_deref() else { return fail("The run has no branch yet.".into()) };
     let slug = crate::branch::slug(&run.title.chars().take(30).collect::<String>());
     let placed = match crate::branch::place_on(Path::new(&run.project), Some(from), Some(&slug), sub) {
@@ -397,6 +411,9 @@ pub fn run_check(cwd: &Path, command: &str) -> (bool, String) {
 /// merge step (with the repository's `bca.check` commands).
 fn merge(home: &Path, run: &Run, sub: &str) -> Res<String> {
     let sg = run.subgoals.iter().find(|s| s.item.id == sub).ok_or_else(|| format!("No sub-goal {sub}"))?;
+    if run.plain {
+        return Ok("its work is in the folder itself (no Git, nothing to merge)".into());
+    }
     let (Some(root), Some(branch), Some(into)) = (sg.worktree.as_deref(), sg.branch.as_deref(), run.run_branch.as_deref()) else {
         return Err("The sub-goal has no worktree or branch".into());
     };
@@ -421,6 +438,9 @@ fn merge(home: &Path, run: &Run, sub: &str) -> Res<String> {
 
 /// The goal-level check, in a throwaway detached worktree of the run branch.
 fn final_check(run: &Run, command: &str) -> Res<(bool, String)> {
+    if run.plain {
+        return Ok(run_check(Path::new(&run.project), command));
+    }
     let branch = run.run_branch.as_deref().ok_or("The run has no branch")?;
     let top = git(Path::new(&run.project), &["rev-parse", "--show-toplevel"])?;
     let top = Path::new(&top);
@@ -442,6 +462,9 @@ pub fn open_pr(cfg: &Config, id: &str) -> Res<String> {
     let run = store::load(&cfg.home, id)?;
     if run.state != engine::RunState::Finished {
         return Err("The goal is not finished yet.".into());
+    }
+    if run.plain {
+        return Err(format!("{} is not in Git, so there is no pull request; the work is in the folder itself.", run.project));
     }
     let (Some(branch), Some(base)) = (run.run_branch.as_deref(), run.base.as_deref()) else { return Err("The run has no branch".into()) };
     let top = git(Path::new(&run.project), &["rev-parse", "--show-toplevel"])?;
@@ -467,7 +490,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("bca-goal-driver-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        dir.canonicalize().unwrap()
+        crate::platform::canonicalize(&dir).unwrap()
     }
 
     fn sh(dir: &Path, args: &[&str]) -> String {
@@ -509,6 +532,20 @@ mod tests {
         store::save(home, &run).unwrap();
         assert_eq!(store::load(home, &run.id).unwrap(), run, "state.json round trip");
         run
+    }
+
+    #[test]
+    fn a_folder_outside_git_makes_a_plain_run_of_one_worker() {
+        let home = std::env::temp_dir().join(format!("bca-goal-plain-{}", std::process::id()));
+        let project = home.join("notes");
+        std::fs::create_dir_all(&project).unwrap();
+        let new = NewGoal { goal: "Tidy the notes".into(), project: project.clone(), agent: "claude".into(), parallel: 4, budget_turns: 0, review: false };
+        let id = create_for_lead(&home, &new, "lead-1").unwrap();
+        let run = store::load(&home, &id).unwrap();
+        assert!(run.plain);
+        assert_eq!(run.parallel, 1);
+        assert!(!project.join(".git").exists(), "the folder is left as it is");
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]

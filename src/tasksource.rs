@@ -710,7 +710,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let flag = |f: &str| rest.iter().any(|a| a == f);
     let dir = || -> Result<PathBuf, String> {
         let d = value_of("--dir").map(PathBuf::from).map_or_else(|| std::env::current_dir().map_err(|e| e.to_string()), Ok)?;
-        d.canonicalize().map_err(|e| format!("{} is not usable: {e}", d.display()))
+        crate::platform::canonicalize(&d).map_err(|e| format!("{} is not usable: {e}", d.display()))
     };
     match cmd {
         "help" | "-h" | "--help" => {
@@ -739,7 +739,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         "add" => {
             let name = rest.first().filter(|n| !n.starts_with('-')).ok_or(USAGE)?.clone();
             let projects = values_of("--for").iter().map(|d| {
-                let d = PathBuf::from(d).canonicalize().map_err(|e| format!("{d} is not usable: {e}"))?;
+                let d = crate::platform::canonicalize(d).map_err(|e| format!("{d} is not usable: {e}"))?;
                 Ok(crate::hindsight::project_root(&d).to_string_lossy().into_owned())
             }).collect::<Result<Vec<String>, String>>()?;
             let mut source = if flag("--github") {
@@ -879,7 +879,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("bca-sources-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        dir.canonicalize().unwrap()
+        crate::platform::canonicalize(&dir).unwrap()
     }
 
     fn with_fake_server(home: &Path, log: &Path) {
