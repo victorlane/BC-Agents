@@ -190,7 +190,7 @@ pub fn load(path: &str) -> Result<Preview, String> {
         Kind::Other => Preview::External("BC Agents can't show this kind of file.".into()),
         Kind::Image if meta.len() > MAX_IMAGE => too_big(),
         Kind::Image => Preview::Image(p.to_path_buf()),
-        Kind::Word if cfg!(target_os = "macos") => match crate::files::docx_preview(path) {
+        Kind::Word if crate::files::word_previewable(p) => match crate::files::docx_preview(path) {
             Ok(html) => Preview::Html(html),
             Err(e) => Preview::External(e),
         },

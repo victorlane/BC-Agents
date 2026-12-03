@@ -815,7 +815,7 @@ impl Workspace {
         let shown_here = !found.is_dir
             && match kind_of(&found.path) {
                 Kind::Markdown | Kind::Text | Kind::Image | Kind::Other => true,
-                Kind::Word => cfg!(target_os = "macos"),
+                Kind::Word => bca_app_core::files::word_previewable(std::path::Path::new(&found.path)),
                 _ => false,
             };
         if shown_here {
