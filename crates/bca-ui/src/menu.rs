@@ -13,7 +13,7 @@ use gpui::{
 };
 use gpui_component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 
-actions!(bca, [About, OpenSettings, SetupChecklist, CheckForUpdates, HideApp, HideOthers, ShowAll, Quit, CloseTab, AddAgent, Minimize, Zoom]);
+actions!(bca, [About, OpenSettings, SetupChecklist, FindProjects, CheckForUpdates, HideApp, HideOthers, ShowAll, Quit, CloseTab, AddAgent, Minimize, Zoom]);
 
 const APP_NAME: &str = "BC Agents";
 
@@ -65,6 +65,7 @@ fn menus() -> Vec<Menu> {
         Menu::new("File").items([
             MenuItem::action("New Task…", NewTask),
             MenuItem::action("Add Agent to This Project…", AddAgent),
+            MenuItem::action("Find Projects…", FindProjects),
             MenuItem::action("Open File…", PreviewFile),
             MenuItem::separator(),
             MenuItem::action("Close Tab", CloseTab),
@@ -126,6 +127,8 @@ pub fn install(window: AnyWindowHandle, workspace: WeakEntity<Workspace>, cx: &m
     cx.on_action(move |_: &OpenSettings, cx| on_workspace(window, &ws, cx, |ws, w, cx| ws.open_page(PageKind::Settings, w, cx)));
     let ws = workspace.clone();
     cx.on_action(move |_: &SetupChecklist, cx| on_workspace(window, &ws, cx, |ws, w, cx| ws.open_page(PageKind::Checklist, w, cx)));
+    let ws = workspace.clone();
+    cx.on_action(move |_: &FindProjects, cx| on_workspace(window, &ws, cx, |ws, w, cx| ws.open_page(PageKind::FindProjects, w, cx)));
     let ws = workspace.clone();
     cx.on_action(move |_: &CheckForUpdates, cx| on_workspace(window, &ws, cx, |ws, _, cx| ws.check_for_updates(cx)));
     let ws = workspace.clone();

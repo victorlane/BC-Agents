@@ -5,6 +5,7 @@
 mod assets;
 mod attention;
 mod bots;
+mod findprojects;
 mod instance;
 mod machines;
 mod memory;
@@ -120,8 +121,6 @@ fn main() {
             opened.set(Some(ws.downgrade()));
             let focus = ws.read(cx).focus_handle();
             window.focus(&focus, cx);
-            // Development: open a screen at start for visual checks
-            // (`BCA_UI_DEMO=new-task|switcher|progress|bots|remote|memory|welcome|checklist|file:<path>`).
             // A fresh home (no tasks, guide not done) opens the first-run guide; otherwise the Setup Checklist opens
             // when tmux or every agent is missing.
             if welcome::due(&core) {
@@ -139,6 +138,8 @@ fn main() {
                     })
                     .detach();
             }
+            // Development: open a screen at start for visual checks
+            // (`BCA_UI_DEMO=new-task|switcher|progress|bots|remote|memory|welcome|checklist|find-projects|file:<path>`).
             let demo = std::env::var("BCA_UI_DEMO").unwrap_or_default();
             match demo.as_str() {
                 "new-task" => window.dispatch_action(Box::new(workspace::NewTask), cx),
@@ -149,6 +150,7 @@ fn main() {
                 "memory" => ws.update(cx, |ws, cx| ws.open_page(workspace::PageKind::Memory, window, cx)),
                 "welcome" => ws.update(cx, |ws, cx| ws.open_page(workspace::PageKind::Welcome, window, cx)),
                 "checklist" => ws.update(cx, |ws, cx| ws.open_page(workspace::PageKind::Checklist, window, cx)),
+                "find-projects" => ws.update(cx, |ws, cx| ws.open_page(workspace::PageKind::FindProjects, window, cx)),
                 other => {
                     if let Some(path) = other.strip_prefix("file:") {
                         ws.update(cx, |ws, cx| ws.open_file(path, None, window, cx));

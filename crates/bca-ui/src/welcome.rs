@@ -63,7 +63,7 @@ impl EventEmitter<PageEvent> for WelcomePage {}
 
 impl WelcomePage {
     pub fn new(core: Arc<AppCore>, cx: &mut Context<Self>) -> Self {
-        let projects = cx.new(|cx| ScanList::new(core.clone(), cx));
+        let projects = cx.new(|cx| ScanList::new(core.clone(), Vec::new(), cx));
         cx.observe(&projects, |_, _, cx| cx.notify()).detach();
         // Detection again every three seconds: an install or sign-in finishing in its terminal tab shows here.
         let detect = core.clone();
@@ -124,12 +124,7 @@ impl WelcomePage {
             let started = cx
                 .background_executor()
                 .spawn(async move {
-                    let mut first = None;
-                    for path in &projects {
-                        let changed = core.task_new(path, "", &kind, None, None)?;
-                        let _ = core.project_opened(path);
-                        first = first.or(changed.agent);
-                    }
+                    let first = crate::scanlist::start_projects(&core, &projects, &kind)?;
                     core.guide_done_set()?;
                     Ok::<_, String>(first)
                 })

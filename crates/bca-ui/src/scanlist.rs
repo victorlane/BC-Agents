@@ -23,6 +23,8 @@ pub struct ScanList {
     scanning: bool,
     protected_left: Vec<String>,
     partial: bool,
+    /// Projects the sidebar already lists: not offered again.
+    known: Vec<String>,
 }
 
 /// The newest `PRESELECT` projects (by modification time).
@@ -65,15 +67,35 @@ pub fn empty_text(left: &[String], partial: bool) -> String {
     }
 }
 
+/// Starts agent `kind` in each of `projects`, in order; answers the first conversation started.
+/// Blocking: a launch can wait for project memory's server to come up.
+pub fn start_projects(core: &AppCore, projects: &[String], kind: &str) -> Result<Option<String>, String> {
+    let mut first = None;
+    for path in projects {
+        let changed = core.task_new(path, "", kind, None, None)?;
+        let _ = core.project_opened(path);
+        first = first.or(changed.agent);
+    }
+    Ok(first)
+}
+
 fn folder_name(path: &str) -> String {
     path.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or(path).to_string()
 }
 
 impl ScanList {
-    /// Starts looking through the usual code folders at once.
-    pub fn new(core: Arc<AppCore>, cx: &mut Context<Self>) -> Self {
-        let mut list =
-            ScanList { core, found: Vec::new(), ticked: Vec::new(), touched: false, scanning: false, protected_left: Vec::new(), partial: false };
+    /// Starts looking through the usual code folders at once; the `known` projects are left out.
+    pub fn new(core: Arc<AppCore>, known: Vec<String>, cx: &mut Context<Self>) -> Self {
+        let mut list = ScanList {
+            core,
+            found: Vec::new(),
+            ticked: Vec::new(),
+            touched: false,
+            scanning: false,
+            protected_left: Vec::new(),
+            partial: false,
+            known,
+        };
         list.scan(false, cx);
         list
     }
@@ -92,7 +114,8 @@ impl ScanList {
             let result = cx.background_executor().spawn(async move { core.projects_scan(protected) }).await;
             let Some(this) = this.upgrade() else { return };
             this.update(cx, |list, cx| {
-                list.found = merge(std::mem::take(&mut list.found), result.projects);
+                let new = result.projects.into_iter().filter(|p| !list.known.contains(&p.path)).collect();
+                list.found = merge(std::mem::take(&mut list.found), new);
                 list.protected_left = result.protected_left;
                 list.partial = result.partial;
                 if !list.touched {

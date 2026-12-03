@@ -37,6 +37,7 @@ pub enum PageKind {
     Settings,
     Welcome,
     Checklist,
+    FindProjects,
 }
 
 impl PageKind {
@@ -50,6 +51,7 @@ impl PageKind {
             PageKind::Settings => "page:settings",
             PageKind::Welcome => crate::welcome::KEY,
             PageKind::Checklist => "page:checklist",
+            PageKind::FindProjects => crate::findprojects::KEY,
         }
     }
 
@@ -63,6 +65,7 @@ impl PageKind {
             PageKind::Settings => "Settings",
             PageKind::Welcome => "Welcome",
             PageKind::Checklist => "Setup Checklist",
+            PageKind::FindProjects => "Find Projects",
         }
     }
 
@@ -76,6 +79,7 @@ impl PageKind {
             PageKind::Settings => "settings",
             PageKind::Welcome => "hand",
             PageKind::Checklist => "clipboard-check",
+            PageKind::FindProjects => "folder-search",
         }
     }
 }
@@ -90,7 +94,7 @@ enum SwitcherCommand {
 }
 
 /// The switcher's Commands group: label, icon, what it does.
-const SWITCHER_COMMANDS: [(&str, &str, SwitcherCommand); 9] = [
+const SWITCHER_COMMANDS: [(&str, &str, SwitcherCommand); 10] = [
     ("New Task…", "plus", SwitcherCommand::NewTask),
     ("Preview File…", "file-search", SwitcherCommand::PreviewFile),
     ("Progress", "list-checks", SwitcherCommand::Page(PageKind::Progress)),
@@ -100,6 +104,7 @@ const SWITCHER_COMMANDS: [(&str, &str, SwitcherCommand); 9] = [
     ("Memory", "brain", SwitcherCommand::Page(PageKind::Memory)),
     ("Machines", "server", SwitcherCommand::Page(PageKind::Machines)),
     ("Setup Checklist", "clipboard-check", SwitcherCommand::Page(PageKind::Checklist)),
+    ("Find Projects…", "folder-search", SwitcherCommand::Page(PageKind::FindProjects)),
 ];
 
 struct OpenTab {
@@ -431,6 +436,12 @@ impl Workspace {
             }
             PageKind::Checklist => {
                 let page = cx.new(|cx| crate::setupcheck::ChecklistPage::new(core, cx));
+                cx.subscribe_in(&page, window, |ws, _, e, window, cx| ws.on_page_event(e, window, cx)).detach();
+                page.into()
+            }
+            PageKind::FindProjects => {
+                let known = self.all_projects().map(|p| p.path.clone()).collect();
+                let page = cx.new(|cx| crate::findprojects::FindProjectsPage::new(core, known, cx));
                 cx.subscribe_in(&page, window, |ws, _, e, window, cx| ws.on_page_event(e, window, cx)).detach();
                 page.into()
             }
@@ -951,6 +962,14 @@ impl Workspace {
         if self.sections.is_empty() {
             list = list.child(
                 div().p(px(12.)).text_color(theme.muted_foreground).child("No projects yet. Start a task to add one."),
+            );
+            list = list.child(
+                div()
+                    .id("find-projects")
+                    .px(px(12.))
+                    .text_color(theme.primary)
+                    .child("Find Projects…")
+                    .on_click(cx.listener(|ws, _, window, cx| ws.open_page(PageKind::FindProjects, window, cx))),
             );
         }
         if let Some(waiting) = self.waiting_section(cx) {
