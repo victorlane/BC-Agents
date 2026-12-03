@@ -106,6 +106,25 @@ pub fn own_url(home: &Path, remote: &Path) -> Option<String> {
     said.split_whitespace().find(|w| w.starts_with("https://")).map(|w| w.trim_end_matches(['.', ',', ')']).to_string())
 }
 
+/// After an update, a gateway an older build started still runs the old binary (the installer replaced its file
+/// under it): restart it once, so tailnet access answers with this build's gateway. `gateway-build` in the app's home
+/// records which build last started or checked it.
+fn renew_gateway(home: &Path) {
+    let marker = home.join("gateway-build");
+    let build = crate::update::build().to_string();
+    if std::fs::read_to_string(&marker).is_ok_and(|b| b.trim() == build) {
+        return;
+    }
+    if crate::remote::status().is_ok_and(|s| s.available && s.active()) {
+        let _ = crate::remote::stop();
+        if let Err(e) = crate::remote::start() {
+            eprintln!("bca-app: restarting the gateway after an update: {e}");
+            return;
+        }
+    }
+    let _ = std::fs::write(&marker, build);
+}
+
 /// How often pairing is made two-way and tailnet access's gateway is kept running.
 const MUTUAL_EVERY: Duration = Duration::from_secs(20);
 
@@ -121,6 +140,7 @@ pub fn spawn_mutual(home: PathBuf, macs: std::sync::Arc<crate::remote::RemoteMac
             let mut asking: Vec<(String, JoinRequest)> = Vec::new();
             // Devices whose machine turned this computer down: not asked again while the app runs.
             let mut refused: Vec<String> = Vec::new();
+            renew_gateway(&home);
             loop {
                 keep_tailnet_gateway(&home);
                 if let (Some(remote), Ok(status)) = (remote_bin(), crate::remote::status()) {
