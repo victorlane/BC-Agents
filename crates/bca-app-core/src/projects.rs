@@ -37,6 +37,9 @@ pub struct ProjectEntry {
     pub color: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// Where new tasks here run by default (New Task's Run in starts with it).
+    #[serde(skip_serializing_if = "bca::sandbox::Sandbox::is_host")]
+    pub sandbox: bca::sandbox::Sandbox,
     /// When it was opened (unix seconds), oldest first; the last [`OPENS_KEPT`].
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub opens: Vec<u64>,
@@ -144,6 +147,16 @@ impl Projects {
 
     pub fn set_color(&mut self, path: &str, color: Option<&str>) {
         self.entry_mut(path).color = color.map(str::trim).filter(|c| !c.is_empty()).map(String::from);
+    }
+
+    /// Where new tasks in `path` run by default.
+    pub fn set_sandbox(&mut self, path: &str, sandbox: bca::sandbox::Sandbox) {
+        self.entry_mut(path).sandbox = sandbox;
+    }
+
+    /// The default for new tasks in `path`.
+    pub fn sandbox(&self, path: &str) -> bca::sandbox::Sandbox {
+        self.entry(path).map(|e| e.sandbox).unwrap_or_default()
     }
 
     /// Hides the project from every section, or shows it again.

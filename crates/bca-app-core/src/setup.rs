@@ -95,7 +95,7 @@ fn exit_on_success(command: &str) -> String {
 }
 
 /// Names the tab and types `command` into its shell, with Return.
-fn type_line(name: &str, command: &str, label: &str) -> Result<(), String> {
+pub(crate) fn type_line(name: &str, command: &str, label: &str) -> Result<(), String> {
     let _lock = bca::agent::lock()?;
     let mut record = bca::agent::load(name)?.ok_or("the new terminal is gone")?;
     record.label = Some(label.to_string());

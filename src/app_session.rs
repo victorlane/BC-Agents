@@ -648,6 +648,58 @@ pub fn place_record(record: &mut Agent, place: &Place) -> Res<Option<crate::bran
     }
 }
 
+/// For [`Place::Isolated`]: checks Docker and the agent image, makes the agent's clone (`sandbox::place`) and saves
+/// the record with the clone as its folder. `Ok(None)` for any other place. On an error the reservation is released.
+fn isolate_record(cfg: &Config, record: &mut Agent, place: &Place) -> Res<Option<crate::sandbox::Placement>> {
+    let Place::Isolated { task } = place else { return Ok(None) };
+    let made = (|| {
+        if !crate::sandbox::supports(record.kind) {
+            return Err(format!("{} cannot run in Isolated mode yet; Claude Code, Codex, a terminal and plain commands in the image can.", record.kind.as_str()));
+        }
+        let docker = crate::sandbox::docker_state();
+        if let Some(problem) = docker.problem {
+            return Err(problem);
+        }
+        let image = crate::sandbox::image();
+        if crate::sandbox::image_present(&image).is_none() {
+            return Err(format!("The agent image {image} is not built yet. Build it in the Setup Checklist (Agent image) or with bca sandbox image build."));
+        }
+        let p = crate::sandbox::place(&cfg.home, Path::new(&record.cwd), task.as_deref(), &record.name)?
+            .ok_or_else(|| format!("Isolated mode needs a Git project with at least one commit; {} is not one.", record.cwd))?;
+        let moved = Agent { cwd: p.host_cwd().to_string_lossy().into_owned(), ..record.clone() };
+        if let Err(e) = agent::save(&moved) {
+            let _ = crate::sandbox::remove_clone(&cfg.home, &p);
+            return Err(e);
+        }
+        *record = moved;
+        Ok(p)
+    })();
+    match made {
+        Ok(p) => Ok(Some(p)),
+        Err(e) => {
+            agent::release(record)?;
+            Err(e)
+        }
+    }
+}
+
+/// An isolated agent's launch line: `build` makes the command inside the container (given the MCP servers it can
+/// use there), which [`crate::sandbox::wrap`] puts in `docker run`. A shell (`terminal`) is the image's bash.
+fn isolated_launch(
+    cfg: &Config,
+    p: &crate::sandbox::Placement,
+    record: &Agent,
+    memory: Option<&Servers>,
+    build: impl FnOnce(Option<&Servers>) -> String,
+) -> Res<String> {
+    let (memory, skipped) = crate::sandbox::container_servers(memory);
+    if !skipped.is_empty() {
+        eprintln!("bca: {} runs isolated without these MCP servers (stdio or with headers): {}", record.name, skipped.join(", "));
+    }
+    let inner = if record.command == "terminal" { "exec bash -l".to_string() } else { build(memory.as_ref()) };
+    crate::sandbox::wrap(&cfg.home, p, &inner)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn create_agent_in(
     cfg: &Config,
@@ -685,14 +737,23 @@ fn create_agent_in(
         effort: effort.map(str::to_string),
         label: (command == "terminal").then(|| "Terminal".to_string()), prompted: Some(false), turn_done: false, rev: 0,
     })?;
-    let placed = place_record(&mut record, place)?;
+    let isolated = isolate_record(cfg, &mut record, place)?;
+    let placed = if isolated.is_some() { None } else { place_record(&mut record, place)? };
     let name = record.name.clone();
     let tagged = overrides.map_or(Ok(()), |o| save_overrides(&cfg.home, &name, o));
-    let started = tagged.and_then(|()| write_settings(cfg, kind)).and_then(|settings| {
+    let started = tagged.and_then(|()| {
         let mut flags = model_flags(kind, model, effort);
         flags.extend(extra.iter().cloned());
         let (memory, perms) = launch_choices(&cfg.home, &record);
-        let launch = agent_command_with(kind, command, &cfg.bca_bin, &settings, &flags, perms, users, memory.as_ref());
+        let launch = match &isolated {
+            Some(p) => isolated_launch(cfg, p, &record, memory.as_ref(), |memory| {
+                agent_command_with(kind, command, crate::sandbox::CONTAINER_BCA, crate::sandbox::HOOKS_MOUNT, &flags, perms, users, memory)
+            })?,
+            None => {
+                let settings = write_settings(cfg, kind)?;
+                agent_command_with(kind, command, &cfg.bca_bin, &settings, &flags, perms, users, memory.as_ref())
+            }
+        };
         start_session(cfg, &record, &launch)
     });
     if let Err(e) = started {
@@ -702,6 +763,9 @@ fn create_agent_in(
         agent::release(&record)?;
         if let Some(placed) = &placed {
             crate::branch::unplace(placed);
+        }
+        if let Some(p) = &isolated {
+            let _ = crate::sandbox::remove_clone(&cfg.home, p);
         }
         return Err(e);
     }
@@ -757,7 +821,10 @@ fn restart_agent(cfg: &Config, name: &str, retry: bool) -> Res<()> {
     if !abandoned && record.effective_status(&panes) != Status::Exited {
         return Err(format!("{name} is still running"));
     }
-    let settings = write_settings(cfg, record.kind)?;
+    // Docker is not asked here (opening a conversation resumes it, on the window's thread): if it is not running,
+    // the pane shows docker's own error and the launch-failure panel offers a retry.
+    let isolated = crate::sandbox::load(&cfg.home, name);
+    let settings = if isolated.is_some() { crate::sandbox::HOOKS_MOUNT.to_string() } else { write_settings(cfg, record.kind)? };
     let (memory, perms) = launch_choices(&cfg.home, &record);
     // Decided and written on the record as it is now, under the lock every hook takes: a hook that finished while
     // tmux was asked (a prompt, the id of its conversation) is part of the decision and is kept, never overwritten
@@ -769,7 +836,12 @@ fn restart_agent(cfg: &Config, name: &str, retry: bool) -> Res<()> {
         // What it opens: a new conversation, that one, or the folder's latest.
         let intent = current.launch_intent(retry);
         let fresh = intent == LaunchIntent::Fresh;
-        let launch = launch_with(&intent, &current, &cfg.bca_bin, &settings, &pick, memory.as_ref(), perms);
+        let launch = match &isolated {
+            Some(p) => isolated_launch(cfg, p, &current, memory.as_ref(), |memory| {
+                launch_with(&intent, &current, crate::sandbox::CONTAINER_BCA, &settings, &pick, memory, perms)
+            })?,
+            None => launch_with(&intent, &current, &cfg.bca_bin, &settings, &pick, memory.as_ref(), perms),
+        };
         // Reattaching a saved Codex conversation need not emit SessionStart, and does not submit a turn.
         // Write before launch so a prompt/tool hook during startup can still replace this idle state.
         let status = if current.kind == Kind::Codex && matches!(intent, LaunchIntent::ResumeById(_)) { Status::Idle } else { Status::Starting };
@@ -1036,6 +1108,10 @@ fn end_agent(name: &str, ending: &Ending) -> Res<bool> {
     if !ended() {
         return Err(format!("{name} did not end; it was left as it was"));
     }
+    // The docker client ended; its container would carry on without it.
+    if crate::sandbox::is_isolated(name) {
+        crate::sandbox::stop_container_later(name);
+    }
     // tmux marks the pane dead once it has reaped the process; until then a saved Exited would read as running.
     let end = std::time::Instant::now() + std::time::Duration::from_secs(2);
     while pane_process(&tmux, &pane).is_some() && std::time::Instant::now() < end {
@@ -1064,6 +1140,9 @@ fn end_conversation_pane(tmux: &Tmux, record: &Agent, pane: &str) -> Res<()> {
     // tmux checks that the pane is still in the intended session when it ends the session.
     let holds = format!("#{{==:#{{session_name}},{own}}}");
     let ended = tmux.run(["if-shell", "-F", "-t", pane, &holds, &format!("kill-session -t ={own}"), ""]);
+    if crate::sandbox::is_isolated(name) {
+        crate::sandbox::stop_container_later(name);
+    }
     match ended {
         _ if !tmux.known_panes()?.contains_key(pane) => Ok(()),
         Ok(_) => Err(format!("{name}'s pane is not in its own session; nothing was closed")),

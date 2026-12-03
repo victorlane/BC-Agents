@@ -43,6 +43,7 @@ usage:
   bca automation help        prompts BC Agents sends on a schedule or when something happens; runs while the app runs
   bca bot help               custom bots: a named agent setup for a recurring job, with its own tools and memory
   bca lead help              a Lead on a long goal: plans, starts workers, reviews and merges their work for days, in shifts
+  bca sandbox help           Isolated mode: Docker, the agent image, a debug shell in a conversation's container
   bca workspace help         Git workspaces, warnings about parallel collisions, the merge step and the read-only cleanup plan
   bca help                   show this
   bca version                this CLI's source fingerprint, which the desktop app uses to check the two match
@@ -88,9 +89,9 @@ fn wants_help(args: &[String]) -> bool {
 /// Commands that work on the desktop app's conversations and settings. They choose its home before anything else,
 /// in particular before any text is put into a language: `bca::lang` decides once, from the home in effect, so
 /// the app's own language choice counts.
-const APP_COMMANDS: [&str; 21] = [
+const APP_COMMANDS: [&str; 22] = [
     "added", "agents", "status", "tell", "resume", "inbox", "ask", "reply", "read", "remote", "checkpoint", "git", "changes", "review",
-    "turn-snapshot", "mcp", "source", "goal", "automation", "bot", "lead",
+    "turn-snapshot", "mcp", "source", "goal", "automation", "bot", "lead", "sandbox",
 ];
 
 /// Picks the home for this run, once, at the real entry point (it sets environment variables, which is only safe
@@ -118,7 +119,9 @@ fn choose_home(args: &[String]) {
             return;
         }
     }
-    if matches!(cmd, "sign" | "signs") || APP_COMMANDS.contains(&cmd) || (cmd == "computer" && app_installed()) {
+    // An isolated agent belongs to the app, which takes in its container's hook events.
+    let isolated_new = cmd == "new" && args.iter().take_while(|a| *a != "--").any(|a| a == "--isolated");
+    if matches!(cmd, "sign" | "signs") || APP_COMMANDS.contains(&cmd) || isolated_new || (cmd == "computer" && app_installed()) {
         bridge::default_to_app();
     }
 }
@@ -147,6 +150,7 @@ fn dispatch(args: &[String]) -> Result<(), String> {
         Some("stepfun") => bca::stepfun::run(&args[1..]),
         Some("qwen") => bca::qwen::run(&args[1..]),
         Some("workspace") => bca::workspace::run(&args[1..]),
+        Some("sandbox") => bca::sandbox::run_cli(&args[1..]),
         Some("mcp") => bca::mcp::run(&args[1..]),
         Some("source") => bca::tasksource::run(&args[1..]),
         Some("automation" | "automations") => bca::automation::run_cli(&args[1..]),

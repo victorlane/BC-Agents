@@ -44,6 +44,8 @@ pub enum Do {
     Node,
     NodeUpdate,
     NodeRemove,
+    /// Builds the agent image for Isolated mode (`docker build`, in the background).
+    BuildImage,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -209,6 +211,38 @@ pub fn checks(report: &Report, extras: Option<&Extras>) -> Vec<Item> {
     items
 }
 
+const DOCKER_URL: &str = "https://docs.docker.com/get-started/get-docker/";
+
+/// Isolated mode's rows: Docker (installed, running, rootless) and the agent image with Build. `None` status while
+/// Docker is being asked.
+pub fn isolation_items(status: Option<&bca_app_core::isolation::Status>, build: &bca_app_core::isolation::Build) -> Vec<Item> {
+    let Some(status) = status else {
+        return vec![Item::new("Docker", State::Info, "Checking…"), Item::new("Agent image", State::Info, "Checking…")];
+    };
+    let docker = &status.docker;
+    let docker_item = match &docker.problem {
+        Some(problem) if !docker.installed => Item::new("Docker", State::Info, problem.clone()).link(DOCKER_URL),
+        Some(problem) => Item::new("Docker", State::Note, problem.clone()),
+        // Rootful Docker on Linux works, but a breakout would be root on the host.
+        None if !docker.vm && !docker.rootless => Item::new("Docker", State::Note, docker.summary()),
+        None => Item::new("Docker", State::Ready, docker.summary()),
+    };
+    let image = if build.running {
+        Item::new("Agent image", State::Info, format!("Building: {}", build.line))
+    } else if let Some(size) = status.built {
+        Item::new("Agent image", State::Ready, format!("{} built ({} MB)", status.image, size / 1_000_000))
+    } else if !docker.running {
+        Item::new("Agent image", State::Info, "Needs Docker running")
+    } else {
+        let detail = match &build.done {
+            Some(Err(e)) => format!("The last build failed: {}", e.lines().next().unwrap_or_default()),
+            _ => format!("{} is not built yet (a few minutes, once)", status.image),
+        };
+        Item::new("Agent image", State::Note, detail).with(Action::other(Do::BuildImage))
+    };
+    vec![docker_item, image]
+}
+
 pub fn action_text(what: Do) -> &'static str {
     match what {
         Do::Install | Do::Node => "Install",
@@ -218,6 +252,7 @@ pub fn action_text(what: Do) -> &'static str {
         Do::Allow => "Allow",
         Do::Browser | Do::Computer => "Set Up",
         Do::Notifications => "Settings…",
+        Do::BuildImage => "Build",
     }
 }
 
@@ -388,6 +423,9 @@ pub struct ChecklistPage {
     report: Option<Report>,
     extras: Option<Extras>,
     running: Option<Action>,
+    /// Docker and the agent image (Isolated mode), asked with the agents.
+    isolation: Option<bca_app_core::isolation::Status>,
+    build: bca_app_core::isolation::Build,
 }
 
 impl EventEmitter<PageEvent> for ChecklistPage {}
@@ -402,15 +440,17 @@ impl ChecklistPage {
                 // tab); its doctor is cheap, unlike Computer Use's.
                 let browser_pending = page.read_with(cx, |p, _| p.extras.as_ref().is_some_and(|e| !e.browser));
                 let core = detect.clone();
-                let (report, browser) = cx
+                let (report, browser, isolation, build) = cx
                     .background_executor()
                     .spawn(async move {
                         let browser = browser_pending.then(|| bca_app_core::setup::browser_ready(&core.cfg));
-                        (core.clis_report(), browser)
+                        (core.clis_report(), browser, core.isolation_status(), core.image_build_state())
                     })
                     .await;
                 page.update(cx, |p, cx| {
                     p.report = Some(report);
+                    p.isolation = Some(isolation);
+                    p.build = build;
                     if let (Some(extras), Some(true)) = (p.extras.as_mut(), browser) {
                         extras.browser = true;
                     }
@@ -420,7 +460,7 @@ impl ChecklistPage {
             }
         })
         .detach();
-        let mut page = ChecklistPage { core, report: None, extras: None, running: None };
+        let mut page = ChecklistPage { core, report: None, extras: None, running: None, isolation: None, build: Default::default() };
         page.check_extras(cx);
         page
     }
@@ -441,6 +481,13 @@ impl ChecklistPage {
     }
 
     fn act(&mut self, action: Action, cx: &mut Context<Self>) {
+        if action.what == Do::BuildImage {
+            // Runs on a thread of its own; its progress line shows in the row on the next checks.
+            self.core.image_build_start();
+            self.build = self.core.image_build_state();
+            cx.notify();
+            return;
+        }
         self.running = Some(action.clone());
         run(self.core.clone(), action, cx, |p, cx| {
             p.running = None;
@@ -477,8 +524,12 @@ impl Render for ChecklistPage {
             })
             .detach();
         });
+        let isolation_items = isolation_items(self.isolation.as_ref(), &self.build);
+        let isolation = rows("isolation", &isolation_items, self.running.as_ref(), cx, Self::act);
         page::frame("checklist", "Setup Checklist", Some(subtitle.into()), cx)
             .child(page::card(cx).child(body))
+            .child(page::section("Isolated Mode (Docker)", cx))
+            .child(page::card(cx).child(isolation))
             .child(page::section("Agents", cx))
             .child(page::card(cx).child(agents))
             .child(h_flex().child(page::button("check-again", "Check Again", Look::Plain, self.running.is_none(), cx, again)))
@@ -587,6 +638,28 @@ mod tests {
         assert_eq!(items[1].action.as_ref().map(|a| a.what), Some(Do::Allow));
         let without_helper = Extras { browser: true, computer: "missing".into() };
         assert_eq!(labels(&extra_items(&r, Some(&without_helper))), [("Browser use", State::Ready), ("Notifications", State::Info)]);
+    }
+
+    #[test]
+    fn isolation_rows_follow_docker_and_the_image() {
+        use bca::sandbox::DockerState;
+        use bca_app_core::isolation::{Build, Status};
+        let idle = Build::default();
+        assert_eq!(labels(&isolation_items(None, &idle)), [("Docker", State::Info), ("Agent image", State::Info)]);
+        let missing = Status { docker: DockerState { problem: Some("Docker is not installed.".into()), ..DockerState::default() }, image: "i:1".into(), built: None };
+        let items = isolation_items(Some(&missing), &idle);
+        assert!(items[0].url.is_some() && items[1].action.is_none(), "install page, no Build without Docker");
+        let desktop = DockerState { installed: true, running: true, vm: true, version: "29".into(), os: "Docker Desktop".into(), ..DockerState::default() };
+        let unbuilt = Status { docker: desktop.clone(), image: "i:1".into(), built: None };
+        let items = isolation_items(Some(&unbuilt), &idle);
+        assert_eq!(items[0].state, State::Ready);
+        assert_eq!(items[1].action.as_ref().map(|a| a.what), Some(Do::BuildImage));
+        let building = Build { running: true, line: "#5 npm install".into(), done: None };
+        assert!(isolation_items(Some(&unbuilt), &building)[1].detail.contains("npm install"));
+        let built = Status { built: Some(1_770_000_000), ..unbuilt };
+        assert_eq!((isolation_items(Some(&built), &idle)[1].state, isolation_items(Some(&built), &idle)[1].detail.as_str()), (State::Ready, "i:1 built (1770 MB)"));
+        let rootful = Status { docker: DockerState { vm: false, os: "Fedora".into(), ..desktop }, ..built };
+        assert_eq!(isolation_items(Some(&rootful), &idle)[0].state, State::Note, "rootful Docker on Linux is flagged");
     }
 
     #[test]

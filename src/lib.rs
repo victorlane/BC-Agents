@@ -38,6 +38,7 @@ pub mod node_runtime;
 pub mod platform;
 pub mod remote;
 pub mod review;
+pub mod sandbox;
 pub mod sidebar;
 pub mod sign;
 pub mod status;

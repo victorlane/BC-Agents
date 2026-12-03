@@ -19,6 +19,8 @@ pub struct Conversation {
     pub auto_feedback: bool,
     /// Its task is suspended: shown greyed, with Resume Task.
     pub suspended: bool,
+    /// It runs isolated in a Docker container (`bca::sandbox`).
+    pub isolated: bool,
 }
 
 /// The conversation a click on its project opens: the one in front if it is working there, else the first working
@@ -89,6 +91,7 @@ pub fn build(core: &AppCore) -> Vec<Section> {
     let Ok(file) = core.tasks_load() else { return Vec::new() };
     let agents: HashMap<String, AgentView> = core.agents_list().into_iter().map(|a| (a.name.clone(), a)).collect();
     let Ok(sections) = core.project_sections(&[]) else { return Vec::new() };
+    let isolated: std::collections::HashSet<String> = bca::sandbox::isolated_agents(&core.cfg.home).into_iter().collect();
     let home = bca::platform::home_dir().to_string_lossy().into_owned();
     let project = |row: bca_app_core::projects::ProjectRow| {
         let conversations = file
@@ -111,6 +114,7 @@ pub fn build(core: &AppCore) -> Vec<Section> {
                     task: t.id.clone(),
                     auto_feedback: t.auto_feedback,
                     suspended: t.suspended,
+                    isolated: isolated.contains(a),
                 })
             })
             .collect();
@@ -137,6 +141,7 @@ mod tests {
             task: "t-1".into(),
             auto_feedback: false,
             suspended: false,
+            isolated: false,
         };
         let list = [c("a", Status::Idle), c("b", Status::NeedsReply), c("c", Status::Running), c("d", Status::Exited)];
         assert_eq!(working_conversation(&list, None).unwrap().agent, "c");

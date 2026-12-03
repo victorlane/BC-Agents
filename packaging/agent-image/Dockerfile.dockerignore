@@ -1,0 +1,10 @@
+*
+!Cargo.toml
+!Cargo.lock
+!build.rs
+!rust-toolchain.toml
+!src
+!integrations
+!browser/package.json
+!browser/package-lock.json
+!packaging/agent-image/Dockerfile

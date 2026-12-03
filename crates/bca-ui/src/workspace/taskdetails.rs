@@ -88,12 +88,22 @@ impl Workspace {
             Some(rest) => format!("~{rest}"),
             None => task.project.clone(),
         };
-        let fields = [
+        let mut fields = vec![
             ("Project", project),
             ("Created", age(task.created_at)),
-            ("Own worktrees", if task.worktree { "Yes" } else { "No" }.to_string()),
+            ("Runs in", task.sandbox.label().to_string()),
+            ("Own worktrees", if task.sandbox == bca::sandbox::Sandbox::Isolated { "A clone each".to_string() } else if task.worktree { "Yes".into() } else { "No".into() }),
             ("State", if task.suspended { "Suspended" } else { "Active" }.to_string()),
         ];
+        // Isolated conversations: the image and each one's container (`bca sandbox shell <name>` opens a shell there).
+        let placements: Vec<bca::sandbox::Placement> =
+            conversations.iter().filter_map(|c| bca::sandbox::load(&self.core.cfg.home, &c.agent)).collect();
+        if let Some(first) = placements.first() {
+            fields.push(("Image", first.image.clone()));
+        }
+        for p in &placements {
+            fields.push(("Container", format!("{} ({})", p.container(), p.agent)));
+        }
         let lines: Vec<(gpui::Hsla, String, String)> = conversations
             .iter()
             .map(|c| {

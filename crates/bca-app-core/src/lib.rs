@@ -24,6 +24,7 @@ pub mod goals;
 pub mod hindsight;
 pub mod idle;
 pub mod input;
+pub mod isolation;
 pub mod jev;
 pub mod layout;
 pub mod lid;

@@ -522,5 +522,37 @@ check "an approval counts once" bash -c "'$BIN' lead merge --lead '$LEAD_ID' 2>&
 "$BIN" lead stop "$LEAD_ID" >/dev/null 2>&1
 check "bca lead stop stops it" bash -c "'$BIN' lead status | grep -q \"^$LEAD_ID	stopped\""
 
+echo "== Isolated mode (Docker, a fake claude in the image)"
+check "bca sandbox help lists its commands" bash -c "'$BIN' sandbox help | grep -q 'bca sandbox image build'"
+check "bca sandbox status says how Docker is, with or without it" bash -c "'$BIN' sandbox status | grep -q '^Docker: '"
+check "bca new --isolated is refused together with --here" bash -c "! '$BIN' new claude --isolated --here 2>/dev/null"
+ISO_BASE="$("$BIN" sandbox status --json 2>/dev/null | python3 -c 'import json,sys;print(json.load(sys.stdin)["image"])' 2>/dev/null)"
+if ! docker info >/dev/null 2>&1; then
+  echo "skip - isolated mode: Docker is not running"
+elif ! docker image inspect "$ISO_BASE" >/dev/null 2>&1; then
+  echo "skip - isolated mode: $ISO_BASE is not built (bca sandbox image build)"
+else
+  ISO_IMAGE="bc-agents/agent-test:smoke-$$"
+  ISO="$TMP/iso"
+  mkdir -p "$ISO"
+  git -C "$ISO" init -q -b main && echo hi > "$ISO/README" && git -C "$ISO" add README \
+    && git -C "$ISO" -c user.name=T -c user.email=t@example.invalid commit -qm init
+  ISO_VOLUME="bca-agent-home-$(python3 -c "import hashlib,sys;print(hashlib.sha256(sys.argv[1].encode()).hexdigest()[:12])" "$(cd "$ISO" && pwd -P)")"
+  iso_cleanup() { docker rm -f bca-claude-iso >/dev/null 2>&1; docker volume rm -f "$ISO_VOLUME" >/dev/null 2>&1; docker rmi -f "$ISO_IMAGE" >/dev/null 2>&1; }
+  if docker build -q --build-arg "BASE=$ISO_BASE" -t "$ISO_IMAGE" tests/fixtures/sandbox >/dev/null; then
+    (cd "$ISO" && BCA_SANDBOX_IMAGE="$ISO_IMAGE" "$BIN" new claude --isolated --task Iso >/dev/null)
+    ISO_CLONE="$TMP/iso-wt/iso-claude-iso"
+    iso_status() { "$BIN" sandbox ingest >/dev/null; python3 -c "import json,sys;sys.exit(json.load(open('$BCA_HOME/agents/claude-iso.json'))['status']!='$1')" 2>/dev/null; }
+    wait_for "the isolated agent's hook events reach its record through the spool" iso_status needs_reply
+    check "it ran as uid 1000 without capabilities, no new privileges, a read-only root" bash -c "grep -q 'uid=1000' '$ISO_CLONE/.probe' && grep -q 'CapEff:	0000000000000000' '$ISO_CLONE/.probe' && grep -q 'NoNewPrivs:	1' '$ISO_CLONE/.probe' && grep -q 'rootfs=read-only' '$ISO_CLONE/.probe'"
+    check "it saw only its clone, none of the host" bash -c "grep -q 'workspace=.git README' '$ISO_CLONE/.probe' && ! grep -q 'visible=' '$ISO_CLONE/.probe'"
+    check "the host's git commands in the clone run none of the planted traps" bash -c "echo x >> '$ISO_CLONE/README' && '$BIN' git commit claude-iso -m host >/dev/null && '$BIN' git rebase claude-iso >/dev/null && ! ls '$TMP'/iso-wt/PWNED* >/dev/null 2>&1"
+    check "its transcript is on the host" bash -c "ls '$BCA_HOME'/sandbox/claude-iso/claude-projects/-workspace/*.jsonl >/dev/null"
+  else
+    bad "the fake agent image builds"
+  fi
+  iso_cleanup
+fi
+
 if [ "$fail" = 0 ]; then echo "SMOKE PASS"; else echo "SMOKE FAIL"; fi
 exit "$fail"

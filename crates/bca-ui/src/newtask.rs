@@ -2,6 +2,7 @@
 //! this machine, then any folder), an agent and how it may act, and start. Design canvas artboard 2.
 
 use bca::launch::Permissions;
+use bca::sandbox::Sandbox;
 use bca_app_core::AppCore;
 use gpui::{
     AnyElement, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, ParentElement, PathPromptOptions,
@@ -46,6 +47,12 @@ pub struct NewTaskSheet {
     /// Joined machines, for Run on; `run_on` None is this computer.
     machines: Vec<bca_app_core::remote::RemoteMac>,
     run_on: Option<usize>,
+    /// Run in, as picked; `None` follows the selected project's default (`defaults`).
+    sandbox: Option<Sandbox>,
+    /// Each project's default for new tasks, by path.
+    defaults: std::collections::HashMap<String, Sandbox>,
+    /// What a long start is doing (building the agent image).
+    status: Option<SharedString>,
     error: Option<SharedString>,
     focus: FocusHandle,
 }
@@ -122,6 +129,9 @@ impl NewTaskSheet {
         NewTaskSheet {
             machines,
             run_on: None,
+            sandbox: None,
+            defaults: bca_app_core::projects::load(&core.cfg.home).entries.into_iter().map(|(p, e)| (p, e.sandbox)).collect(),
+            status: None,
             core,
             query,
             choices,
@@ -150,6 +160,9 @@ impl NewTaskSheet {
     }
 
     fn start(&mut self, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
         let Some((kind, _)) = self.agents.get(self.agent).cloned() else {
             self.error = Some("No agent CLI is installed.".into());
             cx.notify();
@@ -177,31 +190,74 @@ impl NewTaskSheet {
         if self.core.permissions_get() != self.permissions || !self.core.permissions_chosen() {
             let _ = self.core.permissions_set(self.permissions);
         }
-        // Off the UI thread: a launch can wait for project memory's server to come up.
+        // Off the UI thread: a launch can wait for project memory's server to come up, an isolated one for Docker
+        // and, the first time, for the agent image to build (its progress shows in the sheet).
         let core = self.core.clone();
         let worktree = self.worktree;
+        let sandbox = self.run_in(cx);
+        if sandbox == Sandbox::Isolated {
+            self.busy = true;
+            self.error = None;
+            self.status = Some("Starting the container…".into());
+            cx.notify();
+            let watch = self.core.clone();
+            cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(std::time::Duration::from_millis(500)).await;
+                    let Some(this) = this.upgrade() else { return };
+                    let build = watch.image_build_state();
+                    let busy = this.update(cx, |sheet, cx| {
+                        if sheet.busy && build.running {
+                            sheet.status = Some(format!("Building the agent image (first use, a few minutes): {}", build.line).into());
+                            cx.notify();
+                        }
+                        sheet.busy
+                    });
+                    if !busy {
+                        return;
+                    }
+                }
+            })
+            .detach();
+        }
         cx.spawn(async move |this, cx| {
             let started = cx
                 .background_executor()
                 .spawn(async move {
-                    let changed = core.task_new(&path, "", &kind, None, None, worktree)?;
+                    let changed = core.task_new_in(&path, "", &kind, None, None, worktree, sandbox)?;
                     let _ = core.project_opened(&path);
                     Ok::<_, String>(changed.agent)
                 })
                 .await;
             let Some(this) = this.upgrade() else { return };
-            this.update(cx, |sheet, cx| match started {
-                Ok(agent) => cx.emit(match agent {
-                    Some(agent) => NewTaskEvent::Started(agent),
-                    None => NewTaskEvent::Cancelled,
-                }),
-                Err(e) => {
-                    sheet.error = Some(e.into());
-                    cx.notify();
+            this.update(cx, |sheet, cx| {
+                sheet.busy = false;
+                sheet.status = None;
+                match started {
+                    Ok(agent) => cx.emit(match agent {
+                        Some(agent) => NewTaskEvent::Started(agent),
+                        None => NewTaskEvent::Cancelled,
+                    }),
+                    Err(e) => {
+                        sheet.error = Some(e.into());
+                        cx.notify();
+                    }
                 }
             });
         })
         .detach();
+    }
+
+    /// Where the task will run: as picked, else the selected project's default.
+    fn run_in(&self, cx: &gpui::App) -> Sandbox {
+        if let Some(picked) = self.sandbox {
+            return picked;
+        }
+        let visible = self.visible(cx);
+        visible
+            .get(self.selected.min(visible.len().saturating_sub(1)))
+            .and_then(|(_, c)| self.defaults.get(&c.path).copied())
+            .unwrap_or_default()
     }
 
     /// Starts the conversation on `mac`, in its checkout of the same repository as `path` (found by git origin).
@@ -554,6 +610,24 @@ impl Render for NewTaskSheet {
                     })),
             );
         }
+        // Run in: this computer, or isolated in a Docker container that sees only a clone of the project.
+        let run_in = (!self.bot_mode && self.run_on.is_none()).then(|| {
+            let current = self.run_in(cx);
+            let mut row = h_flex().gap(px(6.)).flex_wrap();
+            for (i, choice) in [Sandbox::Host, Sandbox::Isolated].into_iter().enumerate() {
+                row = row.child(crate::page::chip(("run-in", i), choice.label(), current == choice, cx, cx.listener(move |sheet, _, _, cx| {
+                    sheet.sandbox = Some(choice);
+                    cx.notify();
+                })));
+            }
+            let note = (current == Sandbox::Isolated).then(|| {
+                div()
+                    .text_size(px(11.))
+                    .text_color(theme.muted_foreground)
+                    .child("Runs in Docker as an unprivileged user, in a clone of its own; it cannot see this computer's files. It still reaches the network.")
+            });
+            v_flex().child(div().pt(px(6.)).text_size(px(12.)).font_weight(gpui::FontWeight::MEDIUM).child("Run in")).child(row).children(note)
+        });
         let bypass = self.permissions == Permissions::Bypass;
         let own_worktree = (!self.bot_mode && self.run_on.is_none()).then(|| {
             checkbox("own-worktree", self.worktree, None, "Own worktree: each agent works on a branch of its own (Git projects)", cx)
@@ -634,6 +708,7 @@ impl Render for NewTaskSheet {
                             .child(div().pt(px(6.)).text_size(px(12.)).font_weight(gpui::FontWeight::MEDIUM).child("Agent"))
                             .child(agents)
                             .children(run_on)
+                            .children(run_in)
                             .children(own_worktree)
                             .child(
                                 checkbox("permissions", bypass, Some(rgb(0xc2410c).into()), "No confirmation (agents run commands without asking)", cx)
@@ -644,6 +719,7 @@ impl Render for NewTaskSheet {
                                     })),
                             ),
                     )
+                    .when_some(self.status.clone(), |c, s| c.child(div().px(px(20.)).pb(px(6.)).text_size(px(12.)).text_color(theme.muted_foreground).truncate().child(s)))
                     .when_some(self.error.clone(), |c, e| c.child(div().px(px(20.)).pb(px(6.)).text_color(rgb(0xc2410c)).child(e)))
                     .child(
                         h_flex()

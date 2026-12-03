@@ -306,13 +306,40 @@ fn handle(kind: &str, event: &str) -> Res<()> {
     if let Err(e) = std::io::stdin().read_to_string(&mut raw) {
         log_error(event, &format!("Reading stdin failed: {e}"));
     }
-    let input = parse_input(&raw);
+    // Inside an isolated agent's container: the event goes into the spool for the app on the host (`sandbox`).
+    if let Some(spool) = std::env::var_os("BCA_SPOOL").filter(|s| !s.is_empty()) {
+        return crate::sandbox::write_spool(std::path::Path::new(&spool), kind, event, &raw);
+    }
+    if let Some(context) = apply(kind, event, &name, &raw, None)? {
+        writeln!(std::io::stdout().lock(), "{context}").map_err(|e| format!("Writing the guide context failed: {e}"))?;
+    }
+    Ok(())
+}
+
+/// Applies an isolated agent's spooled event on the host exactly as `bca hook` would, the agent named by its spool
+/// folder (`sandbox::ingest`). The tab's status dot is set through the record's pane; there is no hook output to
+/// give back.
+pub fn apply_spooled(name: &str, kind: &str, event: &str, raw: &str) -> Res<()> {
+    agent::check_name(name)?;
+    apply(kind, event, name, raw, Some(name)).map(|_| ())
+}
+
+/// A spool entry that could not be applied, in the same log as the hook's own errors.
+pub fn log_spool_error(name: &str, message: &str) {
+    log_error("spool", &format!("{name}: {message}"));
+}
+
+/// The hook's work after its input is read: the record's transition, the inbox receipt, the turn's checkpoint and
+/// snapshot, and (for a host hook) the context to print. `spooled`: the agent whose spool this came from; its pane
+/// is found through its record instead of the hook's environment, and no context is made.
+fn apply(kind: &str, event: &str, name: &str, raw: &str, spooled: Option<&str>) -> Res<Option<String>> {
+    let input = parse_input(raw);
     let lock = agent::lock()?;
-    let Some(agent) = agent::load(&name)? else {
-        return Ok(());
+    let Some(agent) = agent::load(name)? else {
+        return Ok(None);
     };
-    if foreign_caller(kind, &agent, &input) { return Ok(()); }
-    if foreign_thread(kind, &agent.cwd, &input) { return Ok(()); }
+    if foreign_caller(kind, &agent, &input) { return Ok(None); }
+    if foreign_thread(kind, &agent.cwd, &input) { return Ok(None); }
     let updated = apply_event(&agent, event, &input, now_secs());
     agent::save(&updated)?;
     drop(lock);
@@ -322,25 +349,34 @@ fn handle(kind: &str, event: &str) -> Res<()> {
         }
     }
     if updated.status != agent.status {
-        announce_status(updated.status)?;
+        match spooled { Some(_) => announce_to_pane(&updated), None => announce_status(updated.status)? }
         // A turn ended: keep what the conversation needs to continue elsewhere (`checkpoint`), and what it
         // changed (`changes`; not while it only waits for an approval mid-turn).
         let stopped = matches!(updated.status, crate::status::Status::Idle | crate::status::Status::NeedsReply | crate::status::Status::NeedsApproval);
         if stopped && agent.status == crate::status::Status::Running {
-            if crate::checkpoint::due(&agent::bca_home(), &name) {
-                crate::checkpoint::spawn_save(&name);
+            if crate::checkpoint::due(&agent::bca_home(), name) {
+                crate::checkpoint::spawn_save(name);
             }
             if updated.status != crate::status::Status::NeedsApproval {
-                crate::changes::spawn_record(&name);
-                crate::goals::driver::spawn_turn_ended(&agent::bca_home(), &name, &raw);
-                crate::lead::driver::spawn_turn_ended(&agent::bca_home(), &name, &raw);
+                crate::changes::spawn_record(name);
+                crate::goals::driver::spawn_turn_ended(&agent::bca_home(), name, raw);
+                crate::lead::driver::spawn_turn_ended(&agent::bca_home(), name, raw);
             }
         }
     }
-    if let Some(context) = guide_context(kind, event, &name, &agent, &input)? {
-        writeln!(std::io::stdout().lock(), "{context}").map_err(|e| format!("Writing the guide context failed: {e}"))?;
+    if spooled.is_some() {
+        return Ok(None);
     }
-    Ok(())
+    guide_context(kind, event, name, &agent, &input)
+}
+
+/// `announce_status` for a spooled event: the app sets the pane option on its own tmux server, through the pane
+/// the record names. Best effort, as the dot is also drawn from the record.
+fn announce_to_pane(record: &Agent) {
+    if let Some(pane) = &record.pane_id {
+        let tmux = crate::tmux::Tmux::from_env();
+        let _ = tmux.run(["set-option", crate::tmux::USER_PANE_SCOPE, "-t", pane.as_str(), "@bca_status", record.status.name()]);
+    }
 }
 
 fn guide_context(kind: &str, event: &str, name: &str, registered: &Agent, input: &HookInput) -> Res<Option<String>> {

@@ -63,6 +63,7 @@ Sub-agent events only count in two cases: when it needs approval (which blocks t
 | `src/app_session.rs`, `src/app_statusline.rs` | Session creation, hooks and status line logic shared by the desktop app and the remote service |
 | `native/computer-use-macos/`, `src/computer/` | Standalone macOS computer-use helper, CLI, observation and usage guide; see [COMPUTER-USE.md](COMPUTER-USE.md) |
 | `src/browser.rs`, `src/browser/`, `browser/` | Session isolation, JSON boundary, file paths and timeouts for the official Playwright CLI; pinned dependencies, install script and the [Browser Use guide](BROWSER-USE.md) |
+| `src/sandbox.rs`, `crates/bca-app-core/src/isolation.rs`, `packaging/agent-image/` | Isolated mode: an agent's clone and container, hardened git in the clone, the hook spool, the agent image; see [ISOLATION.md](ISOLATION.md) |
 
 ## Tasks, membership and layout
 

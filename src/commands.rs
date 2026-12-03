@@ -22,13 +22,15 @@ pub struct NewArgs {
 }
 
 
-pub const NEW_USAGE: &str = "usage: bca new <agent> [dir] [--focus] [--here | --worktree] [--task <name>] [-- extra args...]
+pub const NEW_USAGE: &str = "usage: bca new <agent> [dir] [--focus] [--here | --worktree | --isolated] [--task <name>] [-- extra args...]
   <agent>        claude, codex or any command name
   [dir]          defaults to the current directory
   --focus        switch to it once it is up
   --worktree     in a Git project, work in a worktree and branch of its own (the default):
                  <repo>-wt/<task>-<agent> on bca/<task>/<agent>, from the project's current commit
   --here         work in [dir] itself
+  --isolated     in a locked-down Docker container that sees only a clone of its own of the project
+                 (docs/ISOLATION.md); started in the desktop app, which must be running
   --task <name>  the task its worktree and branch are named after (and the goal of its task note)
   --             arguments after it go to the agent as they are";
 
@@ -42,6 +44,7 @@ pub fn parse_new(args: &[String]) -> Res<Option<NewArgs>> {
     let mut focus = false;
     let mut extra = Vec::new();
     let mut here = false;
+    let mut isolated = false;
     let mut task = None;
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
@@ -51,6 +54,7 @@ pub fn parse_new(args: &[String]) -> Res<Option<NewArgs>> {
             }
             "--focus" => focus = true,
             "--here" => here = true,
+            "--isolated" => isolated = true,
             "--worktree" => here = false,
             "--task" => task = Some(iter.next().filter(|t| !t.trim().is_empty()).ok_or("--task needs a name")?.clone()),
             "-h" | "--help" => return Ok(None),
@@ -67,7 +71,16 @@ pub fn parse_new(args: &[String]) -> Res<Option<NewArgs>> {
     if let Some(extra_arg) = positional.next() {
         return Err(format!("Extra argument {extra_arg:?}; put extra arguments after --"));
     }
-    let place = if here { crate::branch::Place::Here } else { crate::branch::Place::Worktree { task } };
+    if isolated && here {
+        return Err("--isolated works in a clone of its own; it cannot be combined with --here".into());
+    }
+    let place = if isolated {
+        crate::branch::Place::Isolated { task }
+    } else if here {
+        crate::branch::Place::Here
+    } else {
+        crate::branch::Place::Worktree { task }
+    };
     Ok(Some(NewArgs { agent, dir, focus, extra, place }))
 }
 
@@ -217,6 +230,15 @@ pub fn cmd_new(args: &[String]) -> Res<()> {
         return Ok(());
     };
     let dir = resolve_dir(parsed.dir.as_deref())?;
+    if matches!(parsed.place, crate::branch::Place::Isolated { .. }) {
+        // Always the desktop app's (`main::choose_home`): it takes in the container's hook events. The agent runs
+        // in the image, so whether it is installed here does not matter.
+        let cfg = crate::app_session::cli_config();
+        let name = crate::app_session::create_agent_placed(&cfg, &parsed.agent, &dir.to_string_lossy(), None, None, &parsed.extra, &parsed.place)?;
+        let p = crate::sandbox::load(&cfg.home, &name).ok_or("the isolated placement was not saved")?;
+        println!("Started {name} isolated in container {}, working in its own clone {} on branch {}; open it in the BC Agents window.", p.container(), p.clone.display(), p.branch);
+        return Ok(());
+    }
     let tmux = Tmux::from_env();
     let in_app = crate::app_session::is_app_server(&tmux);
     // An agent that is not installed would exit at once and leave an exited entry behind: say how to install it
@@ -616,6 +638,16 @@ mod tests {
         let p = parse_new(&s(&["claude", "--here", "--worktree", "--task", "Fix it"])).unwrap().unwrap();
         assert_eq!(p.place, Place::Worktree { task: Some("Fix it".into()) });
         assert!(parse_new(&s(&["claude", "--task"])).is_err());
+    }
+
+    #[test]
+    fn parse_new_isolated_takes_a_clone_of_its_own() {
+        use crate::branch::Place;
+        let p = parse_new(&s(&["claude", "--isolated", "--task", "Fix it"])).unwrap().unwrap();
+        assert_eq!(p.place, Place::Isolated { task: Some("Fix it".into()) });
+        assert!(parse_new(&s(&["claude", "--isolated", "--here"])).unwrap_err().contains("--here"));
+        // After -- it is the agent's own argument.
+        assert_eq!(parse_new(&s(&["claude", "--", "--isolated"])).unwrap().unwrap().place, Place::Worktree { task: None });
     }
 
     #[test]

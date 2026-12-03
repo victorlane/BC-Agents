@@ -210,7 +210,7 @@ impl App {
         {
             return branch.clone();
         }
-        let out = crate::platform::command("git").args(["-C", cwd, "branch", "--show-current"]).output().ok();
+        let out = crate::sandbox::git_command(std::path::Path::new(cwd)).ok().and_then(|mut c| c.args(["-C", cwd, "branch", "--show-current"]).output().ok());
         let branch = out
             .filter(|o| o.status.success())
             .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())

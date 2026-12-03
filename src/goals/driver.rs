@@ -239,7 +239,10 @@ pub fn turn_ended(cfg: &Config, agent_name: &str, transcript: Option<&Path>) -> 
 /// Where Claude Code keeps a conversation's transcript, when its hook did not say.
 pub fn claude_transcript(agent_name: &str) -> Option<PathBuf> {
     let record = agent::load(agent_name).ok()??;
-    let session = record.session_id?;
+    let session = record.session_id.clone()?;
+    if let Some(found) = crate::sandbox::transcript(&agent::bca_home(), &record, &session) {
+        return Some(found);
+    }
     let path = crate::platform::home_dir()
         .join(".claude/projects")
         .join(crate::checkpoint::claude_project_dir(&record.cwd))

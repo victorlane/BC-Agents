@@ -926,6 +926,10 @@ fn find_transcript(dir: &Path, suffix: &str, depth: usize) -> Option<PathBuf> {
     None
 }
 fn transcript_path(kind: Kind, session: &str) -> Option<PathBuf> {
+    // An isolated agent's transcript is in its mounted folder on the host (`sandbox`).
+    if let Some(found) = crate::sandbox::find_transcript(&crate::agent::bca_home(), kind.as_str(), session) {
+        return Some(found);
+    }
     let home = PathBuf::from(std::env::var_os("HOME")?);
     match kind {
         Kind::Codex => find_transcript(
