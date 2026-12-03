@@ -8,13 +8,13 @@ const at = (y: number, mo: number, d: number, h: number, mi: number) => new Date
 
 describe("windowName", () => {
   it("names the known windows per vendor and falls back to minutes", () => {
-    expect(windowName(300, "claude")).toBe("5小时");
-    expect(windowName(300, "codex")).toBe("5小时");
-    expect(windowName(10080, "codex")).toBe("本周");
-    expect(windowName(10080, "kimi")).toBe("7天");
-    expect(windowName(10080, "claude")).toBe("7天");
-    expect(windowName(43200, "qwen")).toBe("30天");
-    expect(windowName(60, "codex")).toBe("60分钟");
+    expect(windowName(300, "claude")).toBe("5h");
+    expect(windowName(300, "codex")).toBe("5h");
+    expect(windowName(10080, "codex")).toBe("This week");
+    expect(windowName(10080, "kimi")).toBe("7d");
+    expect(windowName(10080, "claude")).toBe("7d");
+    expect(windowName(43200, "qwen")).toBe("30d");
+    expect(windowName(60, "codex")).toBe("60 min");
   });
 });
 
@@ -83,33 +83,33 @@ describe("limitLine", () => {
     const line = limitLine("codex", codex, now);
     expect(line.label).toBe("Codex");
     expect(line.segments).toEqual([
-      { label: "本周", value: "100%", hot: true, fill: 100, resetsAt: codex.windows[0].resets_at },
+      { label: "This week", value: "100%", hot: true, fill: 100, resetsAt: codex.windows[0].resets_at },
       { label: "credits", value: "29,855", credits: true },
     ]);
-    expect(line.title).toContain("本周：已用 100%，11月9日 周一 13:11 重置");
-    expect(line.title).toContain("credits 余额 29,855");
-    expect(line.title).toContain("数据记于 21:50");
+    expect(line.title).toContain("This week: 100% used, resets Mon, Nov 9 13:11");
+    expect(line.title).toContain("credits balance 29,855");
+    expect(line.title).toContain("recorded at 21:50");
   });
 
   it("keeps the reported credits balance visible before the quota is near its limit", () => {
     const line = limitLine("codex", { ...codex, windows: [{ ...codex.windows[0], used_percent: 36 }] }, now);
     expect(line.segments).toEqual([
-      { label: "本周", value: "36%", hot: false, fill: 36, resetsAt: codex.windows[0].resets_at },
+      { label: "This week", value: "36%", hot: false, fill: 36, resetsAt: codex.windows[0].resets_at },
       { label: "credits", value: "29,855", credits: true },
     ]);
-    expect(line.title).toContain("credits 余额 29,855");
-    expect(limitLine("codex", { ...codex, credits: "0" }, now).title).toContain("credits 余额 0");
+    expect(line.title).toContain("credits balance 29,855");
+    expect(limitLine("codex", { ...codex, credits: "0" }, now).title).toContain("credits balance 0");
     const none = limitLine("codex", { ...codex, credits: null }, now);
-    expect(none.segments.map((s) => s.label)).toEqual(["本周"]);
+    expect(none.segments.map((s) => s.label)).toEqual(["This week"]);
   });
 
   it("a past reset time waits for a new reading, with no old percentage or inferred recovery", () => {
     const line = limitLine("codex", codex, at(2026, 11, 9, 14, 0));
     expect(line.segments).toEqual([
-      { label: "本周", value: "待更新", fill: 0 },
+      { label: "This week", value: "Pending", fill: 0 },
       { label: "credits", value: "29,855", credits: true },
     ]);
-    expect(line.label).toContain("旧数据");
+    expect(line.label).toContain("stale");
   });
 
   it("preserves each live window's reset and skips elapsed times", () => {
@@ -122,26 +122,26 @@ describe("limitLine", () => {
       updated_at: at(2026, 11, 6, 21, 0),
     };
     expect(limitLine("claude", claude, now).segments).toEqual([
-      { label: "5小时", value: "42%", hot: false, fill: 42.4, resetsAt: claude.windows[0].resets_at },
-      { label: "7天", value: "63%", hot: false, fill: 63, resetsAt: claude.windows[1].resets_at },
+      { label: "5h", value: "42%", hot: false, fill: 42.4, resetsAt: claude.windows[0].resets_at },
+      { label: "7d", value: "63%", hot: false, fill: 63, resetsAt: claude.windows[1].resets_at },
     ]);
     const later = limitLine("claude", claude, at(2026, 11, 7, 0, 0));
     expect(later.segments).toEqual([
-      { label: "5小时", value: "待更新", fill: 0 },
-      { label: "7天", value: "63%", hot: false, fill: 63, resetsAt: claude.windows[1].resets_at },
+      { label: "5h", value: "Pending", fill: 0 },
+      { label: "7d", value: "63%", hot: false, fill: 63, resetsAt: claude.windows[1].resets_at },
     ]);
   });
 
   it("keeps a failed reading's percentage and timestamp with its reason", () => {
-    const line = limitLine("codex", { ...codex, error: "Codex 查询超时" }, now);
-    expect(line.label).toBe("Codex（旧数据）");
+    const line = limitLine("codex", { ...codex, error: "Codex query timed out" }, now);
+    expect(line.label).toBe("Codex (stale)");
     expect(line.segments[0].value).toBe("100%");
-    expect(line.note).toContain("数据截至");
-    expect(line.note).toContain("Codex 查询超时");
-    expect(limitLine("codex", { ...codex, updated_at: now - 601 }, now).label).toContain("旧数据");
-    const empty = limitLine("claude", { windows: [], credits: null, updated_at: 0, error: "查询失败" }, now);
-    expect(empty.message).toBe("暂无数据");
-    expect(empty.note).toContain("查询失败");
+    expect(line.note).toContain("data as of");
+    expect(line.note).toContain("Codex query timed out");
+    expect(limitLine("codex", { ...codex, updated_at: now - 601 }, now).label).toContain("stale");
+    const empty = limitLine("claude", { windows: [], credits: null, updated_at: 0, error: "query failed" }, now);
+    expect(empty.message).toBe("No data yet");
+    expect(empty.note).toContain("query failed");
   });
 });
 
@@ -160,11 +160,11 @@ describe("limitLines", () => {
     const quota: VendorLimits = { windows: [{ used_percent: 1.5592, window_minutes: 43200, resets_at: 5000 }], credits: null, updated_at: 100 };
     const [line] = limitLines({ ...none, qwen_quota: quota }, 0);
     expect(line.label).toBe("Qwen");
-    expect(line.segments[0]).toEqual({ label: "30天", value: "2%", hot: false, fill: 1.5592, resetsAt: 5000 });
+    expect(line.segments[0]).toEqual({ label: "30d", value: "2%", hot: false, fill: 1.5592, resetsAt: 5000 });
     expect(line.title).not.toContain("tokens");
     const today = { calls: 3, input: 100, output: 20, cached: 80, total: 120 };
     const spent = limitLines({ ...none, qwen_quota: quota, qwen: { today, week: today, updated_at: 100 } }, 0)[0];
-    expect(spent.title).toContain("今天 120 tokens（3 次调用）");
+    expect(spent.title).toContain("Today 120 tokens (3 calls)");
   });
 
   it("keeps Qwen's usage when the Token Plan did not report a reset time", () => {
@@ -173,13 +173,13 @@ describe("limitLines", () => {
     expect(line.label).toBe("Qwen");
     expect(line.segments[0].value).toBe("12%");
     expect(line.segments[0].resetsAt).toBeUndefined();
-    expect(line.title).toContain("暂无重置时间");
+    expect(line.title).toContain("no reset time yet");
   });
 
   it("a plan it could not read keeps the row and says why", () => {
-    const quota: VendorLimits = { windows: [], credits: null, updated_at: 0, error: "百炼控制台未登录，终端里跑一次 bl auth login --console" };
+    const quota: VendorLimits = { windows: [], credits: null, updated_at: 0, error: "Not signed in to the Model Studio console; run bl auth login --console in a terminal" };
     const [line] = limitLines({ ...none, qwen_quota: quota }, 0);
-    expect(line.message).toBe("暂无数据");
+    expect(line.message).toBe("No data yet");
     expect(line.note).toContain("bl auth login --console");
   });
 });
@@ -193,8 +193,8 @@ describe("codebuddySegments", () => {
   it("adds up only today's credits and shows the free quota until it resets", () => {
     const use: CodeBuddyUse = { spends: [[ms(0) - 60_000, 9], [ms(9), 15.06], [ms(11), 1.28]], free: { used_percent: 9, resets_at: now + 3600 } };
     expect(codebuddySegments(use, now)).toEqual([
-      { label: "免费", value: "9%", hot: false, fill: 9, resetsAt: now + 3600 },
-      { label: "今天", value: "16.3 积分", credits: true },
+      { label: "Free", value: "9%", hot: false, fill: 9, resetsAt: now + 3600 },
+      { label: "Today", value: "16.3 credits", credits: true },
     ]);
   });
 

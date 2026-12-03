@@ -1,6 +1,5 @@
 import { WINDOWS } from "./keys";
 import { resourcesGet } from "./api";
-import { tr } from "./i18n";
 import { type AgentView, agentLabel } from "./format";
 import { findAgent, getTasks, reportError } from "./store";
 
@@ -51,7 +50,7 @@ export function formatCpu(cpu: number): string {
 export function summary(r: Resources): string {
   const total = r.agents.reduce((s, a) => s + a.bytes, 0);
   const n = r.agents.length;
-  return tr(`${n} 个对话 · ${formatBytes(total)}`, `${n} conversation${n === 1 ? "" : "s"} · ${formatBytes(total)}`);
+  return `${n} conversation${n === 1 ? "" : "s"} · ${formatBytes(total)}`;
 }
 
 /** The latest figures, for the sidebar's hover text. */
@@ -65,16 +64,16 @@ export function agentMemory(name: string): string | null {
 
 /** Shown next to the Mac's share at warning and critical; nothing while memory is normal. */
 export function pressureWord(pressure: number): string {
-  if (pressure >= 4) return tr("内存告急", "Memory critical");
-  if (pressure >= 2) return tr("内存紧张", "Memory tight");
+  if (pressure >= 4) return "Memory critical";
+  if (pressure >= 2) return "Memory tight";
   return "";
 }
 
 export function hostHint(r: Resources): string {
-  const base = tr(`本机 ${formatBytes(r.host_total)} 内存用了 ${r.host_used_percent}%`, `${r.host_used_percent}% of this Mac's ${formatBytes(r.host_total)} memory in use`);
-  const swap = r.swap_total > 0 ? tr(`，交换 ${formatBytes(r.swap_used)} / ${formatBytes(r.swap_total)}`, `, swap ${formatBytes(r.swap_used)} of ${formatBytes(r.swap_total)}`) : "";
+  const base = `${r.host_used_percent}% of this Mac's ${formatBytes(r.host_total)} memory in use`;
+  const swap = r.swap_total > 0 ? `, swap ${formatBytes(r.swap_used)} of ${formatBytes(r.swap_total)}` : "";
   const word = pressureWord(r.pressure);
-  return word ? `${word}${tr("：", ": ")}${base}${swap}` : `${base}${swap}`;
+  return word ? `${word}: ${base}${swap}` : `${base}${swap}`;
 }
 
 type Named = (name: string) => Pick<AgentView, "name" | "label" | "title"> | undefined;
@@ -87,11 +86,11 @@ const nameOf = (find: Named, name: string): string => {
 /** The one notification when memory gets tight: the three biggest conversations, and where to look further (a click
  *  opens the process monitor). It promises nothing about closing: not every conversation reopens as it was. */
 export function warningNotice(r: Resources, find: Named): { title: string; body: string } {
-  const top = r.agents.slice(0, 3).map((a) => `${nameOf(find, a.name)} ${formatBytes(a.bytes)}`).join(tr("、", ", "));
-  const title = r.pressure >= 4 ? tr(`${MACHINE} 内存告急`, `${MACHINE} memory is critical`) : tr(`${MACHINE} 内存紧张`, `${MACHINE} memory is getting tight`);
+  const top = r.agents.slice(0, 3).map((a) => `${nameOf(find, a.name)} ${formatBytes(a.bytes)}`).join(", ");
+  const title = r.pressure >= 4 ? `${MACHINE} memory is critical` : `${MACHINE} memory is getting tight`;
   const body = top
-    ? tr(`最占内存：${top}。点这条通知打开进程监控，看每个对话占多少。`, `Biggest: ${top}. Click to open Process Monitor and see what each conversation uses.`)
-    : tr("点这条通知打开进程监控，看每个对话占多少。", "Click to open Process Monitor and see what each conversation uses.");
+    ? `Biggest: ${top}. Click to open Process Monitor and see what each conversation uses.`
+    : "Click to open Process Monitor and see what each conversation uses.";
   return { title, body };
 }
 
@@ -145,7 +144,7 @@ export class MemoryBar {
     this.line.setAttribute("aria-controls", this.list.id);
     this.element.append(this.list, this.line);
     this.element.hidden = true;
-    this.line.title = tr("每个对话占的内存（和活动监视器的「内存」一列同一个数），点一下看明细", "Memory per conversation (the same number as Activity Monitor's Memory column). Click for details");
+    this.line.title = "Memory per conversation (the same number as Activity Monitor's Memory column). Click for details";
     this.line.addEventListener("click", () => {
       this.unfolded = !this.unfolded;
       this.render();
@@ -194,7 +193,7 @@ export class MemoryBar {
     const host = document.createElement("span");
     host.className = `membar-host${r.pressure >= 4 ? " critical" : r.pressure >= 2 ? " tight" : ""}`;
     const word = pressureWord(r.pressure);
-    host.textContent = word ? `${word} ${r.host_used_percent}%` : tr(`本机 ${r.host_used_percent}%`, `${MACHINE} ${r.host_used_percent}%`);
+    host.textContent = word ? `${word} ${r.host_used_percent}%` : `${MACHINE} ${r.host_used_percent}%`;
     host.title = hostHint(r);
     const text = document.createElement("span");
     text.className = "membar-text";
@@ -202,13 +201,13 @@ export class MemoryBar {
     if (r.strays.length) {
       const stray = document.createElement("span");
       stray.className = "membar-stray-count";
-      stray.textContent = tr(` · 无主 ${r.strays.length}`, ` · ${r.strays.length} orphaned`);
+      stray.textContent = ` · ${r.strays.length} orphaned`;
       text.append(stray);
     }
     const icon = document.createElement("span");
     icon.innerHTML = '<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 8h3l2-5 3 9 2-4h3"/></svg>';
     this.line.replaceChildren(icon, text, host);
-    this.line.setAttribute("aria-label", tr(`进程监控，${summary(r)}，本机内存 ${r.host_used_percent}%`, `Process Monitor, ${summary(r)}, Mac memory ${r.host_used_percent}%`));
+    this.line.setAttribute("aria-label", `Process Monitor, ${summary(r)}, Mac memory ${r.host_used_percent}%`);
     this.line.setAttribute("aria-expanded", String(this.unfolded));
     this.list.hidden = !this.unfolded;
     if (!this.unfolded) return;
@@ -228,12 +227,12 @@ export class MemoryBar {
       e.title = hint;
       return e;
     };
-    const head = row("", 0, 0, tr("CPU：100% 是一个核满负荷；内存：和活动监视器同一个数", "CPU: 100% is one core fully busy. Memory: the same number as Activity Monitor"), "membar-head");
+    const head = row("", 0, 0, "CPU: 100% is one core fully busy. Memory: the same number as Activity Monitor", "membar-head");
     head.children[1].textContent = "CPU";
-    head.children[2].textContent = tr("内存", "Memory");
+    head.children[2].textContent = "Memory";
     const agents = r.agents.map((a) => {
       const agent = findAgent(a.name);
-      const e = row(agent ? agentLabel(agent) : a.name, a.bytes, a.cpu, tr(`${a.name}，${a.processes} 个进程（它自己和它开的工具、子进程）。点一下打开`, `${a.name}, ${a.processes} process${a.processes === 1 ? "" : "es"} (itself plus the tools and subprocesses it started). Click to open`), "membar-agent");
+      const e = row(agent ? agentLabel(agent) : a.name, a.bytes, a.cpu, `${a.name}, ${a.processes} process${a.processes === 1 ? "" : "es"} (itself plus the tools and subprocesses it started). Click to open`, "membar-agent");
       e.addEventListener("click", () => this.open(a.name));
       e.tabIndex = 0;
       e.setAttribute("role", "button");
@@ -246,14 +245,14 @@ export class MemoryBar {
       return e;
     });
     const strays = r.strays.map((s) =>
-      row(tr(`无主终端 ${s.session}`, `Orphaned terminal ${s.session}`), s.bytes, s.cpu, tr("BC Agents 的 tmux 里有这个终端，但没有哪个对话认领它。确认没用的话可以在终端里关掉", "This terminal is in BC Agents' tmux, but no conversation claims it. If it's unused, you can close it in a terminal"), "membar-stray"),
+      row(`Orphaned terminal ${s.session}`, s.bytes, s.cpu, "This terminal is in BC Agents' tmux, but no conversation claims it. If it's unused, you can close it in a terminal", "membar-stray"),
     );
     const s = r.bca;
     const bca = [
-      row(tr("BC Agents 自己", "BC Agents itself"), s.app + s.web + s.tmux, s.cpu, tr("应用、它的网页进程和托管对话的 tmux 加起来", "The app, its web processes and the tmux that hosts conversations, combined")),
-      row(tr("程序", "App"), s.app, 0, tr("BC Agents 主进程", "BC Agents main process"), "membar-sub"),
-      row(tr("页面", "Pages"), s.web, 0, tr("WebKit 替 BC Agents 跑页面、图形和网络的几个进程", "WebKit processes running BC Agents' pages, graphics and networking"), "membar-sub"),
-      row("tmux", s.tmux, 0, tr("托管所有对话终端的 tmux 服务", "The tmux server hosting all conversation terminals"), "membar-sub"),
+      row("BC Agents itself", s.app + s.web + s.tmux, s.cpu, "The app, its web processes and the tmux that hosts conversations, combined"),
+      row("App", s.app, 0, "BC Agents main process", "membar-sub"),
+      row("Pages", s.web, 0, "WebKit processes running BC Agents' pages, graphics and networking", "membar-sub"),
+      row("tmux", s.tmux, 0, "The tmux server hosting all conversation terminals", "membar-sub"),
     ];
     this.list.replaceChildren(head, ...agents, ...strays, ...bca);
   }

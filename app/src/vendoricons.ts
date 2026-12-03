@@ -1,4 +1,4 @@
-/** Vendor marks. Claude's is a 24x24 path from the icon set the Paseo app ships (02_研究/research/paseo/packages/app/
+/** Vendor marks. Claude's is a 24x24 path from the icon set the Paseo app ships (02_research/research/paseo/packages/app/
  *  assets/icons); Codex's is its own app icon (the cloud with ">_" in ChatGPT.app's icon-codex-*.png), outline traced
  *  into 12x12 with its blue-to-lavender colours; CodeBuddy's is the 12x12 mark from its CLI package (dist/web-ui/
  *  pwa-icon.svg); Kimi's is redrawn from its CLI's web logo (kimi_cli/web/static/logo.png: a white K and a blue dot on

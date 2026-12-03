@@ -7,7 +7,7 @@ describe("new-task form with no recent folders", () => {
     expect(projectControl(["/Users/me/code/app"])).toBe("dropdown");
   });
 
-  it("opens the folder dialog from 建立 instead of refusing", () => {
+  it("opens the folder dialog from Create instead of refusing", () => {
     expect(submitAction(null)).toBe("choose");
     expect(submitAction("/Users/me/code/app")).toBe("create");
   });

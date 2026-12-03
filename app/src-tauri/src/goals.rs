@@ -61,16 +61,16 @@ pub fn read_todos(root: &Path) -> Result<Vec<TodoRow>, String> {
         .arg(&db)
         .arg(TODO_SQL)
         .output()
-        .map_err(|e| crate::trf!("读不了待办表：{e}", "Could not read the to-do list: {e}"))?;
+        .map_err(|e| format!("Could not read the to-do list: {e}"))?;
     if !out.status.success() {
-        return Err(crate::trf!("读不了待办表：{}", "Could not read the to-do list: {}", String::from_utf8_lossy(&out.stderr).trim()));
+        return Err(format!("Could not read the to-do list: {}", String::from_utf8_lossy(&out.stderr).trim()));
     }
     let text = String::from_utf8_lossy(&out.stdout);
     // sqlite3 -json prints nothing at all when no row matches.
     if text.trim().is_empty() {
         return Ok(Vec::new());
     }
-    serde_json::from_str(&text).map_err(|e| crate::trf!("待办表格式不对：{e}", "The to-do list has an unexpected format: {e}"))
+    serde_json::from_str(&text).map_err(|e| format!("The to-do list has an unexpected format: {e}"))
 }
 
 pub fn root() -> PathBuf {
@@ -243,25 +243,25 @@ mod tests {
     }
 
     fn dirs() -> Vec<String> {
-        vec!["/w".into(), "/w/01_项目/bca".into(), "/w/01_项目/notes".into()]
+        vec!["/w".into(), "/w/01_projects/bca".into(), "/w/01_projects/notes".into()]
     }
 
     #[test]
     fn deepest_folder_wins_and_prefixes_must_end_at_a_slash() {
         let d = dirs();
-        assert_eq!(project_of("/w/01_项目/bca/app/src", &d).unwrap(), "/w/01_项目/bca");
-        assert_eq!(project_of("/w/01_项目/bca", &d).unwrap(), "/w/01_项目/bca");
-        assert_eq!(project_of("/w/01_项目/bca-old/x", &d).unwrap(), "/w");
+        assert_eq!(project_of("/w/01_projects/bca/app/src", &d).unwrap(), "/w/01_projects/bca");
+        assert_eq!(project_of("/w/01_projects/bca", &d).unwrap(), "/w/01_projects/bca");
+        assert_eq!(project_of("/w/01_projects/bca-old/x", &d).unwrap(), "/w");
         assert_eq!(project_of("/elsewhere", &d), None);
     }
 
     #[test]
     fn last_file_in_a_project_decides() {
         let d = dirs();
-        let t = r#"{"input":{"file_path":"/w/01_项目/notes/a.ts"}}
-{"input":{"file_path":"/w/01_项目/bca/b.rs"}}
+        let t = r#"{"input":{"file_path":"/w/01_projects/notes/a.ts"}}
+{"input":{"file_path":"/w/01_projects/bca/b.rs"}}
 {"input":{"file_path":"/w/README.md"}}"#;
-        assert_eq!(last_project_in(t, &d, "/w").unwrap(), "/w/01_项目/bca");
+        assert_eq!(last_project_in(t, &d, "/w").unwrap(), "/w/01_projects/bca");
         assert_eq!(last_project_in(r#""file_path":"/w/x.md""#, &d, "/w"), None);
     }
 

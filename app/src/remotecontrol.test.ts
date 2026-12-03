@@ -7,7 +7,7 @@ const fragment = btoa(JSON.stringify(credential));
 
 describe("remote controller pairing boundary", () => {
   it("accepts typed creation choices and rejects malformed project or agent data", () => {
-    const catalog = {projects: [{path: "/work/项目", name: "项目"}], agents: [{kind: "codex", name: "Codex", installed: true}]};
+    const catalog = {projects: [{path: "/work/project", name: "project"}], agents: [{kind: "codex", name: "Codex", installed: true}]};
     expect(parseSessionCatalog(catalog)).toEqual(catalog);
     for (const value of [null, {}, {projects: [null], agents: []}, {projects: [], agents: [{kind: "shell", name: "Shell", installed: true}]}, {projects: [], agents: [{kind: "codex", name: "Codex", installed: "yes"}]}]) expect(() => parseSessionCatalog(value)).toThrow();
   });
@@ -54,7 +54,7 @@ describe("RemoteChannel.list", () => {
     c.socket = {readyState: WebSocket.OPEN, send: () => {}} as unknown as WebSocket;
     c.cipher = {ready: () => true, write: (b: Uint8Array) => b} as never;
     const listed = c.list();
-    const settled = expect(listed).rejects.toThrow("远端响应超时");
+    const settled = expect(listed).rejects.toThrow("The remote did not answer in time");
     await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
     await settled;
     expect(c.requests.size).toBe(0);
@@ -64,7 +64,7 @@ describe("RemoteChannel.list", () => {
     vi.useFakeTimers();
     const c = channel();
     for (let i = 0; i < 3; i++) {
-      const settled = expect(c.list()).rejects.toThrow("远端响应超时");
+      const settled = expect(c.list()).rejects.toThrow("The remote did not answer in time");
       await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
       await settled;
     }
@@ -75,7 +75,7 @@ describe("RemoteChannel.list", () => {
   it("rejects at once and forgets the request when sending fails", async () => {
     const c = channel();
     c.authorized = true;
-    await expect(c.list()).rejects.toThrow("连接未就绪");
+    await expect(c.list()).rejects.toThrow("The connection is not ready");
     expect(c.requests.size).toBe(0);
   });
 });
@@ -115,9 +115,9 @@ describe("remote page pairing (link.ts)", () => {
     const shown: string[] = [];
     link.cloudStatus((text) => shown.push(text));
     link.startCloud();
-    expect(shown).toEqual(["配对地址无效，请从远端 Mac 重新生成"]);
-    await expect(link.cloudAgents()).rejects.toThrow("配对地址无效，请从远端 Mac 重新生成");
-    await expect(link.cloudAgents()).rejects.toThrow("配对地址无效，请从远端 Mac 重新生成");
+    expect(shown).toEqual(["Invalid pairing link. Create a new one on the remote Mac."]);
+    await expect(link.cloudAgents()).rejects.toThrow("Invalid pairing link. Create a new one on the remote Mac.");
+    await expect(link.cloudAgents()).rejects.toThrow("Invalid pairing link. Create a new one on the remote Mac.");
   });
 
   it("sends another Mac's address to that Mac's page", async () => {
@@ -125,16 +125,15 @@ describe("remote page pairing (link.ts)", () => {
     const address = `https://relay.example/h/${"b".repeat(32)}#pair=${fragment}`;
     link.pairFromLink(address);
     expect(assign).toHaveBeenCalledWith(address);
-    await expect(link.cloudAgents()).rejects.toThrow("请从远端 Mac 获取配对地址");
+    await expect(link.cloudAgents()).rejects.toThrow("Get a pairing link from the remote Mac");
   });
 });
 
 describe("management page sign-in", () => {
   it("shows the gateway's own message for a wrong access code, else the page's defaults", () => {
     expect(loginFailure(401, "The access code is not correct\n")).toBe("The access code is not correct");
-    expect(loginFailure(401, "访问码不正确")).toBe("访问码不正确");
-    expect(loginFailure(401, "")).toBe("访问码不正确");
-    expect(loginFailure(401, "x".repeat(500))).toBe("访问码不正确");
-    expect(loginFailure(500, "boom")).toBe("连接未成功，请稍后重试");
+        expect(loginFailure(401, "")).toBe("Incorrect access code");
+    expect(loginFailure(401, "x".repeat(500))).toBe("Incorrect access code");
+    expect(loginFailure(500, "boom")).toBe("Could not connect. Try again later.");
   });
 });

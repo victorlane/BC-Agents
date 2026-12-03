@@ -317,7 +317,7 @@ const INPUT_QUEUE: usize = 64;
 type InputJob = (Vec<u8>, SyncSender<std::io::Result<()>>, Option<GateHeld>);
 
 fn not_taking_input() -> String {
-    crate::tr("终端没有在接收输入，这次的按键没有送出", "The terminal is not taking input; these keys were not sent").to_string()
+    "The terminal is not taking input; these keys were not sent".to_string()
 }
 
 /// One pane's input gate: whoever holds it is the only one typing into or pasting into that pane. Unlike a
@@ -377,7 +377,7 @@ impl InputQueue {
     /// Queues `bytes` with the pane's gate and waits up to `wait` for them to be written. After a timeout they stay
     /// queued, still holding the gate, and go in, in order, if the terminal starts reading again.
     fn write(&self, bytes: &[u8], held: Option<GateHeld>, wait: Duration) -> Result<(), String> {
-        let stuck = || crate::tr("终端没有在接收输入，按键可能稍后才到", "The terminal is not taking input; keys may arrive late").to_string();
+        let stuck = || "The terminal is not taking input; keys may arrive late".to_string();
         let (done, finished) = sync_channel(1);
         match self.jobs.try_send((bytes.to_vec(), done, held)) {
             Ok(()) => {}

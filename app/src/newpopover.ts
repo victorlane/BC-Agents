@@ -19,7 +19,6 @@ import {
 } from "./models";
 import { markFor, vendorIcon } from "./vendoricons";
 import { permissionOptions, hintOf } from "./permissions";
-import { tr } from "./i18n";
 
 /** The agent a new task starts with: the one last picked here or in the first-run guide, kept across restarts. */
 const KIND_KEY = "bca.defaultKind";
@@ -71,22 +70,22 @@ function agentLabel(spec: AgentSpec): Element[] {
 function select(options: { id: string; label: string }[], value: string, onChange: (v: string) => void): HTMLSelectElement {
   const sel = document.createElement("select");
   sel.className = "pick-select";
-  for (const o of [{ id: "", label: tr("默认", "Default") }, ...options]) sel.append(new Option(o.label, o.id, false, o.id === value));
+  for (const o of [{ id: "", label: "Default" }, ...options]) sel.append(new Option(o.label, o.id, false, o.id === value));
   sel.addEventListener("change", () => onChange(sel.value));
   return sel;
 }
 
-/** "未安装：Kimi · Qwen Code": each name opens its install page. Empty (null) when everything is installed. */
+/** "Not installed: Kimi · Qwen Code": each name opens its install page. Empty (null) when everything is installed. */
 export function missingLine(missing: readonly AgentSpec[]): HTMLElement | null {
   if (missing.length === 0) return null;
   const line = document.createElement("div");
   line.className = "missing-agents";
-  line.append(tr("未安装：", "Not installed: "));
+  line.append("Not installed: ");
   missing.forEach((spec, i) => {
     if (i > 0) line.append(" · ");
     const link = button(spec.name, "link-btn");
     const url = installUrl(getClis(), spec.kind);
-    link.title = url ? `${tr("安装说明：", "Install guide: ")}${url}` : "";
+    link.title = url ? `Install guide: ${url}` : "";
     link.disabled = !url;
     link.addEventListener("click", () => {
       if (url) pathOpen(url).catch(reportError);
@@ -97,7 +96,7 @@ export function missingLine(missing: readonly AgentSpec[]): HTMLElement | null {
 }
 
 /** One button showing the chosen agent's mark and name; it drops down the others, each with its mark. Eight
- *  agents no longer fit a row of buttons (Eddie 11-22: 下拉选择). */
+ *  agents no longer fit a row of buttons (Eddie 11-22: a dropdown). */
 export function agentDropdown(specs: readonly AgentSpec[], current: string, onPick: (kind: string) => void): HTMLElement {
   const box = document.createElement("div");
   box.className = "agent-dropdown";
@@ -192,11 +191,11 @@ function agentPicker(): HTMLElement {
     const pick = pickFor(spec.kind);
     const efforts = effortsFor(models, pick.model).map((id) => ({ id, label: effortLabel(id) }));
     picks.replaceChildren(
-      field(tr("模型", "Model"), select(models, pick.model, (model) => {
+      field("Model", select(models, pick.model, (model) => {
         savePick(spec.kind, { ...pickFor(spec.kind), model });
         paint(); // the levels on offer depend on the model
       })),
-      field(tr("思考", "Effort"), select(efforts, pick.effort, (effort) => savePick(spec.kind, { ...pickFor(spec.kind), effort }))),
+      field("Effort", select(efforts, pick.effort, (effort) => savePick(spec.kind, { ...pickFor(spec.kind), effort }))),
     );
   };
   paint();
@@ -221,7 +220,7 @@ export function present(anchor: HTMLElement, which: string, pop: HTMLElement, bl
   anchorOpen = { anchor, which };
   document.body.append(pop);
   // Placed again whenever it changes size: the new-task list fills in after it opens, and a placement measured
-  // before that pushed the 建立 button below the window (Eddie 11-23).
+  // before that pushed the Create button below the window (Eddie 11-23).
   const place = () => {
     const rect = anchor.getBoundingClientRect();
     const { width, height } = pop.getBoundingClientRect();
@@ -259,7 +258,7 @@ export function present(anchor: HTMLElement, which: string, pop: HTMLElement, bl
   return true;
 }
 
-/** 权限: one choice for every agent started or resumed from now on (`launch::Permissions`). Filled in once the
+/** Permissions: one choice for every agent started or resumed from now on (`launch::Permissions`). Filled in once the
  *  saved choice is read; a change is saved at once. */
 export function permissionPicker(): HTMLElement {
   const box = document.createElement("div");
@@ -301,7 +300,7 @@ export function showAddAgentPopover(anchor: HTMLElement, add: AddAgent, options:
   for (const spec of installed) {
     if (options.agentsOnly && spec.kind === "terminal") continue;
     const item = button("", "popup-item agent-item");
-    const model = modelsOf(spec.kind).find((m) => m.id === pickFor(spec.kind).model)?.label ?? tr("默认模型", "Default model");
+    const model = modelsOf(spec.kind).find((m) => m.id === pickFor(spec.kind).model)?.label ?? "Default model";
     const hint = document.createElement("span");
     hint.className = "agent-hint";
     hint.textContent = spec.kind === "terminal" ? "" : model;
@@ -327,16 +326,16 @@ export interface NewTaskOptions {
   create: CreateTask;
 }
 
-/** How the 项目 field asks for a folder: with nothing to list (a fresh install, no recent folders) a plain
- *  「选择文件夹…」 button, since a dropdown whose only entry is already selected never fires `change` and so never
+/** How the Project field asks for a folder: with nothing to list (a fresh install, no recent folders) a plain
+ *  "Choose Folder…" button, since a dropdown whose only entry is already selected never fires `change` and so never
  *  opens the dialog (the first-run dead end, 11-28). */
 export const projectControl = (folders: readonly string[]): "dropdown" | "button" =>
   folders.length > 0 ? "dropdown" : "button";
 
-/** 建立 without a folder opens the folder dialog instead of refusing. */
+/** Create without a folder opens the folder dialog instead of refusing. */
 export const submitAction = (selected: string | null): "create" | "choose" => (selected ? "create" : "choose");
 
-/** Project, task name (may stay empty), the supported agent CLIs. Enter or "建立" creates. */
+/** Project, task name (may stay empty), the supported agent CLIs. Enter or "Create" creates. */
 export async function showNewTaskPopover(anchor: HTMLElement, opts: NewTaskOptions): Promise<void> {
   const guard = { suspended: false };
   const pop = document.createElement("div");
@@ -348,10 +347,10 @@ export async function showNewTaskPopover(anchor: HTMLElement, opts: NewTaskOptio
   if (selected !== null && !folders.includes(selected)) folders.unshift(selected);
   // A dropdown, not a list: the list of recent folders pushed the rest of the form down (Eddie 11-23).
   const CHOOSE = "\u0000choose";
-  const chooseText = tr("选择文件夹…", "Choose Folder…");
+  const chooseText = "Choose Folder…";
   const list = document.createElement("select");
   list.className = "pick-select";
-  list.setAttribute("aria-label", tr("项目", "Project"));
+  list.setAttribute("aria-label", "Project");
   const listWrap = document.createElement("span");
   listWrap.className = "select-wrap dir-select";
   listWrap.append(list);
@@ -368,7 +367,7 @@ export async function showNewTaskPopover(anchor: HTMLElement, opts: NewTaskOptio
       ...folders.map((dir, i) => {
         // Two folders with one name are told apart by their path.
         const clash = names.indexOf(names[i]) !== names.lastIndexOf(names[i]);
-        const option = new Option(clash ? tr(`${names[i]}（${shortPath(dir)}）`, `${names[i]} (${shortPath(dir)})`) : names[i], dir, false, dir === selected);
+        const option = new Option(clash ? `${names[i]} (${shortPath(dir)})` : names[i], dir, false, dir === selected);
         option.title = dir;
         return option;
       }),
@@ -412,12 +411,12 @@ export async function showNewTaskPopover(anchor: HTMLElement, opts: NewTaskOptio
 
   const input = document.createElement("input");
   input.className = "text-input";
-  input.placeholder = tr("不填就叫「任务 N」", "Optional: “Task N” if empty");
-  input.setAttribute("aria-label", tr("任务名", "Task name"));
+  input.placeholder = "Optional: “Task N” if empty";
+  input.setAttribute("aria-label", "Task name");
 
   const submit = document.createElement("button");
   submit.className = "btn primary";
-  submit.textContent = tr("建立", "Create");
+  submit.textContent = "Create";
   function create(): void {
     if (submitAction(selected) === "choose" || !selected) return void chooseFolder(true);
     const [project, name] = [selected, input.value];
@@ -438,13 +437,13 @@ export async function showNewTaskPopover(anchor: HTMLElement, opts: NewTaskOptio
   foot.className = "pop-foot";
   foot.append(submit);
   pop.append(
-    label(tr("项目", "Project")),
+    label("Project"),
     projectBox,
-    label(tr("任务名", "Task name")),
+    label("Task name"),
     nameForm,
-    label(tr("类型", "Agent")),
+    label("Agent"),
     agentPicker(),
-    label(tr("权限（所有对话）", "Permissions (all conversations)")),
+    label("Permissions (all conversations)"),
     permissionPicker(),
     foot,
   );

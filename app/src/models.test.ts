@@ -32,7 +32,7 @@ describe("models", () => {
     const old = { claude: [m("opus", [])], codex: [m("gpt", [])] };
     const next = mergeCatalog(old, [
       { kind: "claude", models: [m("fable", [])], error: null },
-      { kind: "codex", models: [], error: "读不到" },
+      { kind: "codex", models: [], error: "unreadable" },
       { kind: "codebuddy", models: [m("hy4free", [])], error: null },
     ]);
     expect(Object.fromEntries(Object.entries(next).map(([k, v]) => [k, v.map((x) => x.id)]))).toEqual({

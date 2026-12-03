@@ -1,5 +1,4 @@
 import { createCloseButton, DefaultTab } from "dockview";
-import { tr } from "./i18n";
 import type { ITabRenderer, TabPartInitParameters } from "dockview";
 import { agentRename, agentsList } from "./api";
 import { type AgentView, agentLabel, displayKey, STARTUP_CHECK_SECS, statusHint, statusLabel } from "./format";
@@ -10,9 +9,9 @@ import { findAgent, getTasks, reportError, setAgents, subscribe } from "./store"
 import { taskOfAgent } from "./tasks";
 
 /** What ending does, said the same way here and in the sidebar. */
-export const ENDS = (): string => tr("5 秒后结束并移除，期间可撤销", "Ends and removes it in 5s; you can undo until then");
+export const ENDS = (): string => "Ends and removes it in 5s; you can undo until then";
 
-/** 收起 is offered only where the agent has an open panel. */
+/** Minimize is offered only where the agent has an open panel. */
 export interface AgentMenuHooks {
   rename(): void;
   putAway?: () => void;
@@ -21,23 +20,23 @@ export interface AgentMenuHooks {
 
 /** A working agent takes two clicks to end; putting a panel away never ends it. */
 function endItems(agent: AgentView, putAway: (() => void) | undefined, end: () => void): MenuItem[] {
-  const who = specOf(agent.kind)?.name ?? tr("它", "it");
+  const who = specOf(agent.kind)?.name ?? "it";
   const working = agent.status === "running" || agent.status === "needs_approval";
   const endIt: MenuItem = working
-    ? { label: tr(`结束 ${who}`, `End ${who}`), hint: tr("它还在干活", "Still working"), confirmLabel: tr("确认结束", "Confirm End"), confirmHint: ENDS(), danger: true, run: end }
-    : { label: tr(`结束 ${who}`, `End ${who}`), hint: ENDS(), danger: true, run: end };
+    ? { label: `End ${who}`, hint: "Still working", confirmLabel: "Confirm End", confirmHint: ENDS(), danger: true, run: end }
+    : { label: `End ${who}`, hint: ENDS(), danger: true, run: end };
   return putAway ? [putAwayItem(putAway), endIt] : [endIt];
 }
 
 function putAwayItem(run: () => void): MenuItem {
-  return { label: tr("收起，继续运行", "Collapse, Keep Running"), hint: tr("会话留在原任务中，可以撤销收起", "The conversation stays in its task; you can undo"), run };
+  return { label: "Collapse, Keep Running", hint: "The conversation stays in its task; you can undo", run };
 }
 
 /** One right-click menu for an agent, the same on its tab and its sidebar row (Eddie 11-23).
- *  Splitting a tab off is done by dragging it (Eddie 11-22 dropped 移到下面/移到右边). */
+ *  Splitting a tab off is done by dragging it (Eddie 11-22 dropped Move Down/Move Right). */
 export function agentMenuItems(name: string, hooks: AgentMenuHooks): MenuItem[] {
   const agent = findAgent(name);
-  const items: MenuItem[] = [{ label: tr("重命名", "Rename"), run: hooks.rename }];
+  const items: MenuItem[] = [{ label: "Rename", run: hooks.rename }];
   items.push(...unreadItem(agent), ...pinItem(taskOfAgent(getTasks(), name)?.id));
   if (agent) items.push(...endItems(agent, hooks.putAway, hooks.end));
   else if (hooks.putAway) items.push(putAwayItem(hooks.putAway));
@@ -64,8 +63,8 @@ export class AgentTab implements ITabRenderer {
     close.className = "dv-default-tab-action";
     close.setAttribute("role", "button");
     close.setAttribute("tabindex", "-1");
-    close.setAttribute("aria-label", tr("收起或结束会话", "Collapse or end conversation"));
-    close.setAttribute("title", tr("收起或结束会话", "Collapse or end conversation"));
+    close.setAttribute("aria-label", "Collapse or end conversation");
+    close.setAttribute("title", "Collapse or end conversation");
     close.append(createCloseButton());
     this.element.append(this.dot, this.title, close);
   }
@@ -96,7 +95,7 @@ export class AgentTab implements ITabRenderer {
       this.title.textContent = agent ? agentLabel(agent) : name;
       // The session name stays reachable for anyone who needs it (`bca attach`, logs).
       const hint = statusHint(status);
-      this.element.title = hint ? `${name}\n${statusLabel(status)}${tr("：", ": ")}${hint}` : name;
+      this.element.title = hint ? `${name}\n${statusLabel(status)}: ${hint}` : name;
       // The backend only emits when agents change; this deadline must also paint without a new callback.
       if (agent && status === "starting")
         this.startupTimer = window.setTimeout(paint, (agent.status_since + STARTUP_CHECK_SECS) * 1000 - Date.now());

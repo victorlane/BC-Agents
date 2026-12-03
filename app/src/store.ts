@@ -88,7 +88,7 @@ export function dismissWaitingFor(name: string): void {
   emit();
 }
 
-/** 标为未读: the reply counts as new again and returns to 在等你. */
+/** Mark as Unread: the reply counts as new again and returns to Waiting for you. */
 export function markUnread(name: string): void {
   const { [name]: _seen, ...restSeen } = seen;
   const { [name]: _opened, ...restOpened } = waitingOpened;
@@ -108,7 +108,7 @@ export function initPinnedTasks(ids: readonly string[], save: (ids: string[]) =>
   savePinned = save;
 }
 
-/** 置顶: the task stays first in its project. */
+/** Pin: the task stays first in its project. */
 export function setTaskPinned(id: string, pinned: boolean): void {
   const next = new Set(pinnedTasks);
   if (pinned) next.add(id);

@@ -25,7 +25,7 @@ fn hex(value: &str, length: usize) -> bool {
 }
 
 fn validate(mac: &RemoteMac) -> Result<(), String> {
-    let url = tauri::Url::parse(&mac.relay).map_err(|_| crate::tr("远端地址无效", "Invalid remote address"))?;
+    let url = tauri::Url::parse(&mac.relay).map_err(|_| "Invalid remote address")?;
     let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
     if !(url.scheme() == "https" || (url.scheme() == "http" && local))
         || !url.username().is_empty() || url.password().is_some()
@@ -34,7 +34,7 @@ fn validate(mac: &RemoteMac) -> Result<(), String> {
         || mac.name.trim().is_empty() || mac.name.chars().count() > 80
         || !hex(&mac.host, 32) || !hex(&mac.credential.id, 32) || !hex(&mac.credential.key, 64)
     {
-        return Err(crate::tr("远端连接资料无效，请重新配对", "The remote connection details are invalid; pair again").into());
+        return Err("The remote connection details are invalid; pair again".into());
     }
     Ok(())
 }
@@ -43,9 +43,9 @@ fn load(path: &Path) -> Result<Vec<RemoteMac>, String> {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(crate::trf!("无法读取远端连接：{e}", "Could not read the remote connections: {e}")),
+        Err(e) => return Err(format!("Could not read the remote connections: {e}")),
     };
-    let macs: Vec<RemoteMac> = serde_json::from_slice(&bytes).map_err(|_| crate::tr("远端连接资料损坏，请保留文件并检查", "The remote connection file is damaged; keep it and check it"))?;
+    let macs: Vec<RemoteMac> = serde_json::from_slice(&bytes).map_err(|_| "The remote connection file is damaged; keep it and check it")?;
     for mac in &macs { validate(mac)?; }
     Ok(macs)
 }
@@ -54,7 +54,7 @@ fn load(path: &Path) -> Result<Vec<RemoteMac>, String> {
 fn write(path: &Path, macs: &[RemoteMac]) -> Result<(), String> {
     let text = serde_json::to_string(macs).map_err(|e| e.to_string())?;
     bca::app_session::write_atomic_private(path, &text)
-        .map_err(|e| crate::trf!("无法保存远端连接：{e}", "Could not save the remote connections: {e}"))
+        .map_err(|e| format!("Could not save the remote connections: {e}"))
 }
 
 fn save(path: &Path, mac: RemoteMac) -> Result<(), String> {
@@ -95,7 +95,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     fn mac() -> RemoteMac {
-        RemoteMac { name: "加州 Mac".into(), relay: "https://relay.example".into(), host: "1".repeat(32), credential: Credential { id: "2".repeat(32), key: "3".repeat(64) } }
+        RemoteMac { name: "California Mac".into(), relay: "https://relay.example".into(), host: "1".repeat(32), credential: Credential { id: "2".repeat(32), key: "3".repeat(64) } }
     }
 
     #[test]
@@ -106,9 +106,9 @@ mod tests {
         assert!(load(&path).unwrap().is_empty());
         save(&path, mac()).unwrap();
         let mut second = mac(); second.host = "4".repeat(32); save(&path, second).unwrap();
-        let mut renamed = mac(); renamed.name = "美国 Mac".into(); save(&path, renamed).unwrap();
+        let mut renamed = mac(); renamed.name = "US Mac".into(); save(&path, renamed).unwrap();
         assert_eq!(load(&path).unwrap().len(), 2);
-        assert_eq!(load(&path).unwrap()[0].name, "美国 Mac");
+        assert_eq!(load(&path).unwrap()[0].name, "US Mac");
         assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
         forget(&path, "https://relay.example", &"1".repeat(32)).unwrap();
         assert_eq!(load(&path).unwrap()[0].host, "4".repeat(32));

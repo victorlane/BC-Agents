@@ -10,7 +10,7 @@ const loginForm = el<HTMLFormElement>("login-form"), codeInput = el<HTMLInputEle
 const loginError = el("login-error"), listError = el("list-error"), pane = el("terminal-pane");
 const viewport = el("terminal-viewport"), host = el("terminal"), connection = el("connection"), notice = el("notice");
 const reply = el<HTMLTextAreaElement>("reply"), send = el<HTMLButtonElement>("send");
-const statusNames: Record<string, string> = { needs_approval: "等你批准", needs_reply: "等你回复", running: "运行中", idle: "空闲", starting: "启动中", exited: "已退出" };
+const statusNames: Record<string, string> = { needs_approval: "Needs approval", needs_reply: "Waiting for input", running: "Running", idle: "Idle", starting: "Starting", exited: "Exited" };
 const term = new Terminal({ cols: 100, rows: 24, fontSize: 14, lineHeight: 1.2, fontFamily: "Menlo, Consolas, monospace", cursorBlink: true, screenReaderMode: true, scrollback: 5000, theme: { background: "#171d20", foreground: "#e5e8e5", cursor: "#b8d4c9", selectionBackground: "#3b5351" } });
 let mounted = false, authenticated = false, refreshing = false, selected: Agent | null = null;
 let socket: TerminalSocket | null = null, reconnectTimer = 0, retryDelay = 800, ready = false, ended = false;
@@ -24,7 +24,7 @@ function controls() {
   document.querySelectorAll<HTMLButtonElement>("#keys button").forEach(button => button.disabled = !enabled);
 }
 function discardPending() {
-  if (pending) setNotice("发送结果未确认，请查看终端后再决定是否重发。");
+  if (pending) setNotice("Sending was not confirmed. Check the terminal before sending again.");
   pending = null; clearTimeout(acknowledgmentTimer); controls();
 }
 function disconnect() {
@@ -50,7 +50,7 @@ function connectTerminal() {
   const name = selected.name;
   const ws = terminalSocket(name);
   socket = ws; ws.binaryType = "arraybuffer";
-  setConnection("连接中"); ready = false; controls();
+  setConnection("Connecting"); ready = false; controls();
   ws.onmessage = event => {
     if (socket !== ws) return;
     if (event.data instanceof ArrayBuffer) { term.write(new Uint8Array(event.data)); return; }
@@ -59,22 +59,22 @@ function connectTerminal() {
     if (!message || typeof message !== "object") return;
     if (message.type === "ready") {
       term.reset(); term.resize(message.cols, message.rows); ready = true; retryDelay = 800;
-      setConnection("已连接", "ready"); fitRows(); controls();
+      setConnection("Connected", "ready"); fitRows(); controls();
     } else if (message.type === "sent" && pending && pending.id === message.id) {
       if (reply.value === pending.text) reply.value = "";
       pending = null; clearTimeout(acknowledgmentTimer); setNotice(""); controls();
     } else if (message.type === "error") {
       setNotice(message.message); ended = true; ready = false; controls();
     } else if (message.type === "ended") {
-      ended = true; ready = false; setConnection("会话已结束"); controls();
+      ended = true; ready = false; setConnection("Conversation ended"); controls();
     }
   };
   ws.onclose = () => {
     if (socket !== ws) return;
     socket = null; ready = false; discardPending(); controls();
-    if (ended) {setConnection("会话已结束"); return;}
+    if (ended) {setConnection("Conversation ended"); return;}
     if (!authenticated || selected?.name !== name) return;
-    setConnection("重新连接中");
+    setConnection("Reconnecting");
     reconnectTimer = window.setTimeout(connectTerminal, retryDelay);
     retryDelay = Math.min(10000, retryDelay * 2);
     void refreshAgents();
@@ -83,7 +83,7 @@ function connectTerminal() {
 
 function openAgent(agent: Agent) {
   if (selected?.name === agent.name && socket) {workspace.classList.add("has-terminal"); return;}
-  if (selected?.name !== agent.name && reply.value.trim() && !confirm("切换对话会清空当前未发送的回复，继续吗？")) return;
+  if (selected?.name !== agent.name && reply.value.trim() && !confirm("Switching conversations clears your unsent reply. Continue?")) return;
   disconnect(); selected = agent; ended = false; retryDelay = 800; reply.value = ""; setNotice("");
   pane.hidden = false; el("empty-selection").hidden = true; workspace.classList.add("has-terminal");
   el("terminal-title").textContent = agent.title;
@@ -101,15 +101,15 @@ async function refreshAgents(): Promise<void> {
     else {
       const response = await fetch("/api/agents", { cache: "no-store" });
       if (response.status === 401) {loginScreen(); return;}
-      if (!response.ok) throw new Error("读取对话失败");
+      if (!response.ok) throw new Error("Could not load conversations");
       agents = await response.json();
     }
     authenticated = true; loginView.hidden = true; workspace.hidden = false; listError.hidden = true;
     rows.replaceChildren();
-    if (!agents.length) {const p = document.createElement("p"); p.textContent = "电脑上还没有 BC Agents 对话"; p.className = "task-heading"; rows.append(p);}
+    if (!agents.length) {const p = document.createElement("p"); p.textContent = "No BC Agents conversations on the computer yet"; p.className = "task-heading"; rows.append(p);}
     const groups = new Map<string, { title: string; project: string; cwd: string; agents: Agent[] }>();
     for (const agent of agents) {
-      const project = agent.cwd.split("/").filter(Boolean).at(-1) || "其他对话";
+      const project = agent.cwd.split("/").filter(Boolean).at(-1) || "Other conversations";
       const key = `${agent.cwd}\0${agent.task || ""}`;
       const group = groups.get(key) || { title: agent.task || project, project: agent.task ? project : "", cwd: agent.cwd, agents: [] };
       group.agents.push(agent); groups.set(key, group);
@@ -129,14 +129,14 @@ async function refreshAgents(): Promise<void> {
         meta.append(kind, state); button.append(name, meta); button.onclick = () => openAgent(agent); rows.append(button);
         if (selected?.name === agent.name) {
           selected = agent; el("terminal-title").textContent = agent.title;
-          if (agent.status === "exited") {ended = true; disconnect(); setConnection("会话已结束");}
+          if (agent.status === "exited") {ended = true; disconnect(); setConnection("Conversation ended");}
         }
       }
     }
   } catch (error) {
-    if (cloudHost) {loginError.textContent = error instanceof Error ? error.message : "连接未成功"; loginError.hidden = false; return;}
-    if (authenticated) {listError.textContent = "电脑暂时无法连接，正在重试。"; listError.hidden = false;}
-    else {loginError.textContent = "电脑暂时无法连接，请稍后重试。"; loginError.hidden = false;}
+    if (cloudHost) {loginError.textContent = error instanceof Error ? error.message : "Could not connect"; loginError.hidden = false; return;}
+    if (authenticated) {listError.textContent = "Can't reach the computer right now; retrying."; listError.hidden = false;}
+    else {loginError.textContent = "Can't reach the computer right now. Try again later."; loginError.hidden = false;}
   } finally { refreshing = false; }
 }
 
@@ -149,7 +149,7 @@ loginForm.onsubmit = async event => {
     if (!response.ok) throw new Error(loginFailure(response.status, response.status === 401 ? await response.text().catch(() => "") : ""));
     codeInput.value = ""; await refreshAgents();
     if (authenticated && selected && !socket && !ended) connectTerminal();
-  } catch (error) {loginError.textContent = error instanceof Error ? error.message : "连接失败"; loginError.hidden = false;}
+  } catch (error) {loginError.textContent = error instanceof Error ? error.message : "Connection failed"; loginError.hidden = false;}
   finally {button.disabled = false;}
 };
 el("logout").onclick = async () => {
@@ -157,7 +157,7 @@ el("logout").onclick = async () => {
     if (cloudHost) forgetCloud();
     else { const response = await fetch("/api/logout", { method: "POST" }); if (!response.ok) throw new Error(); }
     loginScreen(); selected = null; reply.value = ""; setNotice(""); workspace.classList.remove("has-terminal"); pane.hidden = true;
-  } catch {listError.textContent = "退出未完成，请连接电脑后重试。"; listError.hidden = false;}
+  } catch {listError.textContent = "Sign-out did not finish. Connect to the computer and try again."; listError.hidden = false;}
 };
 el("back").onclick = () => {workspace.classList.remove("has-terminal");};
 el("refresh").onclick = () => {void refreshAgents();};
@@ -165,7 +165,7 @@ reply.oninput = controls;
 el<HTMLFormElement>("reply-form").onsubmit = event => {
   event.preventDefault();
   if (!ready || pending || !reply.value.trim() || socket?.readyState !== WebSocket.OPEN) return;
-  if (new TextEncoder().encode(reply.value).length > 16 * 1024) {setNotice("每次回复请控制在 16 KB 以内。"); return;}
+  if (new TextEncoder().encode(reply.value).length > 16 * 1024) {setNotice("Keep each reply under 16 KB."); return;}
   pending = { id: ++nextId, text: reply.value }; controls();
   socket.send(JSON.stringify({ type: "paste", ...pending }));
   acknowledgmentTimer = window.setTimeout(discardPending, 5000);
@@ -183,10 +183,10 @@ window.addEventListener("online", () => {if (authenticated && selected && !socke
 setInterval(() => {void refreshAgents();}, 3000);
 if (cloudHost) {
   el("network-button").hidden = true;
-  document.querySelector('label[for="access-code"]')!.textContent = "配对地址";
-  loginForm.querySelector("button")!.textContent = "申请配对";
-  document.querySelector(".login-help")!.textContent = "在远端 Mac 的 BC Agents 远程连接页生成二维码或配对地址。";
-  el("logout").textContent = "忘记此设备";
+  document.querySelector('label[for="access-code"]')!.textContent = "Pairing link";
+  loginForm.querySelector("button")!.textContent = "Request Pairing";
+  document.querySelector(".login-help")!.textContent = "Create a QR code or pairing link on the remote Mac, under BC Agents remote access.";
+  el("logout").textContent = "Forget This Device";
   cloudStatus((text, reset) => {if (reset) {loginScreen(); selected = null; workspace.classList.remove("has-terminal"); pane.hidden = true;} loginError.textContent = text; loginError.hidden = !text;});
   startCloud();
 }
@@ -203,17 +203,17 @@ async function networkRefresh() {
   if (cloudHost || networkPanel.hidden || !authenticated) return;
   try {
     const response = await fetch("/api/network", { cache: "no-store" });
-    if (!response.ok) throw new Error("无法读取远程连接设置");
+    if (!response.ok) throw new Error("Could not read the remote access settings");
     const state = await response.json();
-    el("network-state").textContent = state.status?.state === "online" ? "中继已连接" : state.relay ? state.status?.error || "正在连接中继" : "尚未配置中继";
+    el("network-state").textContent = state.status?.state === "online" ? "Relay connected" : state.relay ? state.status?.error || "Connecting to relay" : "No relay set up yet";
     const address = el<HTMLInputElement>("relay-address"); if (!address.value && state.relay) address.value = state.relay;
     el<HTMLButtonElement>("new-pair").disabled = !state.relay;
     for (const [target, list] of [["pending-devices", state.pending], ["trusted-devices", state.devices]] as const) {
       const container = el(target); container.replaceChildren();
       for (const device of list) {
         const row = document.createElement("div"); row.className = "device-row";
-        const name = document.createElement("span"); name.textContent = `${device.name}${device.revoked ? "（已撤销）" : ""}`;
-        const action = document.createElement("button"); action.textContent = target === "pending-devices" ? "批准" : "撤销"; action.disabled = !!device.revoked;
+        const name = document.createElement("span"); name.textContent = `${device.name}${device.revoked ? " (revoked)" : ""}`;
+        const action = document.createElement("button"); action.textContent = target === "pending-devices" ? "Approve" : "Revoke"; action.disabled = !!device.revoked;
         action.onclick = async () => {try {await networkAction({ action: target === "pending-devices" ? "approve" : "revoke", id: device.id }); await networkRefresh();} catch (error) {networkError.textContent = String(error); networkError.hidden = false;}};
         row.append(name, action); container.append(row);
       }

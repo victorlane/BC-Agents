@@ -1,6 +1,5 @@
 import { keys } from "./keys";
 import { botPortraits, residentPortrait } from "./botportraits";
-import { tr } from "./i18n";
 import { parseHiddenRoles, storedItem } from "./storedjson";
 import { type PickerRole, showBotPicker } from "./botpicker";
 import { progressSummary } from "./supervision";
@@ -35,9 +34,9 @@ import {
 
 export interface SidebarActions {
   selectTask(id: string): void;
-  /** A "在等你" row: show its task and focus the agent. */
+  /** A "Waiting for you" row: show its task and focus the agent. */
   focusAgent(taskId: string, name: string): void;
-  /** Put the agent's open panel away, as its tab's 收起 does; undefined when it has no panel open. */
+  /** Put the agent's open panel away, as its tab's Minimize does; undefined when it has no panel open. */
   putAway(name: string): (() => void) | undefined;
   killAgent(name: string): void;
   /** An agent's tab or row was dropped on another task: it now belongs there. */
@@ -55,15 +54,15 @@ export interface SidebarActions {
   deleteTask(id: string): void;
   /** `project` preselects a folder (the "+" on a project row). */
   requestNewTask(anchor: HTMLElement, project?: string): void;
-  /** The 进度 row: every project's GOALS.md checklist in the main area. */
+  /** The Progress row: every project's GOALS.md checklist in the main area. */
   showProgress(): void;
-  /** A pinned role's row (项目经理, 每日分析): its task; started (after asking which agent, the first time) when it has none. */
+  /** A pinned role's row (Project Manager, Daily Analysis): its task; started (after asking which agent, the first time) when it has none. */
   openRole(role: Role, anchor: HTMLElement): void;
   /** Forget the role's agent and model; the next start asks again. */
   repickRole(role: Role): void;
   listBots(): Promise<readonly ResidentBot[]>;
   joinBot(id: BotId): Promise<readonly ResidentBot[]>;
-  /** Off 我的 Bot; its folder and conversation stay for when it is added back. */
+  /** Off My Bots; its folder and conversation stay for when it is added back. */
   leaveBot(id: BotId): Promise<readonly ResidentBot[]>;
   saveBot(id: BotId, profile: BotProfile): Promise<readonly ResidentBot[]>;
   openBot(bot: ResidentBot, anchor: HTMLElement): void;
@@ -72,7 +71,7 @@ export interface SidebarActions {
 export type Role = "pm" | "daily";
 
 const HEADER_CAT_KEY = "bca.headerCat";
-/** Roles the user took off 我的 Bot. */
+/** Roles the user took off My Bots. */
 const HIDDEN_ROLES_KEY = "bca.hiddenRoles";
 
 const ROLE_ICONS: Record<Role, string> = {
@@ -101,22 +100,22 @@ class PinnedRow {
     this.element.addEventListener("contextmenu", (e) => {
       e.preventDefault();
       showMenu(e.clientX, e.clientY, [
-        { label: tr("换 agent 或模型", "Change Agent or Model"), hint: tr(`下次开${name}时重新选`, `Pick again next time you open ${name}`), run: () => actions.repickRole(role) },
-        { label: tr("从我的 Bot 移除", "Remove from My Bots"), hint: tr("对话保留，可从＋加回", "The conversation is kept; add it back with +"), run: remove },
+        { label: "Change Agent or Model", hint: `Pick again next time you open ${name}`, run: () => actions.repickRole(role) },
+        { label: "Remove from My Bots", hint: "The conversation is kept; add it back with +", run: remove },
       ]);
     });
   }
 
-  /** `waiting`: how many things wait for 用户 elsewhere (only the project manager shows it). */
+  /** `waiting`: how many things wait for the user elsewhere (only the project manager shows it). */
   update(currentId: string | null, waiting = 0): void {
     const task = this.dir === null ? undefined : getTasks().find((t) => t.project === this.dir);
     this.note.textContent = waiting ? String(waiting) : "";
     this.note.hidden = waiting === 0;
     this.note.title = waitingText(waiting);
     const status = task ? taskStatus(task, getAgents()) : null;
-    const hint = status === "unready" || status === "asked" ? `${statusLabel(status)}${tr("：", ": ")}${statusHint(status)}` : "";
+    const hint = status === "unready" || status === "asked" ? `${statusLabel(status)}: ${statusHint(status)}` : "";
     this.element.title = hint || this.description;
-    this.element.setAttribute("aria-label", [this.name, waiting ? waitingText(waiting) : "", hint].filter(Boolean).join(tr("，", ", ")));
+    this.element.setAttribute("aria-label", [this.name, waiting ? waitingText(waiting) : "", hint].filter(Boolean).join(", "));
     this.dot.className = `dot ${status ? `s-${status}` : "pm-idle"}`;
     this.element.classList.toggle("active", !!task && task.id === currentId);
   }
@@ -124,7 +123,7 @@ class PinnedRow {
 
 const ERROR_SHOW_MS = 8000;
 
-const waitingText = (n: number): string => tr(`${n} 件事等你`, `${n} waiting for you`);
+const waitingText = (n: number): string => `${n} waiting for you`;
 /** Wait this long after the last key before reading transcripts. */
 const SEARCH_DEBOUNCE_MS = 200;
 const REFRESH_AGE_MS = 15000;
@@ -306,8 +305,8 @@ class Row {
     // The session name is only a hover away.
     const hint = statusHint(status);
     const memory = agentMemory(agent.name);
-    const head = memory ? `${agent.name}  ${tr(`内存 ${memory}`, `Memory ${memory}`)}` : agent.name;
-    this.element.title = hint ? `${head}\n${statusLabel(status)}${tr("：", ": ")}${hint}` : head;
+    const head = memory ? `${agent.name}  ${`Memory ${memory}`}` : agent.name;
+    this.element.title = hint ? `${head}\n${statusLabel(status)}: ${hint}` : head;
     this.where.textContent = agent.branch ? `${agent.dir_name}  ${agent.branch}` : agent.dir_name;
     this.where.title = agent.cwd;
     this.state.textContent = statusLine(agent, now);
@@ -318,7 +317,7 @@ class Row {
   }
 }
 
-/** "在等你": one agent that needs the user, in whatever task it is. */
+/** "Waiting for you": one agent that needs the user, in whatever task it is. */
 class WaitingRow {
   readonly element = el("div", "wait-row");
   private readonly dot = el("span", "dot");
@@ -392,7 +391,7 @@ class TaskView {
     this.task = task;
     this.element.dataset.taskId = task.id;
     this.grip.type = "button";
-    this.grip.title = tr("拖动调整任务顺序", "Drag to reorder tasks");
+    this.grip.title = "Drag to reorder tasks";
     this.agentBox.id = `task-agents-${task.id}`;
     this.disclosure.type = "button";
     this.disclosure.innerHTML = chevron;
@@ -446,7 +445,7 @@ class TaskView {
       names.splice(to, 0, names.splice(from, 1)[0]);
       actions.reorderAgents(this.task.id, names);
     });
-    // Drop an agent's tab, or its row, on a task to move it into that task (用户 11-09: for one opened in the
+    // Drop an agent's tab, or its row, on a task to move it into that task (user, 11-09: for one opened in the
     // wrong task). The whole task, its agent lines included, is the target.
     this.element.addEventListener("dragover", (e) => {
       const name = draggedAgent(e);
@@ -492,15 +491,15 @@ class TaskView {
     const count = mine.length;
     const id = this.task.id;
     return [
-      { label: tr("重命名", "Rename"), run: () => this.startEdit(this.currentNameElement()) },
+      { label: "Rename", run: () => this.startEdit(this.currentNameElement()) },
       ...(mine.length === 1 ? unreadItem(mine[0]) : []),
       ...pinItem(id),
-      { label: tr("在 Finder 中显示", "Show in Finder"), run: () => this.actions.revealPath(this.task.project) },
+      { label: "Show in Finder", run: () => this.actions.revealPath(this.task.project) },
       {
-        label: tr("删除任务", "Delete Task"),
+        label: "Delete Task",
         confirmLabel: count > 0
-          ? tr(`结束这个任务的 ${count} 个 agent 并删掉任务`, `End ${count} agent${count === 1 ? "" : "s"} and Delete Task`)
-          : tr("删掉任务", "Delete Task"),
+          ? `End ${count} agent${count === 1 ? "" : "s"} and Delete Task`
+          : "Delete Task",
         danger: true,
         run: () => this.actions.deleteTask(id),
       },
@@ -571,24 +570,24 @@ class TaskView {
       });
       receipts.forEach((receipt, i) => {
         const button = buttons[i];
-        const label = receipts.length === 1 ? tr("在 Finder 中显示回执", "Show Receipt in Finder") : tr(`显示 ${receipt.agent} 的回执`, `Show ${receipt.agent}'s Receipt`);
+        const label = receipts.length === 1 ? "Show Receipt in Finder" : `Show ${receipt.agent}'s Receipt`;
         if (button.textContent !== label) button.textContent = label;
         button.value = receipt.path;
         button.title = receipt.path;
-        button.setAttribute("aria-label", `${label}${tr("，", ", ")}${receipt.id}`);
+        button.setAttribute("aria-label", `${label}, ${receipt.id}`);
       });
       syncChildren(this.receiptActions, buttons);
     }
     if (!progress) this.progressBox.open = false;
     this.progressBox.classList.toggle("attention", progress?.attention === true);
     this.element.classList.toggle("unread", taskNeedsYou(task, agents));
-    this.grip.setAttribute("aria-label", tr(`调整「${label}」的顺序，使用上下方向键`, `Reorder "${label}" with the arrow keys`));
+    this.grip.setAttribute("aria-label", `Reorder "${label}" with the arrow keys`);
     // A pinned task shows a pin where the drag handle sits: it stays first however the rest is dragged.
     const pinned = getPinnedTasks().has(task.id);
     if (this.grip.dataset.pinned !== String(pinned)) {
       this.grip.dataset.pinned = String(pinned);
       this.grip.innerHTML = pinned ? PIN_ICON : GRIP_ICON;
-      this.grip.title = pinned ? tr("已置顶，右键可取消", "Pinned; right-click to unpin") : tr("拖动调整任务顺序", "Drag to reorder tasks");
+      this.grip.title = pinned ? "Pinned; right-click to unpin" : "Drag to reorder tasks";
     }
 
     // One agent: the task line is the agent's line.
@@ -606,7 +605,7 @@ class TaskView {
     this.dot.className = `dot s-${status ?? "none"}`;
     this.head.classList.toggle("current", current);
     this.nameBox.textContent = label;
-    const hint = status === "unready" || status === "asked" ? `${statusLabel(status)}${tr("：", ": ")}${statusHint(status)}` : "";
+    const hint = status === "unready" || status === "asked" ? `${statusLabel(status)}: ${statusHint(status)}` : "";
     this.head.title = hint ? `${task.project}\n${hint}` : task.project;
 
     const expandable = mine.length > 1;
@@ -614,8 +613,8 @@ class TaskView {
     this.disclosure.hidden = !expandable;
     this.disclosure.setAttribute("aria-expanded", String(expanded));
     const disclosureLabel = expanded
-      ? tr(`收起「${label}」的会话`, `Collapse "${label}" conversations`)
-      : tr(`展开「${label}」的会话`, `Expand "${label}" conversations`);
+      ? `Collapse "${label}" conversations`
+      : `Expand "${label}" conversations`;
     this.disclosure.title = disclosureLabel;
     this.disclosure.setAttribute("aria-label", disclosureLabel);
     this.agentBox.hidden = !expanded;
@@ -633,7 +632,7 @@ class ProjectView {
   private readonly arrow = el("span", "project-arrow");
   private readonly name = el("span", "project-name");
   private readonly list = el("div", "project-tasks");
-  private readonly emptyNote = el("div", "project-empty-note", tr("还没有任务，点 + 新建", "No tasks yet. Click + to create one"));
+  private readonly emptyNote = el("div", "project-empty-note", "No tasks yet. Click + to create one");
   private readonly tasks = new Map<string, TaskView>();
 
   constructor(
@@ -647,7 +646,7 @@ class ProjectView {
     this.arrow.innerHTML = chevron;
     const add = el("button", "icon-btn project-add");
     add.innerHTML = plus;
-    add.title = tr("在这个项目里新建任务", "New task in this project");
+    add.title = "New task in this project";
     add.setAttribute("aria-label", add.title);
     add.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -656,7 +655,7 @@ class ProjectView {
     // Only a folder with no task yet can be removed; it was only picked, so there is nothing to lose.
     const remove = el("button", "icon-btn project-remove");
     remove.innerHTML = cross;
-    remove.title = tr("从侧栏移除这个空文件夹", "Remove this empty folder from the sidebar");
+    remove.title = "Remove this empty folder from the sidebar";
     remove.setAttribute("aria-label", remove.title);
     remove.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -665,7 +664,7 @@ class ProjectView {
     this.head.append(this.arrow, this.name, remove, add);
     this.head.addEventListener("click", toggle);
     this.element.append(this.head, this.emptyNote, this.list);
-    // A conversation dropped on a folder with no task yet starts that folder's first task (用户 11-23).
+    // A conversation dropped on a folder with no task yet starts that folder's first task (user, 11-23).
     this.element.addEventListener("dragover", (e) => {
       if (!this.element.classList.contains("no-tasks") || draggedAgent(e) === null) return;
       e.preventDefault();
@@ -713,7 +712,7 @@ export class Sidebar {
   private hiddenRoles = parseHiddenRoles(storedItem(HIDDEN_ROLES_KEY), Object.keys(ROLE_ICONS) as Role[]);
   private readonly botRows = el("div", "resident-bots");
   private bots: readonly ResidentBot[] = [];
-  private readonly waitingLabel = el("div", "side-label", tr("在等你", "Waiting for you"));
+  private readonly waitingLabel = el("div", "side-label", "Waiting for you");
   private readonly waitingBox = el("div", "waiting");
   private readonly projectBox = el("div", "projects");
   /** Errors, one notice each (see `withNotice`); the box itself has no frame. */
@@ -722,7 +721,7 @@ export class Sidebar {
   private nextErrorId = 0;
   private readonly noticeBox = el("div", "sidebar-error");
   private readonly waitingRows = new Map<string, WaitingRow>();
-  /** One quiet heading per urgency group in 在等你 (等你批准, 待回复, 做完了), shown when the group has rows. */
+  /** One quiet heading per urgency group in Waiting for you (Needs your approval, Needs reply, Done), shown when the group has rows. */
   private readonly waitingGroupLabels = new Map<WaitingGroup, HTMLElement>(
     WAITING_GROUPS.map(({ key, label }) => [key, el("div", "wait-group", label)]),
   );
@@ -730,7 +729,7 @@ export class Sidebar {
   private readonly collapsed = new Set<string>();
   private activeName: string | null = null;
   readonly newButton = el("button", "icon-btn new-task");
-  private readonly progressRow = el("div", "row nav-row", tr("进度", "Progress"));
+  private readonly progressRow = el("div", "row nav-row", "Progress");
   private readonly pinned: Record<Role, PinnedRow>;
   private readonly searchInput = el("input", "side-search-input");
   private readonly results = el("div", "search-results");
@@ -745,42 +744,42 @@ export class Sidebar {
     // click, because Tauri's drag script never drags from a button.
     header.dataset.tauriDragRegion = "deep";
     const brand = el("span", "brand", "BC Agents");
-    // The acceptance copy calls itself "BC Agents 测试", so it is never taken for the real one.
+    // The acceptance copy calls itself "BC Agents Test", so it is never taken for the real one.
     appName().then((n) => (brand.textContent = n)).catch(reportError);
     this.catImage.alt = "";
     this.catImage.draggable = false;
     const savedCat = localStorage.getItem(HEADER_CAT_KEY);
     this.catImage.src = botPortraits[savedCat === "calico" || savedCat === "tuxedo" ? savedCat : "tabby"];
     this.headerCat.type = "button";
-    this.headerCat.title = tr("我的 Bot", "My Bots");
+    this.headerCat.title = "My Bots";
     this.headerCat.setAttribute("aria-label", this.headerCat.title);
     this.headerCat.setAttribute("aria-haspopup", "dialog");
     this.headerCat.append(this.catImage);
     this.headerCat.addEventListener("click", () => void this.showBots().catch(reportError));
     header.append(this.headerCat, brand, this.newButton);
-    this.newButton.title = keys(tr("新建任务  ⌘N", "New Task  ⌘N"));
-    this.newButton.setAttribute("aria-label", tr("新建任务", "New Task"));
+    this.newButton.title = keys("New Task  ⌘N");
+    this.newButton.setAttribute("aria-label", "New Task");
     this.newButton.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>';
     this.newButton.addEventListener("click", () => actions.requestNewTask(this.newButton));
     const scroll = el("div", "side-scroll");
     this.waitingBox.append(this.waitingLabel);
     this.progressRow.addEventListener("click", () => actions.showProgress());
     this.pinned = {
-      pm: new PinnedRow(actions, "pm", tr("项目经理", "Project Manager"), tr("常驻的助理：问它哪些在等你、某件事做到哪了，也能替你给某个对话传话", "Your resident assistant: ask what's waiting for you or how something is going; it can also pass a message to a conversation"),
+      pm: new PinnedRow(actions, "pm", "Project Manager", "Your resident assistant: ask what's waiting for you or how something is going; it can also pass a message to a conversation",
         () => this.setRoleShown("pm", false)),
-      daily: new PinnedRow(actions, "daily", tr("每日分析", "Daily Analysis"), tr("汇总各项目推进与阻碍；安全、云机和用量报告需自行配置来源", "Sums up each project's progress and blockers; security, cloud machine and usage reports need their sources set up"),
+      daily: new PinnedRow(actions, "daily", "Daily Analysis", "Sums up each project's progress and blockers; security, cloud machine and usage reports need their sources set up",
         () => this.setRoleShown("daily", false)),
     };
     // Hidden until its folder is known (an older backend without the role leaves it hidden).
     this.pinned.daily.element.hidden = true;
     const botLabel = el("div", "side-label side-label-row");
     this.addBot.type = "button";
-    this.addBot.title = tr("添加或移除 Bot", "Add or Remove Bots");
+    this.addBot.title = "Add or Remove Bots";
     this.addBot.setAttribute("aria-label", this.addBot.title);
     this.addBot.setAttribute("aria-haspopup", "dialog");
     this.addBot.innerHTML = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>';
     this.addBot.addEventListener("click", () => void this.showBots(this.addBot, true).catch(reportError));
-    botLabel.append(el("span", "", tr("我的 Bot", "My Bots")), this.addBot);
+    botLabel.append(el("span", "", "My Bots"), this.addBot);
     this.botSection.append(botLabel, this.pinned.pm.element, this.pinned.daily.element, this.botRows);
     scroll.append(this.results, this.botSection, this.progressRow, this.waitingBox, this.projectBox);
     this.errorBox.hidden = true;
@@ -803,9 +802,9 @@ export class Sidebar {
       '<svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="6" cy="6" r="4.2"/><path d="M9.2 9.2l3 3"/></svg>';
     const input = this.searchInput;
     input.type = "search";
-    input.placeholder = keys(tr("搜索对话  ⌘K", "Search conversations  ⌘K"));
+    input.placeholder = keys("Search conversations  ⌘K");
     input.spellcheck = false;
-    input.setAttribute("aria-label", tr("搜索对话", "Search conversations"));
+    input.setAttribute("aria-label", "Search conversations");
     input.addEventListener("input", () => this.setQuery(input.value));
     input.addEventListener("keydown", (e) => {
       if (e.isComposing) return;
@@ -864,14 +863,14 @@ export class Sidebar {
       if (f.snippet) {
         const line = el("div", "search-snippet");
         line.append(...highlight(f.snippet, this.query));
-        if (f.count > 1) line.append(el("span", "search-count", tr(` ${f.count} 处`, ` ${f.count} matches`)));
+        if (f.count > 1) line.append(el("span", "search-count", ` ${f.count} matches`));
         row.append(line);
       }
       row.title = f.agent.name;
       row.addEventListener("click", () => this.actions.focusAgent(f.task.id, f.agent.name));
       return row;
     });
-    if (rows.length === 0) rows.push(el("div", "search-empty", tr("开着的对话里没找到", "No match in open conversations")));
+    if (rows.length === 0) rows.push(el("div", "search-empty", "No match in open conversations"));
     this.results.replaceChildren(...rows);
   }
 
@@ -893,7 +892,7 @@ export class Sidebar {
       row.addEventListener("click", () => this.chatWithBot(bot, row));
       row.addEventListener("contextmenu", (e) => {
         e.preventDefault();
-        showMenu(e.clientX, e.clientY, [{ label: tr("从我的 Bot 移除", "Remove from My Bots"), hint: tr("对话保留，可从＋加回", "The conversation is kept; add it back with +"),
+        showMenu(e.clientX, e.clientY, [{ label: "Remove from My Bots", hint: "The conversation is kept; add it back with +",
           run: () => void this.actions.leaveBot(bot.id).then((bots) => this.setBots(bots)).catch(reportError) }]);
       });
       this.botRows.append(row);
@@ -910,7 +909,7 @@ export class Sidebar {
     this.render();
   }
 
-  /** 项目经理 always; 每日分析 once its folder is known. */
+  /** Project Manager always; Daily Analysis once its folder is known. */
   private pickerRoles(): PickerRole[] {
     return Object.values(this.pinned).filter((row) => row.role === "pm" || row.dir !== null).map((row) => ({
       id: row.role, name: row.name, purpose: row.description, icon: ROLE_ICONS[row.role], joined: !this.hiddenRoles.has(row.role),
@@ -1074,7 +1073,7 @@ export class Sidebar {
     this.errorBox.replaceChildren(...this.errors.map((notice) => {
       const item = el("div", "sidebar-error");
       const close = el("button", "sidebar-error-close", "×");
-      close.title = tr("关闭", "Close");
+      close.title = "Close";
       close.setAttribute("aria-label", close.title);
       close.addEventListener("click", () => this.dropError(notice.id));
       item.append(el("span", "", notice.text), close);

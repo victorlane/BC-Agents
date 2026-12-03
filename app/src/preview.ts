@@ -5,7 +5,6 @@ import MarkdownIt from "markdown-it";
 import { docxPreview, fileRead, fileSave, pathOpen, pathReveal, previewAllow, previewRelease } from "./api";
 import { CANNOT_SHOW, cannotShow, wordFormat } from "./filekind";
 import { reportError } from "./store";
-import { tr } from "./i18n";
 import { PAGE_SANDBOX, TabGrants, markdownImageAllowed, previewUrl, type PreviewKind } from "./untrusted";
 
 const IMAGE: Record<string, string> = {
@@ -97,7 +96,7 @@ export class FilePanel implements IContentRenderer {
     if (MARKDOWN.has(ext)) {
       this.element.classList.add("markdown-panel");
       this.markdownSource = typeof this.line === "number";
-      this.markdownToggle = button(this.markdownSource ? tr("看预览", "Preview") : tr("编辑", "Edit"), async () => {
+      this.markdownToggle = button(this.markdownSource ? "Preview" : "Edit", async () => {
         this.markdownSource = !this.markdownSource;
         if (!this.markdownSource && this.editor) {
           this.body.querySelector(".file-markdown")?.replaceWith(this.renderMarkdown(path, this.editor.value));
@@ -106,11 +105,11 @@ export class FilePanel implements IContentRenderer {
         if (this.markdownSource) this.editor?.focus();
       });
       this.markdownToggle.disabled = true;
-      this.saveButton = button(tr("保存", "Save"), () => this.saveMarkdown());
-      this.saveButton.title = tr("保存文件（⌘S / Ctrl+S）", "Save file (⌘S / Ctrl+S)");
+      this.saveButton = button("Save", () => this.saveMarkdown());
+      this.saveButton.title = "Save file (⌘S / Ctrl+S)";
       this.saveButton.disabled = true;
-      this.reloadButton = button(tr("重新载入", "Reload"), async () => {
-        if (this.dirty && !window.confirm(tr("重新载入会放弃未保存的修改，继续吗？", "Reloading discards your unsaved changes. Continue?"))) return;
+      this.reloadButton = button("Reload", async () => {
+        if (this.dirty && !window.confirm("Reloading discards your unsaved changes. Continue?")) return;
         localStorage.removeItem(this.draftKey);
         this.editor = null;
         this.editError.textContent = "";
@@ -136,10 +135,10 @@ export class FilePanel implements IContentRenderer {
     // A web page is shown rendered; the button flips to its source, which is where a clicked line number points.
     if (HTML.has(ext)) {
       let showingSource = false;
-      const toggle = button(tr("看源码", "View Source"), async () => {
+      const toggle = button("View Source", async () => {
         const showSource = !showingSource;
         showingSource = showSource;
-        toggle.textContent = showSource ? tr("看页面", "View Page") : tr("看源码", "View Source");
+        toggle.textContent = showSource ? "View Page" : "View Source";
         this.body.replaceChildren();
         this.loaded = false;
         if (showSource) await this.load(path, params.params?.line);
@@ -147,7 +146,7 @@ export class FilePanel implements IContentRenderer {
       });
       head.append(toggle);
     }
-    head.append(button(tr("用默认程序打开", "Open with Default App"), () => pathOpen(path)), button(tr("在 Finder 中显示", "Show in Finder"), () => pathReveal(path)));
+    head.append(button("Open with Default App", () => pathOpen(path)), button("Show in Finder", () => pathReveal(path)));
     this.element.append(head, this.editError, this.body);
     if (HTML.has(ext)) this.showPage(path);
     else if (MEDIA[ext]) this.showMedia(path, MEDIA[ext]);
@@ -171,7 +170,7 @@ export class FilePanel implements IContentRenderer {
     const source = this.editor ?? this.body.querySelector<HTMLElement>(".file-text");
     if (preview) preview.hidden = this.markdownSource;
     if (source) source.hidden = !this.markdownSource;
-    if (this.markdownToggle) this.markdownToggle.textContent = this.markdownSource ? tr("看预览", "Preview") : tr("编辑", "Edit");
+    if (this.markdownToggle) this.markdownToggle.textContent = this.markdownSource ? "Preview" : "Edit";
     this.loaded = !!source && this.markdownSource;
     this.body.scrollTop = 0;
     if (this.line) this.scrollTo(this.line);
@@ -188,14 +187,14 @@ export class FilePanel implements IContentRenderer {
       this.reloadButton.hidden = !this.dirty && !this.editError.textContent;
       this.reloadButton.disabled = this.saving;
     }
-    this.editStatus.textContent = this.saving ? tr("保存中…", "Saving…") : this.dirty ? tr("未保存", "Unsaved") : this.editor ? tr("已保存", "Saved") : "";
+    this.editStatus.textContent = this.saving ? "Saving…" : this.dirty ? "Unsaved" : this.editor ? "Saved" : "";
     this.editError.hidden = !this.editError.textContent;
     if (!this.editor) return;
     try {
       if (this.dirty) localStorage.setItem(this.draftKey, JSON.stringify({ original: this.original, text: this.editor.value }));
       else localStorage.removeItem(this.draftKey);
     } catch (error) {
-      this.editError.textContent = tr(`草稿未能暂存，请先保存文件：${String(error)}`, `Couldn't keep the draft. Save the file first: ${String(error)}`);
+      this.editError.textContent = `Couldn't keep the draft. Save the file first: ${String(error)}`;
       this.editError.hidden = false;
     }
   }
@@ -263,7 +262,7 @@ export class FilePanel implements IContentRenderer {
     media.preload = "metadata";
     media.addEventListener(
       "error",
-      () => this.body.replaceChildren(note(tr("这个文件 BC Agents 里放不了，请用默认程序打开。", "BC Agents can't play this file. Open it with the default app."))),
+      () => this.body.replaceChildren(note("BC Agents can't play this file. Open it with the default app.")),
       { once: true },
     );
     this.body.append(media);
@@ -277,7 +276,7 @@ export class FilePanel implements IContentRenderer {
       return;
     }
     if (wordFormat(path)) {
-      const loading = note(tr("正在载入文档…", "Loading document…"));
+      const loading = note("Loading document…");
       loading.setAttribute("role", "status");
       this.body.append(loading);
       try {
@@ -285,7 +284,7 @@ export class FilePanel implements IContentRenderer {
         if (article.textContent?.replace(/[\s\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\ufffc]/g, "")) {
           this.body.replaceChildren(article);
         } else {
-          this.body.replaceChildren(note(tr("没有可预览的正文；图片或其他内容请用默认程序打开。", "No text to preview. Open it with the default app for images and other content.")));
+          this.body.replaceChildren(note("No text to preview. Open it with the default app for images and other content."));
         }
       } catch (error) {
         this.body.replaceChildren(note(String(error)));
@@ -321,7 +320,7 @@ export class FilePanel implements IContentRenderer {
       const pre = document.createElement("pre");
       pre.className = "file-text";
       pre.style.lineHeight = `${LINE_HEIGHT}px`;
-      pre.textContent = bytes.length > MAX_TEXT ? text + tr("\n…（太长，后面没显示）", "\n… (too long, the rest is not shown)") : text;
+      pre.textContent = bytes.length > MAX_TEXT ? text + "\n… (too long, the rest is not shown)" : text;
       if (MARKDOWN.has(ext)) {
         let editable = bytes.length <= MAX_TEXT;
         if (editable) {
@@ -331,7 +330,7 @@ export class FilePanel implements IContentRenderer {
           this.original = text;
           this.editor = document.createElement("textarea");
           this.editor.className = "file-text file-editor";
-          this.editor.setAttribute("aria-label", tr("Markdown 源码", "Markdown source"));
+          this.editor.setAttribute("aria-label", "Markdown source");
           this.editor.spellcheck = false;
           this.editor.wrap = "off";
           this.editor.style.lineHeight = `${LINE_HEIGHT}px`;
@@ -344,13 +343,13 @@ export class FilePanel implements IContentRenderer {
               this.editor.value = draft.text;
               this.markdownSource = true;
             }
-          } catch (error) { this.editError.textContent = tr(`草稿读取失败：${String(error)}`, `Couldn't read the draft: ${String(error)}`); }
+          } catch (error) { this.editError.textContent = `Couldn't read the draft: ${String(error)}`; }
           this.editor.addEventListener("input", () => this.updateEditing());
           this.markdownToggle!.disabled = false;
           this.body.append(this.renderMarkdown(path, this.editor.value), this.editor);
           this.updateEditing();
         } else {
-          this.markdownToggle!.title = tr("内容未完整显示或不是 UTF-8，不能在此编辑", "Can't edit here: the content is cut short or not UTF-8");
+          this.markdownToggle!.title = "Can't edit here: the content is cut short or not UTF-8";
           this.body.append(this.renderMarkdown(path, pre.textContent), pre);
         }
       } else this.body.append(pre);

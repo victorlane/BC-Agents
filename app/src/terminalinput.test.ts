@@ -13,13 +13,13 @@ it("keeps fast text, ShiftEnter, IME and paste in order while another pane stays
   const wait = deferred(), entered = deferred();
   const sent: string[] = [];
   const first = a.enqueue(async () => { entered.resolve(); await wait.promise; sent.push("a"); });
-  const rest = ["ShiftEnter", "中文", "pasted\ntext", "Enter"].map((key) => a.enqueue(async () => { sent.push(key); }));
+  const rest = ["ShiftEnter", "text", "pasted\ntext", "Enter"].map((key) => a.enqueue(async () => { sent.push(key); }));
   await entered.promise;
   await b.enqueue(async () => { sent.push("other pane"); });
   expect(sent).toEqual(["other pane"]);
   wait.resolve();
   await Promise.all([first, ...rest]);
-  expect(sent).toEqual(["other pane", "a", "ShiftEnter", "中文", "pasted\ntext", "Enter"]);
+  expect(sent).toEqual(["other pane", "a", "ShiftEnter", "text", "pasted\ntext", "Enter"]);
 });
 
 it("drops queued keys and keys waiting for scroll exit when attachment is replaced", async () => {

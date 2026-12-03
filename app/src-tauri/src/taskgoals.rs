@@ -1,6 +1,6 @@
-//! Each task's 终点 (what done looks like), 重点 (the one thing to push now), checklist and 记录, in one Markdown
+//! Each task's Goal (what done looks like), Focus (the one thing to push now), Checklist and Notes, in one Markdown
 //! file per task under `<home>/goals/`. The user edits it on the progress page; the task's agents read and tick it.
-//! 记录 is the task's shared space: what one conversation found or decided and the others need to know.
+//! Notes is the task's shared space: what one conversation found or decided and the others need to know.
 //!
 //! Agents learn where the file is through the queued-input inbox, so a message waits until the conversation is
 //! free instead of cutting into its work. `known.json` lists, per task, the agents already told (or deliberately
@@ -25,7 +25,7 @@ static KNOWN_FILE: Mutex<()> = Mutex::new(());
 
 type Res<T> = Result<T, String>;
 
-pub const TEMPLATE: &str = "# 终点\n\n\n# 重点\n\n\n# 清单\n\n\n# 记录\n\n";
+pub const TEMPLATE: &str = "# Goal\n\n\n# Focus\n\n\n# Checklist\n\n\n# Notes\n\n";
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct TaskGoal {
@@ -47,7 +47,7 @@ pub fn path(home: &Path, task_id: &str) -> PathBuf {
 fn read_text(home: &Path, task_id: &str) -> Res<String> {
     let file = path(home, task_id);
     read_optional_text(&file).map(Option::unwrap_or_default)
-        .map_err(|e| crate::trf!("无法读取任务文件 {}（{e}）", "Could not read the task file {} ({e})", file.display()))
+        .map_err(|e| format!("Could not read the task file {} ({e})", file.display()))
 }
 
 /// A file counts once it says more than the empty template.
@@ -138,26 +138,26 @@ pub fn save(cfg: &Config, file: &TaskFile, task_id: &str, expected: &str, text: 
 
 pub fn draft_note(path: &str) -> String {
     format!(
-        "请先读 {path}。如果已有任务内容，保留原文并告诉我已有人写好。文件仍为空或只有标题时，根据这个任务到目前为止的对话起草：「# 终点」写做完是什么样子，一两句；「# 重点」写现在最该推的一件事；「# 清单」每步一行 `- [ ] `，已经做完的写 `- [x] `；「# 记录」每条一行 `- 日期 内容`，没有就留空。只改这份任务文件，保存前再读一次，写完告诉我，我来确认。"
+        "Read {path} first. If it already has content for the task, keep it as it is and tell me someone already wrote it. If it is still empty or only has the headings, draft it from this task's conversation so far: under \"# Goal\", one or two sentences on what done looks like; under \"# Focus\", the one thing to push now; under \"# Checklist\", one `- [ ] ` line per step, `- [x] ` for steps already done; under \"# Notes\", one `- date note` line each, or leave it empty. Change only this task file, read it again before saving, and tell me when you are done so I can review it."
     )
 }
 
 /// `name` is the agent being told: checklist lines ending in ` @<name>` are the ones given to it.
 pub fn share_note(path: &str, name: &str) -> String {
     format!(
-        "这个任务的终点、重点和清单在 {path}。动手前先读它；做完清单里的一步，就把那一行的 `- [ ]` 改成 `- [x]`；觉得终点或重点要调整，先跟我说再改。清单里行末标了 `@名字` 的条目已经分给那个对话，你在 BC Agents 里的名字是 `{name}`：标着别的名字的不要做；没标名字的条目不要因为它空着就自己接，等我交给你，或者你手头正在做的事正好就是它时再做，开始前先在那一行末尾加上 ` @{name}`。文件末尾的「# 记录」是这个任务里几个对话共用的：别的对话需要知道的发现、决定和踩过的坑，在那一节下面加一行 `- 日期 内容`（没有这个标题就加上），只追加，不改别人写的。"
+        "This task's goal, focus and checklist are in {path}. Read it before you start; when you finish a checklist step, change that line's `- [ ]` to `- [x]`; if you think the goal or focus should change, ask me before changing it. Checklist lines ending in `@name` are already given to that conversation, and your name in BC Agents is `{name}`: do not work on lines with another name. Do not take an unassigned line just because it is free: wait until I give it to you, or until it is exactly what you are already doing, and then add ` @{name}` to the end of that line before you start. The \"# Notes\" section at the end of the file is shared by this task's conversations: for findings, decisions and pitfalls the others need to know, add a `- date note` line under it (add the heading if it is missing). Only append; do not change what others wrote."
     )
 }
 
 pub fn assign_note(path: &str, item: &str, name: &str) -> String {
     format!(
-        "这个任务清单里的这一条交给你做：「{item}」。任务文件是 {path}，动手前先读它：终点、重点，还有别的对话写在「# 记录」里的发现。这一行末尾已经标了 `@{name}`（你在 BC Agents 里的名字），表示归你；标着别的名字的条目归别的对话，不要做。做完把这一行的 `- [ ]` 改成 `- [x]`，别的对话需要知道的发现在「# 记录」下面加一行 `- 日期 内容`。"
+        "This checklist item of the task is yours: \"{item}\". The task file is {path}; read it before you start: the goal, the focus, and what other conversations found under \"# Notes\". The line already ends in `@{name}` (your name in BC Agents), which marks it as yours; lines with another name belong to other conversations, do not work on them. When done, change the line's `- [ ]` to `- [x]`, and add findings the other conversations need under \"# Notes\" as a `- date note` line."
     )
 }
 
 pub fn unassign_note(path: &str, item: &str, to: &str) -> String {
     format!(
-        "清单里「{item}」这一条改交给 `@{to}` 了，你不用做了。已经动了手的话停在这里，把做到哪、留下了什么，在任务文件 {path} 的「# 记录」下面加一行说明。"
+        "The checklist item \"{item}\" now goes to `@{to}`; you no longer need to do it. If you already started, stop here and add a line under \"# Notes\" in the task file {path} saying how far you got and what you left behind."
     )
 }
 
@@ -173,7 +173,7 @@ fn item(line: &str) -> Option<(bool, usize)> {
     (rest.starts_with(char::is_whitespace) && rest.chars().count() > 1).then(|| (done, line.len() - rest.len()))
 }
 
-/// Where the ` @对话名` at the end of an item's text starts, if it has one. Markdown marks around it do not count.
+/// Where the ` @conversation-name` at the end of an item's text starts, if it has one. Markdown marks around it do not count.
 fn owner_start(text: &str) -> Option<usize> {
     let body = text.trim_end();
     let at = body.rfind(char::is_whitespace)?;
@@ -192,7 +192,7 @@ fn as_shown(text: &str) -> String {
 /// changed since is refused.
 fn with_owner(text: &str, index: usize, expect: &str, name: &str) -> Res<(String, Option<String>)> {
     let mut lines: Vec<String> = text.split('\n').map(str::to_string).collect();
-    let stale = || crate::tr("清单刚被改过，再点一次", "The checklist just changed; click again").to_string();
+    let stale = || "The checklist just changed; click again".to_string();
     let (at, (done, start)) =
         lines.iter().enumerate().filter_map(|(n, l)| Some((n, item(l)?))).nth(index).ok_or_else(stale)?;
     let body = &lines[at][start..];
@@ -200,7 +200,7 @@ fn with_owner(text: &str, index: usize, expect: &str, name: &str) -> Res<(String
         return Err(stale());
     }
     if done {
-        return Err(crate::tr("这一条已经做完了", "This item is already done").into());
+        return Err("This item is already done".into());
     }
     let owner = owner_start(body);
     let before = owner.map(|o| body[o..].trim().replace("**", "").replace('`', "").trim_start_matches('@').to_string());
@@ -298,7 +298,7 @@ pub fn tell(cfg: &Config, file: &TaskFile, task_id: &str, draft: bool, records: 
     let mut agents: Vec<(Agent, Way)> =
         live(&task.agents, records).into_iter().filter_map(|a| way(&a, tmux).map(|w| (a, w))).collect();
     if draft && agents.is_empty() {
-        return Err(crate::tr("这个任务里没有能收消息的 Claude 或 Codex 会话", "No Claude or Codex conversation in this task can take messages").into());
+        return Err("No Claude or Codex conversation in this task can take messages".into());
     }
     if draft {
         // A conversation nobody has talked to has nothing to draft from; it writes only when it is the only one.
@@ -331,8 +331,8 @@ pub fn tell(cfg: &Config, file: &TaskFile, task_id: &str, draft: bool, records: 
 pub fn assign(cfg: &Config, file: &TaskFile, task_id: &str, index: usize, expect: &str, name: &str, records: &[Agent], tmux: &Tmux, ptys: &crate::pty::Ptys) -> Res<Assigned> {
     let task = file.tasks.iter().find(|t| t.id == task_id).ok_or("task not found")?;
     let members = live(&task.agents, records);
-    let agent = members.iter().find(|a| a.name == name).ok_or(crate::tr("这个对话不在这个任务里", "This conversation is not in this task"))?;
-    let way = way(agent, tmux).ok_or(crate::tr("这个对话现在收不了消息", "This conversation cannot take messages right now"))?;
+    let agent = members.iter().find(|a| a.name == name).ok_or("This conversation is not in this task")?;
+    let way = way(agent, tmux).ok_or("This conversation cannot take messages right now")?;
     let target = path(&cfg.home, task_id);
     let (text, before) = {
         let _files = GOAL_FILES.lock().unwrap();
@@ -434,8 +434,11 @@ mod tests {
     fn only_text_beyond_the_headings_counts_as_written() {
         assert!(!written(TEMPLATE));
         assert!(!written(""));
+        assert!(written("# Goal\nGet an offer\n"));
+        assert!(written("# Checklist\n- [ ] Apply to ten companies\n"));
+        // Files written before the headings were English still count.
+        assert!(!written("# 终点\n\n\n# 重点\n\n\n# 清单\n\n\n# 记录\n\n"));
         assert!(written("# 终点\n拿到 offer\n"));
-        assert!(written("# 清单\n- [ ] 投十家\n"));
     }
 
     #[test]
@@ -443,46 +446,46 @@ mod tests {
         assert!(draft_note("/h/goals/t-1.md").contains("/h/goals/t-1.md"));
         assert!(share_note("/h/goals/t-1.md", "codex-a").contains("/h/goals/t-1.md"));
         // Both tell the conversation about the shared notes, and the template has the heading they point at.
-        assert!(draft_note("/h/goals/t-1.md").contains("# 记录") && share_note("/h/goals/t-1.md", "codex-a").contains("# 记录"));
+        assert!(draft_note("/h/goals/t-1.md").contains("# Notes") && share_note("/h/goals/t-1.md", "codex-a").contains("# Notes"));
         // A conversation is told its own name, so it can tell its lines from the others'.
         assert!(share_note("/h/goals/t-1.md", "codex-a").contains("@codex-a"));
         // Being told about the file is not being handed its open lines (a real Claude took one on this note alone).
-        assert!(share_note("/h/goals/t-1.md", "codex-a").contains("不要因为它空着就自己接"));
-        assert!(assign_note("/h/goals/t-1.md", "投十家", "codex-a").contains("「投十家」"));
-        assert!(TEMPLATE.contains("# 记录") && !written(TEMPLATE));
+        assert!(share_note("/h/goals/t-1.md", "codex-a").contains("Do not take an unassigned line just because it is free"));
+        assert!(assign_note("/h/goals/t-1.md", "Apply to ten", "codex-a").contains("\"Apply to ten\""));
+        assert!(TEMPLATE.contains("# Notes") && !written(TEMPLATE));
     }
 
-    const LIST: &str = "# 终点\n拿到 offer\n\n# 清单\n- [x] 改简历\n- [ ] **投十家** @codex-a\n* [ ] 约 `内推`\n\n# 记录\n- 11-19 A 公司不招了\n";
+    const LIST: &str = "# Goal\nGet an offer\n\n# Checklist\n- [x] Update the CV\n- [ ] **Apply to ten** @codex-a\n* [ ] Ask for a `referral`\n\n# Notes\n- 11-19 Company A stopped hiring\n";
 
     #[test]
     fn giving_a_line_marks_only_that_line() {
-        let (out, before) = with_owner(LIST, 2, "约 内推", "claude-b").unwrap();
-        assert_eq!(out, LIST.replace("* [ ] 约 `内推`", "* [ ] 约 `内推` @claude-b"));
+        let (out, before) = with_owner(LIST, 2, "Ask for a referral", "claude-b").unwrap();
+        assert_eq!(out, LIST.replace("* [ ] Ask for a `referral`", "* [ ] Ask for a `referral` @claude-b"));
         assert_eq!(before, None);
     }
 
     #[test]
     fn giving_a_line_again_replaces_its_owner() {
         // Who had it comes back, so that conversation can be told to stop.
-        let (out, before) = with_owner(LIST, 1, "投十家", "claude-b").unwrap();
-        assert_eq!(out, LIST.replace("**投十家** @codex-a", "**投十家** @claude-b"));
+        let (out, before) = with_owner(LIST, 1, "Apply to ten", "claude-b").unwrap();
+        assert_eq!(out, LIST.replace("**Apply to ten** @codex-a", "**Apply to ten** @claude-b"));
         assert_eq!(before.as_deref(), Some("codex-a"));
-        assert!(unassign_note("/h/goals/t-1.md", "投十家", "claude-b").contains("@claude-b"));
+        assert!(unassign_note("/h/goals/t-1.md", "Apply to ten", "claude-b").contains("@claude-b"));
     }
 
     #[test]
     fn a_line_that_changed_or_is_done_is_refused() {
         // The agents edit the same file: the row the user clicked may have moved or been ticked meanwhile.
-        assert!(with_owner(LIST, 1, "约 内推", "claude-b").is_err());
-        assert!(with_owner(LIST, 7, "投十家", "claude-b").is_err());
-        assert_eq!(with_owner(LIST, 0, "改简历", "claude-b").unwrap_err(), "这一条已经做完了");
+        assert!(with_owner(LIST, 1, "Ask for a referral", "claude-b").is_err());
+        assert!(with_owner(LIST, 7, "Apply to ten", "claude-b").is_err());
+        assert_eq!(with_owner(LIST, 0, "Update the CV", "claude-b").unwrap_err(), "This item is already done");
     }
 
     #[test]
     fn only_a_trailing_at_word_after_some_text_is_an_owner() {
-        assert_eq!(as_shown("投十家 @codex-a"), "投十家");
+        assert_eq!(as_shown("Apply to ten @codex-a"), "Apply to ten");
         assert_eq!(as_shown("@codex-a"), "@codex-a");
-        assert_eq!(as_shown("发给 a@b.com 的信"), "发给 a@b.com 的信");
+        assert_eq!(as_shown("Send a@b.com the letter"), "Send a@b.com the letter");
     }
 
     #[test]
@@ -490,22 +493,22 @@ mod tests {
         let home = std::env::temp_dir().join(format!("bca-taskgoals-save-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         let cfg = Config { home: home.clone(), socket: "s".into(), bca_bin: "bca".into(), user_statusline: None };
-        let task = crate::tasks::Task { id: "t-1".into(), project: "/w".into(), name: "求职".into(), auto_name: false, created_at: 0, agents: vec![] };
+        let task = crate::tasks::Task { id: "t-1".into(), project: "/w".into(), name: "Job hunt".into(), auto_name: false, created_at: 0, agents: vec![] };
         let file = TaskFile { tasks: vec![task], ..TaskFile::default() };
-        let opened = "# 清单\n- [ ] 投十家\n";
+        let opened = "# Checklist\n- [ ] Apply to ten\n";
         // The first save starts from no file at all.
         assert!(save(&cfg, &file, "t-1", "", opened).unwrap().saved);
 
         // A conversation ticks the line while the user is still typing on top of what they opened.
-        let ticked = "# 清单\n- [x] 投十家\n";
+        let ticked = "# Checklist\n- [x] Apply to ten\n";
         std::fs::write(path(&home, "t-1"), ticked).unwrap();
-        let mine = "# 终点\n拿到 offer\n\n# 清单\n- [ ] 投十家\n";
+        let mine = "# Goal\nGet an offer\n\n# Checklist\n- [ ] Apply to ten\n";
         let refused = save(&cfg, &file, "t-1", opened, mine).unwrap();
         assert_eq!((refused.saved, refused.goal.text.as_str()), (false, ticked));
         assert_eq!(read_text(&home, "t-1").unwrap(), ticked);
 
         // Saved again on top of the file as it is now, it goes through.
-        let merged = "# 终点\n拿到 offer\n\n# 清单\n- [x] 投十家\n";
+        let merged = "# Goal\nGet an offer\n\n# Checklist\n- [x] Apply to ten\n";
         assert!(save(&cfg, &file, "t-1", ticked, merged).unwrap().saved);
         assert_eq!(read_text(&home, "t-1").unwrap(), merged);
         std::fs::remove_dir_all(&home).unwrap();
@@ -585,7 +588,7 @@ mod tests {
             assert_eq!(std::fs::read_dir(cfg.home.join("inbox").join(name)).unwrap()
                 .filter_map(Result::ok).filter(|e| e.path().extension().is_some_and(|e| e == "json")).count(), 1);
         }
-        std::fs::write(path(&cfg.home, "t-1"), "# 清单\n- [ ] work @first\n").unwrap();
+        std::fs::write(path(&cfg.home, "t-1"), "# Checklist\n- [ ] work @first\n").unwrap();
         let assigned = assign(&cfg, &file, "t-1", 0, "work", "blocked", &records, &tmux, &ptys).unwrap();
         assert!(assigned.goal.text.contains("work @blocked"));
         assert_eq!(read_text(&cfg.home, "t-1").unwrap(), assigned.goal.text);
@@ -609,7 +612,7 @@ mod tests {
         second.session_id = Some("newcomer-test-second".into());
         file.tasks[0].agents = vec![first.name.clone(), second.name.clone()];
         std::fs::write(cfg.home.join("tasks.json"), serde_json::to_vec(&file).unwrap()).unwrap();
-        std::fs::write(path(&cfg.home, "t-1"), "# 重点\nVerify\n").unwrap();
+        std::fs::write(path(&cfg.home, "t-1"), "# Focus\nVerify\n").unwrap();
         add_known(&cfg.home, "t-1", &[]).unwrap();
         std::fs::create_dir_all(cfg.home.join("inbox")).unwrap();
         let blocked = cfg.home.join("inbox/blocked");
@@ -632,7 +635,7 @@ mod tests {
         agent.status = Status::Idle;
         agent.session_id = Some("newcomer-test-original".into());
         std::fs::write(cfg.home.join("tasks.json"), serde_json::to_vec(&file).unwrap()).unwrap();
-        std::fs::write(path(&cfg.home, "t-1"), "# 重点\nVerify\n").unwrap();
+        std::fs::write(path(&cfg.home, "t-1"), "# Focus\nVerify\n").unwrap();
         add_known(&cfg.home, "t-1", &[]).unwrap();
         let before = std::fs::read(known_path(&cfg.home)).unwrap();
         // A released version already wrote a timestamped receipt, then stopped before recording membership.
@@ -659,7 +662,7 @@ mod tests {
         let (cfg, mut file) = fixture("watch-new-members");
         file.tasks[0].agents.clear();
         crate::tasks::write(&cfg, &file).unwrap();
-        std::fs::write(path(&cfg.home, "t-1"), "# 重点\nVerify\n").unwrap();
+        std::fs::write(path(&cfg.home, "t-1"), "# Focus\nVerify\n").unwrap();
         add_known(&cfg.home, "t-1", &[]).unwrap();
         let mut watcher = NewcomerWatcher::default();
         watcher.tick(&cfg, &[]).unwrap();
@@ -759,7 +762,7 @@ elif a[0]=='send-keys':
         let (done_tx, done_rx) = mpsc::channel();
         std::thread::scope(|threads| {
             let held = GOAL_FILES.lock().unwrap();
-            threads.spawn(|| { done_tx.send(save(&cfg, &file, "t-1", "", "# 清单\n- [ ] one\n- [ ] two\n")).unwrap(); });
+            threads.spawn(|| { done_tx.send(save(&cfg, &file, "t-1", "", "# Checklist\n- [ ] one\n- [ ] two\n")).unwrap(); });
             // A file-lock waiter must not hold the pane gate (or any PTY registry lock).
             ptys.serialize_input("%other", || ()).unwrap();
             assert!(done_rx.recv_timeout(Duration::from_millis(30)).is_err());

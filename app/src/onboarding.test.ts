@@ -1,6 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { CliReport } from "./api";
-import { setChinese } from "./i18n";
 import { AGENTS } from "./models";
 import {
   PRESELECT,
@@ -29,8 +28,6 @@ const report = (found: string[]): CliReport => ({
 });
 
 describe("first-run guide", () => {
-  afterEach(() => setChinese(true));
-
   it("shows only on a fresh start that was neither finished nor skipped", () => {
     expect(shouldShowGuide(0, false)).toBe(true);
     expect(shouldShowGuide(0, true)).toBe(false);
@@ -58,27 +55,24 @@ describe("first-run guide", () => {
     expect(canStart(2, agents, report(["claude"]))).toBe(true);
   });
 
-  it("ticks only the most recently changed project, so 开始 starts one agent", () => {
+  it("ticks only the most recently changed project, so Start starts one agent", () => {
     const found = Array.from({ length: 8 }, (_, i) => ({ path: `/p${i}`, name: `p${i}`, git: true, modified: i }));
     expect(PRESELECT).toBe(1);
     expect(preselected(found)).toEqual(["/p7"]);
     expect(preselected([])).toEqual([]);
   });
 
-  it("says why 开始 is greyed, in the order it is fixed", () => {
-    setChinese(false);
+  it("says why Start is greyed, in the order it is fixed", () => {
     const agents = guideAgents(report(["claude"]));
     expect(startBlocker(1, agents, null)).toBe("Looking for agents…");
     expect(startBlocker(1, agents, { ...report(["claude"]), tmux: null })).toBe("Install tmux first");
     expect(startBlocker(1, [], report([]))).toBe("Install an agent first");
     expect(startBlocker(0, agents, report(["claude"]))).toBe("Tick a project first");
     expect(startBlocker(1, agents, report(["claude"]))).toBeNull();
-    setChinese(true);
-    expect(startBlocker(0, [], report([]))).toBe("需要先装一个 Agent");
-    expect(startBlocker(0, agents, report(["claude"]))).toBe("勾选一个项目");
+    expect(startBlocker(0, [], report([]))).toBe("Install an agent first");
   });
 
-  it("greys 开始 exactly when there is a reason", () => {
+  it("greys Start exactly when there is a reason", () => {
     const cases: [number, string[], boolean][] = [
       [0, ["claude"], true],
       [1, [], true],
@@ -92,26 +86,19 @@ describe("first-run guide", () => {
   });
 
   it("names every guarded folder the search button opens, Downloads included", () => {
-    setChinese(false);
     expect(searchLabel(["Desktop", "Documents", "Downloads"])).toBe("Search Desktop, Documents & Downloads");
     expect(searchLabel(["Desktop", "Downloads"])).toBe("Search Desktop & Downloads");
     expect(searchLabel(["Documents"])).toBe("Search Documents");
-    setChinese(true);
-    expect(searchLabel(["Desktop", "Documents", "Downloads"])).toBe("查找桌面、文稿和下载");
   });
 
   it("says nothing was found and what to do next", () => {
-    setChinese(false);
     expect(emptyProjectsText(["Desktop", "Documents", "Downloads"])).toBe(
       "No projects in the usual code folders. Search Desktop, Documents & Downloads, or choose a folder.",
     );
     expect(emptyProjectsText([])).toBe("No projects found. Choose a folder to start.");
-    setChinese(true);
-    expect(emptyProjectsText(["Desktop"])).toBe("常用代码文件夹里没找到项目。可以查找桌面，或选一个文件夹。");
   });
 
   it("does not call a scan that ran out of time empty", () => {
-    setChinese(false);
     expect(emptyProjectsText(["Desktop", "Documents", "Downloads"], true)).toBe(
       "The search stopped before it finished, with no projects found yet. Search Desktop, Documents & Downloads, or choose a folder.",
     );
@@ -119,18 +106,12 @@ describe("first-run guide", () => {
     expect(emptyProjectsText([], true)).toBe("The search stopped before it finished, with no projects found yet. Choose a folder to start.");
     for (const left of [[], ["Desktop"]]) expect(emptyProjectsText(left, true)).not.toMatch(/No projects/);
     expect(partialNote()).toBe("The search stopped early; some projects may not be listed.");
-    setChinese(true);
-    expect(emptyProjectsText([], true)).toBe("查找没找完就停了，还没找到项目。选一个文件夹开始。");
     expect(emptyProjectsText([], true)).not.toBe(emptyProjectsText([]));
   });
 
   it("does not promise that agents ask before acting: their own settings decide", () => {
-    setChinese(false);
     expect(guideLead()).toContain("each agent's own settings decide when it asks");
     expect(guideLead()).not.toMatch(/asks before/);
-    setChinese(true);
-    expect(guideLead()).toContain("由各 Agent 自己的设置决定");
-    expect(guideLead()).not.toContain("先问你");
   });
 
   it("lists a folder found twice once", () => {

@@ -1,20 +1,20 @@
-//! 每日分析：侧栏里钉在项目经理下面的常驻 agent。它在自己的文件夹里开（`<home>/daily`），那里的 CLAUDE.md／AGENTS.md
-//! 写着职责。可手动请求分析；定时触发由用户自行配置。
+//! Daily Analysis: the resident agent pinned below the Project Manager in the sidebar. It opens in its own folder
+//! (`<home>/daily`), whose CLAUDE.md / AGENTS.md holds its duties. Analysis runs on request; scheduling is up to the user.
 
 use crate::config::Config;
 
-pub const TASK_NAME: &str = "每日分析";
+pub const TASK_NAME: &str = "Daily Analysis";
 
-const BRIEF: &str = "# 每日分析
+const BRIEF: &str = "# Daily Analysis
 
-你常驻在 BC Agents，任务名「每日分析」。用户说「开始分析 <日期>」时，汇总当天各项目的推进、阻碍和需要决定的事情；平时也回答追问。用中文，先给结论。
+You live in BC Agents as the task \"Daily Analysis\". When the user says \"Start analysis <date>\", sum up each project's progress, blockers and open decisions for that day; otherwise answer follow-up questions. Lead with the conclusion.
 
-1. 先用 `bca status --json` 查看当前会话，再只读相关项目的 HANDOFF.md、CHANGELOG.md 和日期对应的记录。当前状态与当天发生的事情分开写。
-2. 只有用户配置并授权了本地安全审阅、云机花费或 Agent 用量报告时才读取；缺少来源时说明未配置，不编造数字，不调用不存在的私人脚本。估算与实际账单分开。
-3. 回复先列需要用户决定或处理的事情，再列各项目推进与阻碍；数字只用实际读到的来源。报告默认留在本对话，只有用户指定输出目录才保存文件。
-4. 不改项目代码、数据库、云资源或凭据，不给其它会话传话，不批准或撤销授权，不对外发送或推送。
+1. First check the current sessions with `bca status --json`, then read only the relevant projects' HANDOFF.md, CHANGELOG.md and the records for that date. Keep the current state apart from what happened that day.
+2. Read local security reviews, cloud machine costs or agent usage reports only when the user has set them up and allowed it; when a source is missing, say it is not configured. Do not invent numbers or call private scripts that do not exist. Keep estimates apart from actual bills.
+3. In the reply, list first what the user needs to decide or handle, then each project's progress and blockers; use only numbers from sources you actually read. The report stays in this conversation unless the user names an output folder.
+4. Do not change project code, databases, cloud resources or credentials; do not pass messages to other sessions; do not grant or revoke permissions; do not send or push anything out.
 
-本版本不安装定时任务。需要每日定时分析时，由用户另行配置调度器调用 `bca tell`；定时授权不能代替上述数据访问权限。
+This version installs no schedule. For a daily scheduled analysis, the user sets up a scheduler that calls `bca tell`; permission to schedule does not replace the data access above.
 ";
 
 /// The folder exists and its instructions are current. Returns the folder as tasks store it (canonical).
@@ -34,7 +34,7 @@ mod tests {
         let pm = crate::pm::ensure_dir(&cfg).unwrap();
         assert_ne!(daily, pm);
         let brief = std::fs::read_to_string(std::path::Path::new(&daily).join("CLAUDE.md")).unwrap();
-        assert!(brief.contains("开始分析 <日期>"));
+        assert!(brief.contains("Start analysis <date>"));
         assert_eq!(brief, std::fs::read_to_string(std::path::Path::new(&daily).join("AGENTS.md")).unwrap());
         std::fs::remove_dir_all(home).unwrap();
     }

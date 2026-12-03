@@ -4,7 +4,6 @@
  * every such state already dealt with, so the same change never notifies twice.
  */
 import { type AgentView, agentLabel, needsYou } from "./format";
-import { tr } from "./i18n";
 
 export interface Notice {
   /** Agent name, handed back to the page when the notification is clicked. */
@@ -23,11 +22,11 @@ const BODY_MAX = 80;
 const keyOf = (a: Pick<AgentView, "name" | "status_since">) => `${a.name}|${a.status_since}`;
 
 /** Approval states say so, with what is to be approved when known; a reply shows its start, cut short; no text at
- *  all reads "答完了". */
+ *  all reads "Done". */
 export function bodyOf(agent: Pick<AgentView, "status" | "last_message" | "waiting_for">): string {
-  if (agent.status === "needs_approval") return agent.waiting_for ? tr(`等你批准　${agent.waiting_for}`, `Needs your approval: ${agent.waiting_for}`) : tr("等你批准", "Needs your approval");
+  if (agent.status === "needs_approval") return agent.waiting_for ? `Needs your approval: ${agent.waiting_for}` : "Needs your approval";
   const text = (agent.last_message ?? "").replace(/\s+/g, " ").trim();
-  if (!text) return tr("答完了", "Done");
+  if (!text) return "Done";
   const chars = [...text];
   return chars.length <= BODY_MAX ? text : `${chars.slice(0, BODY_MAX).join("")}…`;
 }

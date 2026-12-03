@@ -60,7 +60,7 @@ pub fn parse_rows(json: &str) -> Result<Vec<(String, String, String, i64)>, Stri
     if json.trim().is_empty() {
         return Ok(Vec::new()); // sqlite3 -json prints nothing for no rows
     }
-    let rows: Vec<Row> = serde_json::from_str(json).map_err(|e| crate::trf!("WorkBuddy 对话列表读不懂: {e}", "Could not read the WorkBuddy conversation list: {e}"))?;
+    let rows: Vec<Row> = serde_json::from_str(json).map_err(|e| format!("Could not read the WorkBuddy conversation list: {e}"))?;
     Ok(rows
         .into_iter()
         .map(|r| (r.id, r.title.unwrap_or_default(), r.status.unwrap_or_default(), r.updated_at))
@@ -82,9 +82,9 @@ pub fn read(home: &Path) -> Result<Vec<WbSession>, String> {
         .arg(&db)
         .arg(sql)
         .output()
-        .map_err(|e| crate::trf!("sqlite3 没能启动: {e}", "sqlite3 did not start: {e}"))?;
+        .map_err(|e| format!("sqlite3 did not start: {e}"))?;
     if !out.status.success() {
-        return Err(crate::trf!("读 WorkBuddy 数据库失败: {}", "Could not read the WorkBuddy database: {}", String::from_utf8_lossy(&out.stderr).trim()));
+        return Err(format!("Could not read the WorkBuddy database: {}", String::from_utf8_lossy(&out.stderr).trim()));
     }
     let rows = parse_rows(&String::from_utf8_lossy(&out.stdout))?;
     Ok(rows
@@ -106,12 +106,12 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         for (n, s) in [(10, "completed"), (2, "in_progress"), (1, "completed")] {
-            let body = format!(r#"{{"subject":"第{n}步","status":"{s}","id":"{n}","activeForm":"x"}}"#);
+            let body = format!(r#"{{"subject":"Step {n}","status":"{s}","id":"{n}","activeForm":"x"}}"#);
             std::fs::write(dir.join(format!("{n}.json")), body).unwrap();
         }
         std::fs::write(dir.join("notes.txt"), "x").unwrap();
         let subjects: Vec<String> = tasks_in(&dir).into_iter().map(|t| t.subject).collect();
-        assert_eq!(subjects, ["第1步", "第2步", "第10步"]);
+        assert_eq!(subjects, ["Step 1", "Step 2", "Step 10"]);
         std::fs::remove_dir_all(&dir).unwrap();
 
         let rows = parse_rows(r#"[{"id":"a","title":null,"status":"working","updated_at":5}]"#).unwrap();

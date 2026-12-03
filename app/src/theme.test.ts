@@ -11,7 +11,7 @@ const preset = (name: string) => {
 };
 
 describe("theme", () => {
-  it("the 夜灰 preset reproduces the original hand-picked palette", () => {
+  it("the Night Gray preset reproduces the original hand-picked palette", () => {
     // The colors style.css hard-coded before themes existed. They lean slightly bluer than a straight mix, so the
     // derived ones may differ by a few levels in the blue channel.
     // --text-2 and --text-3 are deliberately absent: the hand-picked values sat at 4.95:1 and 2.62:1,
@@ -29,7 +29,7 @@ describe("theme", () => {
       "--gray": "#6b6f78",
       "--blue-dim": "#3f6199",
     };
-    const vars = cssVars(preset("夜灰"));
+    const vars = cssVars(preset("Night Gray"));
     for (const [k, want] of Object.entries(original)) {
       const got = channels(vars[k]);
       channels(want).forEach((c, i) => expect(Math.abs(got[i] - c), `${k} ${vars[k]} vs ${want}`).toBeLessThanOrEqual(8));
@@ -40,7 +40,7 @@ describe("theme", () => {
     expect(mix("#000000", "#ffffff", 0.5)).toBe("#808080");
     expect(isDark("#1e1f24")).toBe(true);
     expect(isDark("#f6f5f2")).toBe(false);
-    expect(cssVars(preset("浅色"))["color-scheme"]).toBe("light");
+    expect(cssVars(preset("Light"))["color-scheme"]).toBe("light");
   });
 
   it("BC Agents green is the default, legible in dark and light", () => {
@@ -81,8 +81,8 @@ describe("theme", () => {
     expect(contrast(old, stark.bg)).toBeGreaterThanOrEqual(6);
     expect(contrast(old, starkVars["--bg-pressed"])).toBeLessThan(6);
     expect(contrast(starkVars["--text-2"], starkVars["--bg-pressed"])).toBeGreaterThanOrEqual(6);
-    // 夜灰 at 0.66 was 2.62:1, so it must be pulled back toward the text color.
-    const night = preset("夜灰");
+    // Night Gray at 0.66 was 2.62:1, so it must be pulled back toward the text color.
+    const night = preset("Night Gray");
     const v = cssVars(night);
     expect(v["--text-3"]).not.toBe(mix(night.text, night.bg, 0.66));
     expect(channels(v["--text-3"])[0]).toBeGreaterThan(channels(mix(night.text, night.bg, 0.66))[0]);
@@ -110,14 +110,14 @@ describe("theme", () => {
     const mocha = terminalTheme(preset("Mocha"));
     expect(mocha.cursor).toBe("#f5e0dc");
     expect(mocha.selectionBackground).toBe("#585b70");
-    const ink = preset("墨黑");
+    const ink = preset("Ink Black");
     const t = terminalTheme(ink);
     expect(t.cursor).toBe(ink.text);
     expect(t.selectionBackground).toBe(mix(ink.bg, ink.accent, 0.35));
   });
 
   it("the light preset still repairs xterm's white and yellow and borrows no dark ANSI", () => {
-    const t = terminalTheme(preset("浅色"));
+    const t = terminalTheme(preset("Light"));
     expect(t.white).toBe("#5f636c");
     expect(t.brightYellow).toBe("#b07d00");
     expect(t.red).toBeUndefined();

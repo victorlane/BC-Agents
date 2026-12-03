@@ -1,25 +1,23 @@
-import { tr } from "./i18n";
 
-/** An option's label is read when the editor draws, so it follows the system language. */
-const option = <V extends string>(value: V, zh: string, en: string) => ({ value, get label() { return tr(zh, en); } });
+const option = <V extends string>(value: V, label: string) => ({ value, label });
 
 export const catOptions = {
   coat: [
-    option("orange", "橘虎斑", "Orange Tabby"), option("calico", "三花", "Calico"),
-    option("tuxedo", "黑白", "Tuxedo"), option("silver", "银灰", "Silver"),
-    option("cream", "奶油", "Cream"), option("black", "玄黑", "Black"),
+    option("orange", "Orange Tabby"), option("calico", "Calico"),
+    option("tuxedo", "Tuxedo"), option("silver", "Silver"),
+    option("cream", "Cream"), option("black", "Black"),
   ],
   ears: [
-    option("pointed", "尖耳", "Pointed"), option("round", "圆耳", "Round"),
-    option("folded", "折耳", "Folded"),
+    option("pointed", "Pointed"), option("round", "Round"),
+    option("folded", "Folded"),
   ],
   tail: [
-    option("short", "短尾", "Short"), option("medium", "中尾", "Medium"),
-    option("long", "长尾", "Long"),
+    option("short", "Short"), option("medium", "Medium"),
+    option("long", "Long"),
   ],
   eyes: [
-    option("amber", "琥珀", "Amber"), option("green", "翠绿", "Green"),
-    option("blue", "湖蓝", "Blue"), option("copper", "赤铜", "Copper"),
+    option("amber", "Amber"), option("green", "Green"),
+    option("blue", "Blue"), option("copper", "Copper"),
   ],
 } as const;
 

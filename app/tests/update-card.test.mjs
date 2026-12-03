@@ -40,12 +40,12 @@ it.skipIf(!connector)("keeps the same update and live download when minimized to
     const entry = page.locator("nav button");
     const card = page.getByRole("dialog");
     await entry.click();
-    await card.getByRole("button", { name: "收起" }).click();
+    await card.getByRole("button", { name: "Minimize" }).click();
     expect(await entry.getAttribute("aria-expanded")).toBe("false");
     expect(await card.count()).toBe(0);
     await entry.click();
-    await card.getByRole("button", { name: "更新并重启" }).click();
-    await card.getByRole("button", { name: "收起" }).click();
+    await card.getByRole("button", { name: "Update and Restart" }).click();
+    await card.getByRole("button", { name: "Minimize" }).click();
     await page.evaluate(() => window.progress(71));
     expect(await card.count()).toBe(0);
     await entry.click();

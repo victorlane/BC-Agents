@@ -1,8 +1,7 @@
-import { tr } from "./i18n";
 
 export type Status = "starting" | "idle" | "running" | "needs_approval" | "needs_reply" | "exited";
 
-/** A reply in "等你回复" is either new (not looked at yet) or parked (looked at, the agent is just waiting). */
+/** A reply in "Needs reply" is either new (not looked at yet) or parked (looked at, the agent is just waiting). */
 export type Mark = "new" | "parked";
 
 /** What a row shows: the status, with "needs_reply" split by its mark, and a new reply that ends on a question
@@ -61,15 +60,15 @@ export interface ReviewUsage {
 }
 
 const LABELS = (): Record<ViewKey, string> => ({
-  starting: tr("启动中", "Starting"),
-  unready: tr("启动待检查", "Check startup"),
-  idle: tr("空闲", "Idle"),
-  running: tr("运行中", "Running"),
-  needs_approval: tr("等你批准", "Needs your approval"),
-  new: tr("做完了", "Done"),
-  asked: tr("待回复", "Needs reply"),
-  parked: tr("停着", "Stopped"),
-  exited: tr("已退出", "Exited"),
+  starting: "Starting",
+  unready: "Check startup",
+  idle: "Idle",
+  running: "Running",
+  needs_approval: "Needs your approval",
+  new: "Done",
+  asked: "Needs reply",
+  parked: "Stopped",
+  exited: "Exited",
 });
 
 /** Lower number sits higher in the sidebar. */
@@ -144,28 +143,28 @@ const READS = new Set(["Read", "read", "read_file", "Glob", "glob", "Grep", "gre
 const FETCHES = new Set(["WebFetch", "web_fetch", "webfetch", "fetch"]);
 const SEARCHES = new Set(["WebSearch", "web_search", "websearch", "google_web_search"]);
 
-/** An approval in words: `src/hook.rs` records it as "<tool>：<what it touches>" ("Bash：git push"); this says
- *  "要运行：git push". Text that is not in that form (Kimi's own wording, older records) is kept as it is. */
+/** An approval in words: `src/hook.rs` records it as "<tool>：<what it touches>" ("Bash：git push", with a full-width colon); this says
+ *  "Run: git push". Text that is not in that form (Kimi's own wording, older records) is kept as it is. */
 export function approvalSummary(what: string): string {
   const text = what.trim();
-  const split = text.match(/^([A-Za-z_][\w.:-]*)：([\s\S]*)$/);
+  const split = text.match(/^([A-Za-z_][\w.:-]*)[:：]([\s\S]*)$/);
   const [tool, detail] = split ? [split[1], split[2].trim()] : /^[A-Za-z_][\w.:-]*$/.test(text) ? [text, ""] : ["", text];
   if (!tool) return detail;
   const command = detail.replace(/^(?:\S*\/)?(?:ba|z)?sh\s+-l?c\s+/, "");
-  const say = (verb: string, alone: string, shown = detail) => (detail ? tr(`${verb}：${shown}`, `${verb}: ${shown}`) : alone);
-  if (RUNS.has(tool)) return say(tr("要运行", "Run"), tr("要运行命令", "Run a command"), command);
-  if (EDITS.has(tool)) return say(tr("要改", "Edit"), tr("要改文件", "Edit a file"));
-  if (READS.has(tool)) return say(tr("要读", "Read"), tr("要读文件", "Read a file"));
-  if (FETCHES.has(tool)) return say(tr("要访问", "Open"), tr("要访问网页", "Open a web page"));
-  if (SEARCHES.has(tool)) return say(tr("要搜索", "Search"), tr("要上网搜索", "Search the web"));
-  if (tool === "ExitPlanMode" || tool === "exit_plan_mode") return tr("计划写好了，等你批准", "Plan ready, needs your approval");
+  const say = (verb: string, alone: string, shown = detail) => (detail ? `${verb}: ${shown}` : alone);
+  if (RUNS.has(tool)) return say("Run", "Run a command", command);
+  if (EDITS.has(tool)) return say("Edit", "Edit a file");
+  if (READS.has(tool)) return say("Read", "Read a file");
+  if (FETCHES.has(tool)) return say("Open", "Open a web page");
+  if (SEARCHES.has(tool)) return say("Search", "Search the web");
+  if (tool === "ExitPlanMode" || tool === "exit_plan_mode") return "Plan ready, needs your approval";
   const mcp = tool.match(/^mcp__(.+?)__(.+)$/);
-  const name = mcp ? tr(`${mcp[1]} 的 ${mcp[2]}`, `${mcp[2]} from ${mcp[1]}`) : tool;
-  return detail ? tr(`要用 ${name}：${detail}`, `Use ${name}: ${detail}`) : tr(`要用 ${name}`, `Use ${name}`);
+  const name = mcp ? `${mcp[2]} from ${mcp[1]}` : tool;
+  return detail ? `Use ${name}: ${detail}` : `Use ${name}`;
 }
 
 /** One line of at most `max` characters, whitespace collapsed. A command or path is cut at its end; a sentence
- *  keeps its end, where the question is ("…要我现在合并吗？"). */
+ *  keeps its end, where the question is ("…should I merge it now?"). */
 export function clip(text: string, max: number, keep: "start" | "end"): string {
   const flat = text.replace(/\s+/g, " ").trim();
   const chars = [...flat];
@@ -184,9 +183,9 @@ export function displayKey(agent: AgentView, nowSecs = Math.floor(Date.now() / 1
 export const statusLabel = (key: ViewKey): string => LABELS()[key];
 
 export const statusHint = (key: ViewKey): string =>
-  key === "unready" ? tr("尚未收到就绪状态，打开终端查看提示。", "No ready signal yet. Open the terminal to check.")
-    : key === "asked" ? tr("打开会话回复追问。", "Open the conversation to answer the follow-up question.")
-    : key === "exited" ? tr("点开会自动恢复，也可右键选「恢复会话」。", "Click to resume, or right-click and choose \"Resume Conversation\".") : "";
+  key === "unready" ? "No ready signal yet. Open the terminal to check."
+    : key === "asked" ? "Open the conversation to answer the follow-up question."
+    : key === "exited" ? "Click to resume, or right-click and choose \"Resume Conversation\"." : "";
 
 export const viewRank = (agent: Waits): number => RANK[viewKey(agent)];
 
@@ -195,10 +194,10 @@ export const agentLabel = (agent: Pick<AgentView, "label" | "title" | "name">): 
   agent.label || agent.title || agent.name;
 
 export function ageText(secs: number): string {
-  if (secs < 60) return tr("刚刚", "just now");
-  if (secs < 3600) return tr(`${Math.floor(secs / 60)} 分钟`, `${Math.floor(secs / 60)}m`);
-  if (secs < 86400) return tr(`${Math.floor(secs / 3600)} 小时`, `${Math.floor(secs / 3600)}h`);
-  return tr(`${Math.floor(secs / 86400)} 天`, `${Math.floor(secs / 86400)}d`);
+  if (secs < 60) return "just now";
+  if (secs < 3600) return `${Math.floor(secs / 60)}m`;
+  if (secs < 86400) return `${Math.floor(secs / 3600)}h`;
+  return `${Math.floor(secs / 86400)}d`;
 }
 
 export function statusLine(agent: AgentView, nowSecs: number): string {

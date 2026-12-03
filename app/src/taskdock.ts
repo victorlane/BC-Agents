@@ -7,7 +7,6 @@
  * task that owned the dock when the change happened.
  */
 
-import { tr } from "./i18n";
 
 export interface DockPort {
   toJSON(): string;
@@ -93,7 +92,7 @@ export class TaskDock {
           repaired = stale.length > 0 || moves.length > 0;
         } catch (e) {
           const why = e instanceof Error ? e.message : String(e);
-          this.onError(tr(`布局没能恢复，已按标签重开: ${why}`, `Couldn't restore the layout; reopened the tabs: ${why}`));
+          this.onError(`Couldn't restore the layout; reopened the tabs: ${why}`);
           this.dock.clear();
           json = null;
         }

@@ -15,7 +15,7 @@ export function parseCredential(value: unknown): Credential {
   const v = value as Credential;
   // Strings first: the hex tests coerce, and an array of the right digits would pass them.
   if (!v || typeof v !== "object" || typeof v.id !== "string" || typeof v.key !== "string"
-    || !/^[a-f0-9]{32}$/i.test(v.id) || !/^[a-f0-9]{64}$/i.test(v.key)) throw new Error("配对地址无效");
+    || !/^[a-f0-9]{32}$/i.test(v.id) || !/^[a-f0-9]{64}$/i.test(v.key)) throw new Error("Invalid pairing link");
   return v;
 }
 /** A credential saved by an earlier visit, or null when there is none or it does not parse as one. */
@@ -41,23 +41,22 @@ export interface SessionCatalog {
   projects: {path: string; name: string}[];
   agents: {kind: "claude" | "codex"; name: string; installed: boolean}[];
 }
-/** What the login form shows for a refused sign-in. A 401 carries the gateway's own message, in the language it
- *  speaks; an empty (or oddly long) body falls back to the page's default. */
+/** What the login form shows for a refused sign-in. A 401 carries the gateway's own message; an empty (or oddly long) body falls back to the page's default. */
 export function loginFailure(status: number, body: string): string {
   const text = body.trim();
-  if (status === 401) return text && text.length <= 200 ? text : "访问码不正确";
-  return "连接未成功，请稍后重试";
+  if (status === 401) return text && text.length <= 200 ? text : "Incorrect access code";
+  return "Could not connect. Try again later.";
 }
 
 export function parseSessionCatalog(value: unknown): SessionCatalog {
   const v = value as SessionCatalog;
   if (!v || !Array.isArray(v.projects) || !Array.isArray(v.agents)
     || v.projects.some(p => !p || typeof p.path !== "string" || typeof p.name !== "string")
-    || v.agents.some(a => !a || !["claude", "codex"].includes(a.kind) || typeof a.name !== "string" || typeof a.installed !== "boolean")) throw new Error("远端返回了无效的新建选项");
+    || v.agents.some(a => !a || !["claude", "codex"].includes(a.kind) || typeof a.name !== "string" || typeof a.installed !== "boolean")) throw new Error("The remote returned invalid options for a new conversation");
   return v;
 }
 export class CreationUnconfirmed extends Error {
-  constructor() { super("创建结果未确认，请刷新远端会话列表后再决定是否新建。"); }
+  constructor() { super("Creation was not confirmed. Refresh the remote conversation list before creating it again."); }
 }
 class RequestRejected extends Error {}
 export interface CredentialStore { save(credential: Credential): Promise<void>; remove(): Promise<void> }
@@ -77,14 +76,14 @@ export function joinAgentPart(sofar: AgentParts | undefined, reply: {part?: unkn
 
 export function parsePairLink(link: string): {target: RelayTarget; credential: Credential} {
   let url: URL;
-  try { url = new URL(link); } catch { throw new Error("请粘贴远端 BC Agents 生成的完整配对地址"); }
+  try { url = new URL(link); } catch { throw new Error("Paste the full pairing link created by BC Agents on the remote Mac"); }
   const host = url.pathname.match(/^\/h\/([a-f0-9]{32})\/?$/i)?.[1];
   const local = ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
-  if (!host || url.username || url.password || url.search || !(url.protocol === "https:" || (local && url.protocol === "http:")) || !url.hash.startsWith("#pair=")) throw new Error("请粘贴远端 BC Agents 生成的完整配对地址");
+  if (!host || url.username || url.password || url.search || !(url.protocol === "https:" || (local && url.protocol === "http:")) || !url.hash.startsWith("#pair=")) throw new Error("Paste the full pairing link created by BC Agents on the remote Mac");
   try {
     const value = url.hash.slice(6).replace(/-/g, "+").replace(/_/g, "/");
     return {target: {relay: url.origin, host}, credential: parseCredential(JSON.parse(atob(value)))};
-  } catch { throw new Error("配对地址无效，请从远端 Mac 重新生成"); }
+  } catch { throw new Error("Invalid pairing link. Create a new one on the remote Mac."); }
 }
 
 export class RemoteChannel {
@@ -92,20 +91,20 @@ export class RemoteChannel {
   cipher: Channel | null = null;
   authorized = false; stopped = false; retry = 800; timer = 0;
   supportsSessionCreate = false;
-  stoppedReason = "请重新配对设备";
+  stoppedReason = "Pair this device again";
   terminal: CloudTerminal | null = null;
   waiters: Array<{ resolve: () => void; reject: (e: Error) => void }> = [];
   requests = new Map<number, { resolve: (value: any) => void; reject: (e: Error) => void }>();
   /** Parts of a session list received so far, by request id (see `joinAgentPart`). */
   private listParts = new Map<number, AgentParts>();
   sequence = 0;
-  proposed: Credential = { id: random(16), key: random(32), name: "我的浏览器" };
-  constructor(public target: RelayTarget, public credential: Credential, public temporary: boolean, private store: CredentialStore, private report: (text: string, reset?: boolean) => void, deviceName = "我的浏览器") { this.proposed.name = deviceName; void this.connect(); }
+  proposed: Credential = { id: random(16), key: random(32), name: "My Browser" };
+  constructor(public target: RelayTarget, public credential: Credential, public temporary: boolean, private store: CredentialStore, private report: (text: string, reset?: boolean) => void, deviceName = "My Browser") { this.proposed.name = deviceName; void this.connect(); }
   async connect() {
-    try { await (wasm ??= init()); } catch { wasm = undefined; this.fail("无法加载加密组件，请重新打开远程连接", true); return; }
+    try { await (wasm ??= init()); } catch { wasm = undefined; this.fail("Could not load the encryption component. Reopen the remote connection.", true); return; }
     if (this.stopped) return;
-    if (this.temporary && (this.credential.expires || 0) <= Date.now() / 1000) { this.fail("配对码已过期，请从远端 Mac 重新生成。", true); return; }
-    this.report(this.temporary ? "正在申请配对" : "正在连接远端 Mac");
+    if (this.temporary && (this.credential.expires || 0) <= Date.now() / 1000) { this.fail("The pairing code expired. Create a new one on the remote Mac.", true); return; }
+    this.report(this.temporary ? "Requesting pairing" : "Connecting to the remote Mac");
     const ws = new WebSocket(`${this.target.relay.replace(/^https:/, "wss:").replace(/^http:/, "ws:")}/relay/view/${this.target.host}`);
     ws.binaryType = "arraybuffer"; this.socket = ws;
     const cipher = new Channel(true, decode(this.credential.key), `bca-relay-v1/${this.target.host}/${this.credential.id}`); this.cipher = cipher;
@@ -116,7 +115,7 @@ export class RemoteChannel {
     ws.onmessage = async event => {
       if (this.socket !== ws) return;
       try {
-        if (typeof event.data === "string") { this.report("暂时无法连接远端 Mac，请确认它已经联网并启动 BC Agents。"); return; }
+        if (typeof event.data === "string") { this.report("Can't reach the remote Mac right now. Make sure it is online and BC Agents is running."); return; }
         const wasReady = cipher.ready();
         const clear = cipher.read(new Uint8Array(event.data));
         if (!wasReady) {
@@ -124,11 +123,11 @@ export class RemoteChannel {
           return;
         }
         const value = JSON.parse(new TextDecoder().decode(clear));
-        if (value.type === "pair_pending") this.report("等待远端 Mac 批准此设备");
+        if (value.type === "pair_pending") this.report("Waiting for the remote Mac to approve this device");
         else if (value.type === "paired") {
           this.credential = this.proposed; this.temporary = false;
           this.socket = null; ws.close();
-          try { await this.store.save(this.credential); } catch { this.fail("无法保存配对，请重新连接", true); return; }
+          try { await this.store.save(this.credential); } catch { this.fail("Could not save the pairing. Connect again.", true); return; }
           if (!this.stopped) void this.connect();
         } else if (value.type === "authenticated") {
           this.supportsSessionCreate = Array.isArray(value.capabilities) && value.capabilities.includes("session_create");
@@ -137,30 +136,30 @@ export class RemoteChannel {
           const request = this.requests.get(value.id);
           if (request) {
             const joined = joinAgentPart(this.listParts.get(value.id), value);
-            if (!joined) { this.listParts.delete(value.id); this.requests.delete(value.id); request.reject(new Error("远端会话列表不完整，请重试")); }
+            if (!joined) { this.listParts.delete(value.id); this.requests.delete(value.id); request.reject(new Error("The remote conversation list was incomplete. Try again.")); }
             else if (joined.done) { this.listParts.delete(value.id); this.requests.delete(value.id); request.resolve(joined.agents); }
             else this.listParts.set(value.id, joined);
           }
         } else if (value.type === "catalog" || value.type === "created") {
-          if (value.type === "created" && typeof value.name !== "string") throw new Error("无效的新会话");
+          if (value.type === "created" && typeof value.name !== "string") throw new Error("Invalid new conversation");
           this.requests.get(value.id)?.resolve(value.type === "catalog" ? value.catalog : value.name); this.requests.delete(value.id);
         } else if (value.type === "request_error") {
-          this.requests.get(value.id)?.reject(new RequestRejected(String(value.message || "远端请求失败"))); this.requests.delete(value.id); this.listParts.delete(value.id);
+          this.requests.get(value.id)?.reject(new RequestRejected(String(value.message || "The remote request failed"))); this.requests.delete(value.id); this.listParts.delete(value.id);
         } else if (value.type === "terminal") {
           const data = value.binary ? Uint8Array.from(atob(value.binary), b => b.charCodeAt(0)).buffer : value.text;
           this.terminal?.onmessage?.(new MessageEvent("message", { data }));
         } else if (value.type === "terminal_close") this.terminal?.disconnected();
         else if (value.type === "revoked") {
-          try { await this.store.remove(); } catch { this.fail("此设备已被撤销；请忘记此 Mac 后重新配对。", true); return; }
-          this.fail("此设备已被撤销，请重新配对。", true);
+          try { await this.store.remove(); } catch { this.fail("This device was revoked. Forget this Mac, then pair again.", true); return; }
+          this.fail("This device was revoked. Pair again.", true);
         }
-      } catch { this.fail("加密连接验证失败，请重新连接或配对。", true); }
+      } catch { this.fail("The encrypted connection failed verification. Connect or pair again.", true); }
     };
     ws.onclose = () => {
       cipher.free(); if (this.socket !== ws) return;
       this.socket = null; this.cipher = null; this.authorized = false; this.supportsSessionCreate = false; this.terminal?.disconnected();
-      this.requests.forEach(r => r.reject(new Error("连接已中断"))); this.requests.clear(); this.listParts.clear();
-      if (!this.stopped) { this.report("重新连接远端 Mac"); this.timer = window.setTimeout(() => void this.connect(), this.retry); this.retry = Math.min(10000, this.retry * 2); }
+      this.requests.forEach(r => r.reject(new Error("The connection was lost"))); this.requests.clear(); this.listParts.clear();
+      if (!this.stopped) { this.report("Reconnecting to the remote Mac"); this.timer = window.setTimeout(() => void this.connect(), this.retry); this.retry = Math.min(10000, this.retry * 2); }
     };
   }
   fail(text: string, stop: boolean) {
@@ -181,7 +180,7 @@ export class RemoteChannel {
     return { ready, cancel: () => { const i = this.waiters.indexOf(waiter); if (i >= 0) this.waiters.splice(i, 1); } };
   }
   send(value: unknown) {
-    if (!this.socket || this.socket.readyState !== WebSocket.OPEN || !this.cipher?.ready()) throw new Error("连接未就绪");
+    if (!this.socket || this.socket.readyState !== WebSocket.OPEN || !this.cipher?.ready()) throw new Error("The connection is not ready");
     this.socket.send(this.cipher.write(new TextEncoder().encode(JSON.stringify(value))));
   }
   open(name: string): TerminalSocket { return new CloudTerminal(this, name); }
@@ -196,7 +195,7 @@ export class RemoteChannel {
         settled = true; clearTimeout(timer); wait.cancel(); this.requests.delete(id); this.listParts.delete(id);
         if (error) reject(error); else resolve(value!);
       };
-      const timer = setTimeout(() => settle(new Error("远端响应超时")), REQUEST_TIMEOUT_MS);
+      const timer = setTimeout(() => settle(new Error("The remote did not answer in time")), REQUEST_TIMEOUT_MS);
       wait.ready.then(() => {
         if (settled) return;
         this.requests.set(id, {resolve: value => settle(null, value), reject: error => settle(error)});
@@ -206,11 +205,11 @@ export class RemoteChannel {
   }
   private async sessionRequest(op: "catalog" | "create", fields: Record<string, string>) {
     await this.ready();
-    if (!this.supportsSessionCreate) throw new Error("请更新远端BC Agents以使用远程新建会话");
+    if (!this.supportsSessionCreate) throw new Error("Update BC Agents on the remote Mac to create conversations remotely");
     const id = ++this.sequence;
     return new Promise<any>((resolve, reject) => {
       let sent = false;
-      const timer = window.setTimeout(() => {this.requests.delete(id); fail(new Error("远端响应超时"));}, 15000);
+      const timer = window.setTimeout(() => {this.requests.delete(id); fail(new Error("The remote did not answer in time"));}, 15000);
       const fail = (error: Error) => {
         clearTimeout(timer);
         reject(op === "create" && sent && !(error instanceof RequestRejected) ? new CreationUnconfirmed() : error);

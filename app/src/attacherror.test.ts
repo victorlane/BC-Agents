@@ -1,14 +1,9 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { attachErrorText, MAX_NOTICES, shellWord, withNotice, workbenchOnlyText } from "./attacherror";
-import { setChinese } from "./i18n";
-
-afterEach(() => setChinese(true));
 
 describe("attachErrorText", () => {
-  it("says which conversation lost its session, in either language, instead of tmux's text", () => {
+  it("says which conversation lost its session instead of tmux's text", () => {
     const raw = "\"/opt/homebrew/bin/tmux\" 失败: can't find session: antigravity-2026-11";
-    expect(attachErrorText("antigravity-2026-11", raw)).toBe("「antigravity-2026-11」的终端会话不在了。它若已结束，在侧栏里恢复它。");
-    setChinese(false);
     const english = attachErrorText("antigravity-2026-11", raw);
     expect(english).toBe("antigravity-2026-11: its terminal session is gone. If it has ended, resume it from the sidebar.");
     expect(english).not.toMatch(/[一-鿿]/);
@@ -23,13 +18,12 @@ describe("attachErrorText", () => {
 
 describe("workbenchOnlyText", () => {
   const raw = (o: object) => `workbench-only:${JSON.stringify(o)}`;
-  it("says how to reach the workbench with its own tmux, and to end the shell from inside it, in either language", () => {
+  it("says how to reach the workbench with its own tmux, and to end the shell from inside it", () => {
     expect(workbenchOnlyText("boom")).toBeNull();
     const bundled = "/Users/me/Applications/BC Agents.app/Contents/Resources/bin/tmux";
-    const zh = workbenchOnlyText(raw({ name: "sh-proj", socket: "bca-app", tmux: bundled }))!;
-    expect(zh).toContain(`'${bundled}' -L bca-app attach -t '=bca'`);
-    expect(zh).not.toContain("act close");
-    setChinese(false);
+    const text = workbenchOnlyText(raw({ name: "sh-proj", socket: "bca-app", tmux: bundled }))!;
+    expect(text).toContain(`'${bundled}' -L bca-app attach -t '=bca'`);
+    expect(text).not.toContain("act close");
     const spaced = "/Users/me/My Apps/BC Agents.app/Contents/Resources/bin/tmux";
     expect(attachErrorText("sh-proj", raw({ name: "sh-proj", socket: "review desk", tmux: spaced }))).toBe(
       "sh-proj is still in the terminal workbench. It runs the system's own shell, whose identity BC Agents can't read, so BC Agents won't move it here or close it for you. Run '/Users/me/My Apps/BC Agents.app/Contents/Resources/bin/tmux' -L 'review desk' attach -t '=bca' in a terminal to open the workbench and find that shell to keep using it; to end it, type exit in it.",

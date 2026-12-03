@@ -4,7 +4,7 @@ import { addPickedFolder, dropPickedFolder, findAgent, getPickedFolders, getPinn
 
 const agent = (name: string): AgentView => ({
   name, kind: "codex", cwd: "/w", dir_name: "w", branch: null, title: name, status: "needs_reply",
-  status_since: 100, last_message: "改好了。", waiting_for: null,
+  status_since: 100, last_message: "Fixed.", waiting_for: null,
 } as AgentView);
 
 describe("which conversation counts as seen", () => {
@@ -19,7 +19,7 @@ describe("which conversation counts as seen", () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it("a panel passed through while another opens keeps its 在等你 row", () => {
+  it("a panel passed through while another opens keeps its Waiting for you row", () => {
     // Opening 'a' restores the task's layout, whose front panel was 'b', then brings 'a' forward (Eddie 11-22).
     setActiveAgent("b");
     setActiveAgent("a");
@@ -33,7 +33,7 @@ describe("which conversation counts as seen", () => {
     expect(getWaitingList()).toEqual([]);
   });
 
-  it("标为未读 brings a seen reply back, and it stays unread while it is still in front", () => {
+  it("Mark as Unread brings a seen reply back, and it stays unread while it is still in front", () => {
     setActiveAgent("b");
     vi.advanceTimersByTime(5000);
     expect(findAgent("b")?.mark).toBe("parked");

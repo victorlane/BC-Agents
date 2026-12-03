@@ -1,5 +1,4 @@
 import type { BotId, BotProfile, ResidentBot } from "./api";
-import { tr } from "./i18n";
 import { residentPortrait } from "./botportraits";
 import { catPortrait } from "./catart";
 import { catOptions, randomAppearance, type CatAppearance } from "./cattraits";
@@ -7,7 +6,7 @@ import { getClis, splitAgents } from "./models";
 import { agentDropdown, closeNewPopover, present } from "./newpopover";
 import "./botpicker.css";
 
-/** A built-in resident role (项目经理, 每日分析): it can be taken off 我的 Bot and put back, never edited. */
+/** A built-in resident role (Project Manager, Daily Analysis): it can be taken off My Bots and put back, never edited. */
 export interface PickerRole {
   id: string;
   name: string;
@@ -46,14 +45,14 @@ function button(text: string, className = "btn"): HTMLButtonElement {
   return element;
 }
 
-/** Choose what is on 我的 Bot: join or remove a companion or role, or edit a cat while keeping its conversation.
- *  `adding` opens on 添加 Bot. */
+/** Choose what is on My Bots: join or remove a companion or role, or edit a cat while keeping its conversation.
+ *  `adding` opens on Add Bots. */
 export function showBotPicker(anchor: HTMLElement, bots: readonly ResidentBot[], builtIn: readonly PickerRole[],
   actions: BotPickerActions, adding = false): void {
   const pop = document.createElement("div");
   pop.className = "popup bot-picker";
   pop.setAttribute("role", "dialog");
-  pop.setAttribute("aria-label", tr("我的 Bot", "My Bots"));
+  pop.setAttribute("aria-label", "My Bots");
   pop.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !event.isComposing) anchor.focus();
   });
@@ -101,7 +100,7 @@ export function showBotPicker(anchor: HTMLElement, bots: readonly ResidentBot[],
     form.className = "cat-editor";
     const toolbar = document.createElement("div");
     toolbar.className = "cat-editor-toolbar";
-    const back = button(tr("返回", "Back"), "bot-picker-tab");
+    const back = button("Back", "bot-picker-tab");
     back.addEventListener("click", () => {
       draft = null;
       error = "";
@@ -110,11 +109,11 @@ export function showBotPicker(anchor: HTMLElement, bots: readonly ResidentBot[],
     });
     const title = document.createElement("span");
     title.className = "cat-editor-title";
-    title.textContent = tr(`${current.profile.name}的设置`, `${current.profile.name} Settings`);
+    title.textContent = `${current.profile.name} Settings`;
     toolbar.append(back, title);
     const portrait = document.createElement("img");
     portrait.className = "cat-editor-portrait";
-    portrait.alt = current.fixedPortrait ? tr(`${current.profile.name}的头像`, `${current.profile.name}'s portrait`) : tr("猫咪外观", "Cat appearance");
+    portrait.alt = current.fixedPortrait ? `${current.profile.name}'s portrait` : "Cat appearance";
     portrait.draggable = false;
     if (current.fixedPortrait) portrait.src = current.fixedPortrait;
     const hero = document.createElement("div");
@@ -123,7 +122,7 @@ export function showBotPicker(anchor: HTMLElement, bots: readonly ResidentBot[],
     fields.className = "cat-editor-fields";
     const nameLabel = document.createElement("label");
     nameLabel.className = "cat-editor-field";
-    nameLabel.append(tr("名字", "Name"));
+    nameLabel.append("Name");
     const name = document.createElement("input");
     name.type = "text";
     name.name = "cat-name";
@@ -135,7 +134,7 @@ export function showBotPicker(anchor: HTMLElement, bots: readonly ResidentBot[],
     nameLabel.append(name);
     const purposeLabel = document.createElement("label");
     purposeLabel.className = "cat-editor-field";
-    purposeLabel.append(tr("职责", "Role"));
+    purposeLabel.append("Role");
     const purpose = document.createElement("textarea");
     purpose.name = "cat-purpose";
     purpose.value = current.profile.purpose;
@@ -146,7 +145,7 @@ export function showBotPicker(anchor: HTMLElement, bots: readonly ResidentBot[],
     purposeLabel.append(purpose);
     const agentLabel = document.createElement("div");
     agentLabel.className = "cat-editor-field";
-    agentLabel.append(tr("使用的 agent", "Agent"));
+    agentLabel.append("Agent");
     const agents = splitAgents(getClis()).installed.filter((spec) => spec.kind !== "terminal");
     agentLabel.append(agentDropdown(agents, current.kind, (picked) => { current.kind = picked; }));
     fields.append(nameLabel, purposeLabel, agentLabel);
@@ -161,8 +160,8 @@ export function showBotPicker(anchor: HTMLElement, bots: readonly ResidentBot[],
       const options = document.createElement("div");
       options.className = "cat-editor-options";
       const choices: { key: keyof CatAppearance; label: string }[] = [
-        { key: "coat", label: tr("毛色", "Coat") }, { key: "ears", label: tr("耳朵", "Ears") },
-        { key: "tail", label: tr("尾巴", "Tail") }, { key: "eyes", label: tr("眼睛", "Eyes") },
+        { key: "coat", label: "Coat" }, { key: "ears", label: "Ears" },
+        { key: "tail", label: "Tail" }, { key: "eyes", label: "Eyes" },
       ];
       const updateOptions = () => {
         options.querySelectorAll<HTMLButtonElement>("button[data-trait]").forEach((choice) => {
@@ -202,7 +201,7 @@ export function showBotPicker(anchor: HTMLElement, bots: readonly ResidentBot[],
         options.append(group);
       }
       updateOptions();
-      const random = button(tr("随机搭配", "Randomize"), "bot-picker-tab");
+      const random = button("Randomize", "bot-picker-tab");
       random.addEventListener("click", () => {
         Object.assign(appearance, randomAppearance(appearance));
         updateOptions();
@@ -211,14 +210,14 @@ export function showBotPicker(anchor: HTMLElement, bots: readonly ResidentBot[],
       form.append(options);
       footer.append(random);
     }
-    const cancel = button(tr("取消", "Cancel"), "bot-picker-tab");
+    const cancel = button("Cancel", "bot-picker-tab");
     cancel.addEventListener("click", () => back.click());
-    const save = button(current.joined ? tr("保存", "Save") : tr("加入", "Add"));
+    const save = button(current.joined ? "Save" : "Add");
     save.type = "submit";
     save.classList.add("cat-editor-save");
     footer.append(cancel, save);
     if (current.joined) {
-      const chat = button(tr("打开对话", "Open Conversation"), "btn bot-picker-action");
+      const chat = button("Open Conversation", "btn bot-picker-action");
       chat.type = "button";
       chat.addEventListener("click", () => {
         localStorage.setItem(botKindKey(current.id), current.kind);
@@ -230,8 +229,8 @@ export function showBotPicker(anchor: HTMLElement, bots: readonly ResidentBot[],
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       if (busy) return;
-      name.setCustomValidity(name.value.trim().length === 0 || [...name.value.trim()].length > 24 ? tr("名字需要 1–24 个字", "Name must be 1–24 characters") : "");
-      purpose.setCustomValidity(purpose.value.trim().length === 0 || [...purpose.value.trim()].length > 160 ? tr("职责需要 1–160 个字", "Role must be 1–160 characters") : "");
+      name.setCustomValidity(name.value.trim().length === 0 || [...name.value.trim()].length > 24 ? "Name must be 1–24 characters" : "");
+      purpose.setCustomValidity(purpose.value.trim().length === 0 || [...purpose.value.trim()].length > 160 ? "Role must be 1–160 characters" : "");
       if (!form.reportValidity()) return;
       current.profile.name = name.value.trim();
       current.profile.purpose = purpose.value.trim();
@@ -239,7 +238,7 @@ export function showBotPicker(anchor: HTMLElement, bots: readonly ResidentBot[],
       error = "";
       showError();
       pop.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLTextAreaElement>("button, input, textarea").forEach((control) => { control.disabled = true; });
-      save.textContent = current.joined ? tr("保存中…", "Saving…") : tr("加入中…", "Adding…");
+      save.textContent = current.joined ? "Saving…" : "Adding…";
       try {
         roster = await actions.save(current.id, current.profile);
         localStorage.setItem(botKindKey(current.id), current.kind);
@@ -262,7 +261,7 @@ export function showBotPicker(anchor: HTMLElement, bots: readonly ResidentBot[],
 
   const render = () => {
     tabs.replaceChildren();
-    for (const [title, joined] of [[tr("我的 Bot", "My Bots"), true], [tr("添加 Bot", "Add Bots"), false]] as const) {
+    for (const [title, joined] of [["My Bots", true], ["Add Bots", false]] as const) {
       const tab = button(title, "bot-picker-tab");
       tab.setAttribute("aria-pressed", String(showingJoined === joined));
       tab.disabled = busy;
@@ -286,7 +285,7 @@ export function showBotPicker(anchor: HTMLElement, bots: readonly ResidentBot[],
     if (!showingJoined && visible.length > 0) {
       const create = document.createElement("div");
       create.className = "bot-picker-create";
-      const random = button(tr("随机动物", "Random Animal"));
+      const random = button("Random Animal");
       random.disabled = busy;
       random.addEventListener("click", () => begin(visible[Math.floor(Math.random() * visible.length)]));
       create.append(random);
@@ -313,16 +312,16 @@ export function showBotPicker(anchor: HTMLElement, bots: readonly ResidentBot[],
       description.append(name, purpose);
       const controls = document.createElement("div");
       controls.className = "bot-picker-row-actions";
-      const toggle = button(role.joined ? tr("移除", "Remove") : tr("加入", "Add"), role.joined ? "bot-picker-tab" : "btn bot-picker-action");
+      const toggle = button(role.joined ? "Remove" : "Add", role.joined ? "bot-picker-tab" : "btn bot-picker-action");
       toggle.disabled = busy;
-      toggle.setAttribute("aria-label", role.joined ? tr(`移除${role.name}`, `Remove ${role.name}`) : tr(`加入${role.name}`, `Add ${role.name}`));
+      toggle.setAttribute("aria-label", role.joined ? `Remove ${role.name}` : `Add ${role.name}`);
       toggle.addEventListener("click", () => {
         roles = actions.setRole(role.id, !role.joined);
         render();
       });
       controls.append(toggle);
       if (role.joined) {
-        const chat = button(tr("打开对话", "Open Conversation"), "btn bot-picker-action");
+        const chat = button("Open Conversation", "btn bot-picker-action");
         chat.disabled = busy;
         chat.addEventListener("click", () => {
           closeNewPopover();
@@ -336,8 +335,8 @@ export function showBotPicker(anchor: HTMLElement, bots: readonly ResidentBot[],
     if (showingJoined && visible.length === 0 && visibleRoles.length === 0) {
       const empty = document.createElement("p");
       empty.className = "bot-picker-empty";
-      empty.textContent = tr("还没有 Bot", "No Bots yet");
-      const add = button(tr("添加 Bot", "Add Bots"));
+      empty.textContent = "No Bots yet";
+      const add = button("Add Bots");
       add.addEventListener("click", () => {
         showingJoined = false;
         render();
@@ -348,7 +347,7 @@ export function showBotPicker(anchor: HTMLElement, bots: readonly ResidentBot[],
     if (!showingJoined && visible.length === 0 && visibleRoles.length === 0) {
       const empty = document.createElement("p");
       empty.className = "bot-picker-empty";
-      empty.textContent = tr("暂时没有可添加的 Bot", "No Bots to add right now");
+      empty.textContent = "No Bots to add right now";
       list.append(empty);
     }
     for (const bot of visible) {
@@ -370,11 +369,11 @@ export function showBotPicker(anchor: HTMLElement, bots: readonly ResidentBot[],
       description.append(name, purpose);
       const controls = document.createElement("div");
       controls.className = "bot-picker-row-actions";
-      const edit = button(bot.joined ? tr("编辑", "Edit") : tr("自定义", "Customize"), "bot-picker-tab");
+      const edit = button(bot.joined ? "Edit" : "Customize", "bot-picker-tab");
       edit.disabled = busy;
-      edit.setAttribute("aria-label", bot.joined ? tr(`编辑${bot.name}`, `Edit ${bot.name}`) : tr(`自定义${bot.name}`, `Customize ${bot.name}`));
+      edit.setAttribute("aria-label", bot.joined ? `Edit ${bot.name}` : `Customize ${bot.name}`);
       edit.addEventListener("click", () => begin(bot));
-      const action = button(bot.joined ? tr("打开对话", "Open Conversation") : tr("加入", "Add"), "btn bot-picker-action");
+      const action = button(bot.joined ? "Open Conversation" : "Add", "btn bot-picker-action");
       action.disabled = busy;
       if (bot.joined) {
         action.addEventListener("click", () => open(bot.id));
@@ -399,9 +398,9 @@ export function showBotPicker(anchor: HTMLElement, bots: readonly ResidentBot[],
       }
       controls.append(edit);
       if (bot.joined) {
-        const remove = button(tr("移除", "Remove"), "bot-picker-tab");
+        const remove = button("Remove", "bot-picker-tab");
         remove.disabled = busy;
-        remove.setAttribute("aria-label", tr(`移除${bot.name}`, `Remove ${bot.name}`));
+        remove.setAttribute("aria-label", `Remove ${bot.name}`);
         remove.addEventListener("click", async () => {
           if (busy) return;
           busy = true;

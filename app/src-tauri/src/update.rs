@@ -64,16 +64,15 @@ fn bundle_of(exe: &Path) -> Option<PathBuf> {
     (macos.file_name()? == "MacOS" && contents.file_name()? == "Contents" && app.extension()? == "app").then(|| app.to_path_buf())
 }
 
-/// Why this copy cannot update itself, as (Chinese, English).
-fn unsupported(exe: &Path) -> Option<(&'static str, &'static str)> {
+/// Why this copy cannot update itself.
+fn unsupported(exe: &Path) -> Option<&'static str> {
     if bundle_of(exe).is_none() {
-        return Some(("开发版不检查更新：只有打包好的 BC Agents.app 能更新自己。", "Development builds do not check for updates; only a packaged BC Agents.app can update itself."));
+        return Some("Development builds do not check for updates; only a packaged BC Agents.app can update itself.");
     }
     if exe.to_string_lossy().contains("/AppTranslocation/") {
-        return Some((
-            "macOS 正从一个只读的临时位置运行 BC Agents，没法原地更新。先退出 BC Agents，把 BC Agents.app 移到「应用程序」或 ~/Applications，再打开。",
+        return Some(
             "macOS is running BC Agents from a read-only temporary location, so it cannot update in place. Quit BC Agents, move BC Agents.app to Applications or ~/Applications, then open it again.",
-        ));
+        );
     }
     None
 }
@@ -116,7 +115,6 @@ pub struct Pending(Mutex<Option<Update>>);
 
 #[tauri::command]
 pub async fn update_check(app: AppHandle, cfg: State<'_, Config>, pending: State<'_, Pending>, manual: bool) -> Result<Check, String> {
-    let zh = crate::ui_chinese();
     let current = app.package_info().version.to_string();
     let mut check = Check { status: "skipped", current, ..Default::default() };
     let now = now_secs();
@@ -124,19 +122,16 @@ pub async fn update_check(app: AppHandle, cfg: State<'_, Config>, pending: State
         return Ok(check);
     }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    if let Some((cn, en)) = unsupported(&exe) {
+    if let Some(reason) = unsupported(&exe) {
         if manual {
             check.status = "unsupported";
-            check.message = Some(if zh { cn } else { en }.into());
+            check.message = Some(reason.into());
         }
         return Ok(check);
     }
     // Recorded before asking, so a launch without network does not retry on every start.
     let _ = crate::config::write_atomic(&cfg.home.join("update-check.json"), &json!({ "checked_at": now }).to_string());
-    let found = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| {
-        let e = e.to_string();
-        if zh { format!("检查更新失败：{e}") } else { format!("Could not check for updates: {e}") }
-    })?;
+    let found = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| format!("Could not check for updates: {e}"))?;
     match found {
         Some(update) => {
             check.status = "available";
@@ -170,7 +165,7 @@ pub async fn update_install(app: AppHandle, pending: State<'_, Pending>) -> Resu
         || { let _ = installing.emit("update-progress", json!({ "phase": "install" })); },
     ).await;
     if let Err(e) = result {
-        // Kept so 「更新并重启」 can be tried again without another check.
+        // Kept so Update and Restart can be tried again without another check.
         *pending.0.lock().unwrap() = Some(update);
         return Err(e.to_string());
     }
@@ -212,7 +207,6 @@ exec /usr/bin/open -n "$@""#;
 pub async fn computer_helper_sync(cfg: State<'_, Config>) -> Result<Option<String>, String> {
     let cli = cfg.bca_bin.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let zh = crate::ui_chinese();
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let Some(bundled) = bundle_of(&exe).map(|b| b.join("Contents/Resources/helpers").join(HELPER)) else { return Ok(None) };
         let installed = installed_helper();
@@ -223,20 +217,17 @@ pub async fn computer_helper_sync(cfg: State<'_, Config>) -> Result<Option<Strin
             }
             Ok(Some(Replaced { backup, new_signature: true })) => {
                 eprintln!("bca-app: moved {} to the Developer ID signature (previous copy in {})", installed.display(), backup.display());
-                Ok(Some(if zh {
-                    "电脑操作组件已换成 Apple 公证过的新签名，macOS 会把它当成新程序：下次用电脑操作时，请在「系统设置 → 隐私与安全性」里给 BC Agents Computer Use 重新打开「辅助功能」和「屏幕录制」（列表里旧的那一项可以先用“−”删掉）。只需这一次，以后更新都会保留。".into()
-                } else {
-                    "The Computer Use helper now carries Apple's notarized signature, so macOS treats it as a new app: the next time you use Computer Use, turn Accessibility and Screen Recording back on for BC Agents Computer Use in System Settings → Privacy & Security (remove the old entry with − first). This happens once; later updates keep them.".into()
-                }))
+                Ok(Some(
+                    "The Computer Use helper now carries Apple's notarized signature, so macOS treats it as a new app: the next time you use Computer Use, turn Accessibility and Screen Recording back on for BC Agents Computer Use in System Settings → Privacy & Security (remove the old entry with − first). This happens once; later updates keep them.".into(),
+                ))
             }
             Ok(None) => Ok(None),
             Err(e) => {
                 eprintln!("bca-app: Computer Use helper not updated: {e}");
-                Ok(Some(if zh {
-                    format!("电脑操作组件没能跟着 BC Agents 一起更新（{e}）。可以从同版本下载包手动替换 {}，步骤见包内 INSTALL 说明。", installed.display())
-                } else {
-                    format!("The Computer Use helper was not updated with BC Agents ({e}). Replace {} from the same version's download package; see INSTALL in the package.", installed.display())
-                }))
+                Ok(Some(format!(
+                    "The Computer Use helper was not updated with BC Agents ({e}). Replace {} from the same version's download package; see INSTALL in the package.",
+                    installed.display()
+                )))
             }
         }
     }).await.map_err(|e| e.to_string())?

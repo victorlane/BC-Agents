@@ -35,7 +35,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let cfg = Config { home: dir.clone(), socket: "s".into(), bca_bin: "bca".into(), user_statusline: None };
         assert_eq!(load(&cfg).unwrap(), None);
-        let seen: Seen = [("claude-中文-1".to_string(), 1762430000)].into();
+        let seen: Seen = [("claude-abc-1".to_string(), 1762430000)].into();
         save(&cfg, &seen).unwrap();
         assert_eq!(load(&cfg).unwrap(), Some(seen));
         std::fs::write(dir.join("seen.json"), "{oops").unwrap();

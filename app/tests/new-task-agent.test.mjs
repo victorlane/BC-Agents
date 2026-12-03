@@ -50,7 +50,7 @@ it.skipIf(!connector)("keeps the clicked agent through task creation and the nex
       await toggle.click();
       await page.getByRole("option", { name: label, exact: true }).click();
       expect(await toggle.innerText()).toBe(label);
-      await page.getByRole("button", { name: "建立", exact: true }).click();
+      await page.getByRole("button", { name: "Create", exact: true }).click();
       expect(await page.locator("output").textContent()).toBe(kind);
       await page.locator("#new").click();
       expect(await toggle.innerText()).toBe(label);

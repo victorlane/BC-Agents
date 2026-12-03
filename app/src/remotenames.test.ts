@@ -23,7 +23,7 @@ describe("names of paired remote Macs", () => {
   });
 
   it("stays within the stored length", () => {
-    const long = "加".repeat(80);
+    const long = "x".repeat(80);
     const name = pairingName(long, "Remote Mac", [mac(long, "a".repeat(32))], {relay, host: "b".repeat(32)});
     expect(Array.from(name).length).toBe(80);
     expect(name.endsWith(" 2")).toBe(true);
