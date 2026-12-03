@@ -45,7 +45,7 @@ fn start_with(name: &str, exposure: Option<Value>) -> Gateway {
     if let Some(exposure) = exposure {
         std::fs::write(remote.join("exposure.json"), exposure.to_string()).unwrap();
     }
-    let child = Command::new(env!("CARGO_BIN_EXE_bca-remote"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_bca-remote"))
         .args(["serve", "--port", "0", "--web-root", home.join("web").to_str().unwrap()])
         .env("BCA_REMOTE_HOME", &remote)
         .env("HOME", &home)
@@ -58,7 +58,12 @@ fn start_with(name: &str, exposure: Option<Value>) -> Gateway {
     let service = remote.join("service.json");
     let end = Instant::now() + Duration::from_secs(15);
     while !service.exists() {
-        assert!(Instant::now() < end, "the gateway did not start");
+        if Instant::now() >= end {
+            // Not left running after the test fails.
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("the gateway did not start");
+        }
         std::thread::sleep(Duration::from_millis(50));
     }
     let port = serde_json::from_slice::<Value>(&std::fs::read(&service).unwrap()).unwrap()["port"].as_u64().unwrap() as u16;
