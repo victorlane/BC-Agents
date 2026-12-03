@@ -1,3 +1,5 @@
+// Windows serves no tailnet socket (see server::serve_tailnet), so the tailnet-only parts go unused there.
+#![cfg_attr(windows, allow(dead_code))]
 use axum::{
     Json, Router,
     extract::{
@@ -559,20 +561,7 @@ pub async fn serve(port: u16, web: PathBuf, code: String) -> super::Result<()> {
         .route("/internal/stop", post(stop))
         .route("/{*path}", get(static_asset));
     let app = routes.clone().layer(middleware::from_fn(secure_headers)).with_state(g.clone());
-    let tailnet = if g.exposure.mode == super::tailnet::Mode::Tailnet {
-        let socket = super::tailnet::socket_path(&super::home());
-        let _ = std::fs::remove_file(&socket);
-        let unix = tokio::net::UnixListener::bind(&socket).map_err(|e| e.to_string())?;
-        // Only this user may connect; Serve runs as this user (macOS app) or as root (Linux).
-        std::fs::set_permissions(&socket, std::os::unix::fs::PermissionsExt::from_mode(0o600)).map_err(|e| e.to_string())?;
-        let gated = tailnet_routes(routes, g.clone());
-        let mut stop = shutdown.subscribe();
-        Some(tokio::spawn(async move {
-            let _ = axum::serve(unix, gated).with_graceful_shutdown(async move { let _ = stop.changed().await; }).await;
-        }))
-    } else {
-        None
-    };
+    let tailnet = serve_tailnet(routes, g.clone(), &shutdown)?;
     let publisher = tokio::spawn(super::network::run(g, shutdown.subscribe()));
     let service = super::Service {
         pid: std::process::id(),
@@ -594,6 +583,35 @@ pub async fn serve(port: u16, web: PathBuf, code: String) -> super::Result<()> {
     }
     let _ = std::fs::remove_file(super::home().join("service.json"));
     result.map_err(|e| e.to_string())
+}
+
+/// Tailnet exposure: Tailscale Serve proxies to a Unix socket only this user can open.
+#[cfg(unix)]
+fn serve_tailnet(routes: Router<Arc<Gateway>>, g: Arc<Gateway>, shutdown: &watch::Sender<bool>) -> super::Result<Option<tokio::task::JoinHandle<()>>> {
+    Ok(if g.exposure.mode == super::tailnet::Mode::Tailnet {
+        let socket = super::tailnet::socket_path(&super::home());
+        let _ = std::fs::remove_file(&socket);
+        let unix = tokio::net::UnixListener::bind(&socket).map_err(|e| e.to_string())?;
+        // Only this user may connect; Serve runs as this user (macOS app) or as root (Linux).
+        std::fs::set_permissions(&socket, std::os::unix::fs::PermissionsExt::from_mode(0o600)).map_err(|e| e.to_string())?;
+        let gated = tailnet_routes(routes, g.clone());
+        let mut stop = shutdown.subscribe();
+        Some(tokio::spawn(async move {
+            let _ = axum::serve(unix, gated).with_graceful_shutdown(async move { let _ = stop.changed().await; }).await;
+        }))
+    } else {
+        None
+    })
+}
+
+/// Windows: Tailscale Serve cannot proxy to a Unix socket here, so tailnet exposure is not offered; the relay and
+/// the local network work as on a Mac.
+#[cfg(windows)]
+fn serve_tailnet(_routes: Router<Arc<Gateway>>, g: Arc<Gateway>, _shutdown: &watch::Sender<bool>) -> super::Result<Option<tokio::task::JoinHandle<()>>> {
+    if g.exposure.mode == super::tailnet::Mode::Tailnet {
+        return Err("Tailnet exposure is not available on Windows; use bca remote expose lan or off, or the relay.".into());
+    }
+    Ok(None)
 }
 
 async fn network_get(State(g): State<Arc<Gateway>>, headers: HeaderMap) -> Response {

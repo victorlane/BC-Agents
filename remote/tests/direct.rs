@@ -119,6 +119,7 @@ async fn another_host_id_or_an_unknown_device_gets_nothing() {
     assert_eq!(binary(&mut socket).await, None, "an unpaired device is closed on");
 }
 
+#[cfg(unix)]
 /// One HTTP request over the tailnet socket, as Tailscale Serve would send it.
 fn through_serve(socket: &Path, login: &str, body: &Value) -> (u16, String) {
     use std::io::{Read, Write};
@@ -136,6 +137,7 @@ fn through_serve(socket: &Path, login: &str, body: &Value) -> (u16, String) {
     (status, response.split_once("\r\n\r\n").map(|(_, b)| b.to_string()).unwrap_or_default())
 }
 
+#[cfg(unix)]
 /// One GET over the tailnet socket, as Tailscale Serve would send it.
 fn state_through_serve(socket: &Path, login: &str, device: &str) -> String {
     use std::io::{Read, Write};
@@ -164,6 +166,8 @@ async fn ask(ws: &mut (impl SinkExt<Message> + StreamExt<Item = Result<Message, 
     serde_json::from_slice(&cipher.read(&binary(ws).await.unwrap()).unwrap()).unwrap()
 }
 
+// Tailscale Serve reaches the gateway over a Unix socket, which Windows does not serve.
+#[cfg(unix)]
 #[tokio::test]
 async fn a_tailnet_request_waits_for_a_person_on_an_approved_device() {
     let exposure = json!({"mode": "tailnet", "owners": ["me@example.com"], "dns_name": "mac.ts.net", "https_port": 443});
@@ -258,6 +262,8 @@ async fn checkpoints_are_listed_sent_in_parts_and_pulled_whole() {
     assert!(String::from_utf8_lossy(&pull().stdout).contains("Up to date"));
 }
 
+// The gateway runs in tailnet mode, which needs the Unix socket Windows does not serve.
+#[cfg(unix)]
 #[test]
 fn pairing_by_address_waits_for_approval_then_saves_the_machine() {
     let exposure = json!({"mode": "tailnet", "owners": ["me@example.com"], "dns_name": "mac.ts.net", "https_port": 443});

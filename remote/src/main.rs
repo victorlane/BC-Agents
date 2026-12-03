@@ -10,10 +10,9 @@ mod session_creation;
 mod tailnet;
 
 use serde::{Deserialize, Serialize};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddrV4, TcpStream};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -36,15 +35,26 @@ fn home() -> PathBuf {
     std::env::var_os("BCA_REMOTE_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
-            PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".bca/remote")
+            bca::platform::home_dir().join(".bca/remote")
         })
 }
 
 /// Resolves on Ctrl-C (SIGINT) or SIGTERM, which is how launchd (`launchctl bootout`) and Docker stop a
 /// service: both get the same clean shutdown.
 async fn stop_signal() {
+    #[cfg(unix)]
     let terminate = async {
         match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(_) => std::future::pending().await,
+        }
+    };
+    // Windows has no SIGTERM: `bca remote stop` goes through /internal/stop, and a console sends Ctrl-Break.
+    #[cfg(windows)]
+    let terminate = async {
+        match tokio::signal::windows::ctrl_break() {
             Ok(mut signal) => {
                 signal.recv().await;
             }
@@ -66,29 +76,44 @@ fn block_on(service: impl std::future::Future<Output = Result<()>>) -> Result<()
     result
 }
 
+/// Unix: owner-only (0700). Windows: it lives in the user's profile, whose ACL already keeps other users out.
 fn private_dir(path: &Path) -> Result<()> {
     fs::create_dir_all(path).map_err(|e| e.to_string())?;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// `OpenOptions` for a file only its owner may read: 0600 on Unix; on Windows the profile's ACL does that.
+fn private_options() -> OpenOptions {
+    #[allow(unused_mut)]
+    let mut options = OpenOptions::new();
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options
 }
 
 fn private_write(path: &Path, content: &[u8]) -> Result<()> {
-    let mut file = OpenOptions::new()
+    let mut file = private_options()
         .write(true)
         .create(true)
         .truncate(true)
-        .mode(0o600)
         .open(path)
         .map_err(|e| e.to_string())?;
-    file.set_permissions(fs::Permissions::from_mode(0o600))
-        .map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
+    }
     file.write_all(content).map_err(|e| e.to_string())
 }
 
 fn random_key() -> Result<String> {
     let mut bytes = [0; 16];
-    File::open("/dev/urandom")
-        .and_then(|mut f| f.read_exact(&mut bytes))
-        .map_err(|e| e.to_string())?;
+    bca::platform::random_bytes(&mut bytes).map_err(|e| e.to_string())?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
@@ -350,10 +375,9 @@ fn run() -> Result<()> {
             }
             let (port, web) = options(&args[1..])?;
             private_dir(&home())?;
-            let log = OpenOptions::new()
+            let log = private_options()
                 .append(true)
                 .create(true)
-                .mode(0o600)
                 .open(home().join("server.log"))
                 .map_err(|e| e.to_string())?;
             let mut command = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
@@ -363,9 +387,19 @@ fn run() -> Result<()> {
                 .stdin(Stdio::null())
                 .stdout(log.try_clone().map_err(|e| e.to_string())?)
                 .stderr(log);
-            use std::os::unix::process::CommandExt;
+            // Its own process group (Unix), or detached from this console (Windows), so closing the terminal
+            // that started it does not stop it.
+            #[cfg(unix)]
+            std::os::unix::process::CommandExt::process_group(&mut command, 0);
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                const DETACHED_PROCESS: u32 = 0x0000_0008;
+                const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
+            }
             let mut child = command
-                .process_group(0)
                 .spawn()
                 .map_err(|e| e.to_string())?;
             let end = Instant::now() + Duration::from_secs(10);
@@ -404,6 +438,7 @@ fn run() -> Result<()> {
 fn main() -> std::process::ExitCode {
     // WebSocket TLS needs an explicit provider, even without other TLS clients.
     let _ = rustls::crypto::ring::default_provider().install_default();
+    bca::platform::ensure_home();
     match run() {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {

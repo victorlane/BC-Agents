@@ -1,3 +1,5 @@
+// Windows serves no tailnet socket (see server::serve_tailnet), so the tailnet-only parts go unused there.
+#![cfg_attr(windows, allow(dead_code))]
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -290,11 +292,9 @@ impl Store {
         if pending.expires <= now() {
             return Err("The request expired".into());
         }
-        use std::os::unix::fs::OpenOptionsExt;
-        fs::OpenOptions::new()
+        crate::private_options()
             .write(true)
             .create_new(true)
-            .mode(0o600)
             .open(self.path.join(format!("used-{}", pending.pairing)))
             .map_err(|_| "The pairing code was already used")?;
         self.write(

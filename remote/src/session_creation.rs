@@ -2,7 +2,6 @@
 use serde::{Deserialize, Serialize};
 use bca::{agent, app_session, app_statusline, tmux::Tmux};
 use std::collections::BTreeSet;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -66,9 +65,20 @@ fn projects(home: &Path, agent_dirs: impl Iterator<Item = String>) -> super::Res
     }).collect())
 }
 
+/// Whether `command` is an executable on the PATH. Windows has no execute bit: there it is `command` with one of
+/// the PATHEXT endings (npm installs agent CLIs as `.cmd`).
 fn installed(command: &str) -> bool {
     std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).any(|dir| {
-        std::fs::metadata(dir.join(command)).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::metadata(dir.join(command)).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        }
+        #[cfg(windows)]
+        {
+            let exts = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
+            exts.split(';').filter(|e| !e.is_empty()).any(|ext| dir.join(format!("{command}{}", ext.to_ascii_lowercase())).is_file())
+        }
     })
 }
 

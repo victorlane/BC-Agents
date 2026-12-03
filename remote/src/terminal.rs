@@ -2,9 +2,7 @@
 
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use std::{
-    fs::File,
     io::{Read, Write},
-    os::fd::BorrowedFd,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -24,7 +22,7 @@ pub enum Output {
 }
 pub struct Terminal {
     master: Box<dyn MasterPty + Send>,
-    writer: Arc<Mutex<File>>,
+    writer: Arc<Mutex<Box<dyn Write + Send>>>,
     killer: Box<dyn ChildKiller + Send + Sync>,
 }
 
@@ -59,14 +57,7 @@ pub fn open(target: Target) -> super::Result<(Terminal, mpsc::Receiver<Output>)>
     drop(pair.slave);
     let opened = (|| {
         let reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
-        // portable-pty's take_writer() sends EOF on Drop; that can quit the original agent.
-        let fd = pair.master.as_raw_fd().ok_or("The PTY has no file descriptor")?;
-        let writer = File::from(
-            unsafe { BorrowedFd::borrow_raw(fd) }
-                .try_clone_to_owned()
-                .map_err(|e| e.to_string())?,
-        );
-        super::Result::Ok((reader, writer))
+        super::Result::Ok((reader, pty_writer(pair.master.as_ref())?))
     })();
     let (mut reader, writer) = match opened {
         Ok(opened) => opened,
@@ -98,6 +89,23 @@ pub fn open(target: Target) -> super::Result<(Terminal, mpsc::Receiver<Output>)>
         let _ = tx.blocking_send(Output::Exit);
     });
     Ok((terminal, rx))
+}
+
+/// A writer to the PTY. Unix: a copy of its descriptor, as portable-pty's take_writer() sends EOF on Drop, which
+/// can quit the original agent. Windows (ConPTY): take_writer() closes only the input pipe of the `tmux attach`
+/// client this view started, so it is used as is.
+#[cfg(unix)]
+fn pty_writer(master: &(dyn MasterPty + Send)) -> super::Result<Box<dyn Write + Send>> {
+    use std::os::fd::BorrowedFd;
+    let fd = master.as_raw_fd().ok_or("The PTY has no file descriptor")?;
+    // SAFETY: `fd` is the open master of this PTY, alive for this call; the copy owns its own descriptor.
+    let owned = unsafe { BorrowedFd::borrow_raw(fd) }.try_clone_to_owned().map_err(|e| e.to_string())?;
+    Ok(Box::new(std::fs::File::from(owned)))
+}
+
+#[cfg(windows)]
+fn pty_writer(master: &(dyn MasterPty + Send)) -> super::Result<Box<dyn Write + Send>> {
+    master.take_writer().map_err(|e| e.to_string())
 }
 
 fn unconfirmed(e: impl std::fmt::Display) -> String {

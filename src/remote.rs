@@ -11,18 +11,22 @@ use std::process::Command;
 /// in the app this CLI belongs to (`Resources/bin/bca` next to `Resources/remote/bca-remote`); the app in
 /// `~/Applications`.
 fn candidates(env: Option<PathBuf>, home: &Path, exe: Option<&Path>) -> Vec<PathBuf> {
+    let file = format!("bca-remote{}", std::env::consts::EXE_SUFFIX);
     let mut found: Vec<PathBuf> = env.into_iter().collect();
-    found.push(home.join(".bca/remote/bin/bca-remote"));
+    found.push(home.join(".bca/remote/bin").join(&file));
+    // Windows: `<install dir>\bin\bca.exe` next to `<install dir>\remote\bca-remote.exe`, the same layout.
     if let Some(resources) = exe.and_then(Path::parent).and_then(Path::parent) {
-        found.push(resources.join("remote/bca-remote"));
+        found.push(resources.join("remote").join(&file));
     }
-    found.push(home.join("Applications/BC Agents.app/Contents/Resources/remote/bca-remote"));
+    if cfg!(target_os = "macos") {
+        found.push(home.join("Applications/BC Agents.app/Contents/Resources/remote/bca-remote"));
+    }
     found
 }
 
 pub fn run(args: &[String]) -> Res<()> {
     crate::bridge::default_to_app();
-    let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    let home = crate::platform::home_dir();
     // The real path: a `bca` on PATH is often a symlink to the one inside the app.
     let exe = crate::commands::bca_exe().ok();
     let binary = match std::env::var_os("BCA_REMOTE_BIN").map(PathBuf::from) {
@@ -34,7 +38,7 @@ pub fn run(args: &[String]) -> Res<()> {
         None => match candidates(None, &home, exe.as_deref()).into_iter().find(|p| p.is_file()) {
             Some(found) => found,
             None => {
-                return Err("The remote gateway was not found. Use the release BC Agents.app (it carries one), or run bash scripts/install-remote.sh in the BC Agents source."
+                return Err("The remote gateway was not found. Use the release BC Agents app (it carries one), or run bash scripts/install-remote.sh in the BC Agents source."
                 .into());
             }
         },

@@ -161,7 +161,7 @@ BC Agents provides no public hosted account and collects no telemetry. State, ta
 
 ## Known issues
 
-- macOS (Apple Silicon) is the most used platform. Windows runs on psmux: sessions, hooks, the sidebar and the desktop app work; notifications, drag and drop, lid mode, Computer Use, the remote gateway and per-process memory use are macOS-only for now, and the in-app updater installs macOS builds only.
+- macOS (Apple Silicon) is the most used platform. Windows runs on psmux: sessions, hooks, the sidebar and the desktop app work; the installer carries the remote gateway (`bca-remote.exe`), so Machines and the relay work, but tailnet exposure (`bca remote expose tailnet`) does not; notifications, drag and drop, lid mode, Computer Use and per-process memory use are macOS-only for now, and the in-app updater installs macOS builds only.
 - On Windows each agent's status lives on its psmux window (psmux has no pane-scoped user options), so in the terminal workbench the sidebar pane shows the status of the agent beside it.
 - Expired Kimi Code credentials prevent quota refreshes. BC Agents keeps the last result until running Kimi refreshes its login.
 - Phone access from outside the machine requires a separately configured private network.
