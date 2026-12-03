@@ -18,8 +18,6 @@ The app is signed with Apple's Developer ID and notarized by Apple, so macOS ask
 
 Download, copy to `~/Applications`, open, tick your projects and press Start: four steps to your first conversation. No Rust or tmux needed (the app carries its own tmux), and no need to install or sign in to an agent first: most agents install from the first-run screen; Claude and Codex can sign in from the first screen; other agents follow their own setup (StepFun and Qwen need an API key first, see the [StepFun](STEPFUN.md) and [Qwen](QWEN.md) guides).
 
-<!-- cli-step: optional (the app in the linked release carries its CLI; scripts/release/check-docs.py checks this against the release tag) -->
-
 ### Option A: let your AI install it
 
 Paste this into Claude Code or Codex:
@@ -77,15 +75,14 @@ export PATH="$HOME/.cargo/bin:$PATH"
 <details>
 <summary>Build from source (developers)</summary>
 
-Requires Rust and Node 20.19 or 22.12+.
+Requires Rust and Xcode (the UI's Metal shaders need its compiler).
 
 ```bash
 brew install tmux
-git clone https://github.com/victorlane/BC-Agents && cd bca
+git clone https://github.com/victorlane/BC-Agents && cd BC-Agents
 cargo install --path .
-cd app && npm install
-npm run build:desktop -- --debug
-# Open the app path printed by the build log in the managed .noindex cache
+cargo run --release -p bca-ui --bin bc-agents
+# Or a bundle: bash scripts/release/package-native-mac.sh writes dist/BC Agents.app
 ```
 
 </details>
@@ -146,14 +143,12 @@ Issues and pull requests are welcome.
 
 ## Development
 
-To check a macOS bundle against its companion CLI before opening it, run `"/path/to/BC Agents.app/Contents/MacOS/bca-app" --source-version` and `/path/to/bca version`. The two commands print the same fingerprint when their shared Rust source matches.
-
 ```bash
 cargo test && cargo clippy -- -D warnings           # CLI and hooks
 cargo build --release && bash scripts/smoke.sh       # smoke test: own socket, temp folder, fake agents
-cd app && npm test && npm run build                  # frontend tests and type check
-cd app/src-tauri && cargo test                       # app backend
-cd app && npm run tauri dev                          # dev mode
+cargo test -p bca-app-core -p bca-term               # native app logic
+cargo run -p bca-ui --bin bc-agents                  # dev mode
+cd remote/client && npm ci && npm run build && npm test   # remote web client
 ```
 
 Set `BCA_APP_HOME` and `BCA_APP_SOCKET` while developing so test data stays apart from the agents you are using.

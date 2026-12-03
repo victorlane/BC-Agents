@@ -61,7 +61,8 @@ The computer must be on, online and awake; while it sleeps you cannot connect. U
 ```sh
 cargo build --bin bca
 cargo build --manifest-path remote/Cargo.toml
-npm --prefix app run build:remote
+npm --prefix remote/client ci && npm --prefix remote/client run build
+npm --prefix remote/client test
 node remote/tests/acceptance.cjs
 ```
 

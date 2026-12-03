@@ -2,7 +2,8 @@
 set -euo pipefail
 project_root=$(cd "$(dirname "$0")/.." && pwd)
 if [ "$(uname -s)" != Darwin ]; then echo 'Package on a Mac of the target architecture.' >&2; exit 1; fi
-npm --prefix "$project_root/app" run build:remote
+if [ ! -d "$project_root/remote/client/node_modules" ]; then npm --prefix "$project_root/remote/client" ci; fi
+npm --prefix "$project_root/remote/client" run build
 cargo build --locked --release --manifest-path "$project_root/remote/Cargo.toml"
 cargo build --locked --release --manifest-path "$project_root/Cargo.toml" --bin bca --target-dir "$project_root/remote/target"
 mkdir -p "$project_root/target/remote-distribution"

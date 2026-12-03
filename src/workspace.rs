@@ -404,13 +404,11 @@ fn destination(cwd: &Path, raw: &str) -> Res<PathBuf> {
     }
     let trees = worktrees(cwd)?;
     for tree in trees {
-        for output in ["target", "app/src-tauri/target"] {
-            if resolved.starts_with(Path::new(&tree.path).join(output)) {
-                return Err(
-                    "A source workspace cannot go inside the build folder of an existing worktree; pick a separate folder next to the project."
-                    .into(),
-                );
-            }
+        if resolved.starts_with(Path::new(&tree.path).join("target")) {
+            return Err(
+                "A source workspace cannot go inside the build folder of an existing worktree; pick a separate folder next to the project."
+                .into(),
+            );
         }
     }
     Ok(resolved)

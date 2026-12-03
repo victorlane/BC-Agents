@@ -32,7 +32,7 @@ Several agents can change the same repository at once without overwriting each o
 
 ```sh
 # Each change starts in its own worktree. A scope that overlaps an unfinished workspace prints a warning.
-bca workspace create search-fix ../search-fix-wt --base main --goal 'Fix search jumps' --scope app/src/search.ts
+bca workspace create search-fix ../search-fix-wt --base main --goal 'Fix search jumps' --scope crates/bca-app-core/src/search.rs
 # User-visible notes go in this branch's own file instead of CHANGELOG.md, so branches never conflict there.
 echo '- Search results jump to the right line.' > changelog.d/bca-search-fix.md
 # After committing and self-checking:

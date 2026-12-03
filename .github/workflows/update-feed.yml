@@ -1,19 +1,20 @@
 name: update-feed
 
-# The app checks one fixed URL for updates (tauri.conf.json plugins.updater.endpoints):
-#   https://github.com/victorlane/BC-Agents/releases/download/update-feed-preview/latest.json
+# The native app checks one fixed URL for updates (bca_app_core::update::FEED_URL):
+#   https://github.com/victorlane/BC-Agents/releases/download/update-feed-preview/latest-native.json
 # Releases are drafts until someone publishes them, and drafts cannot be downloaded, so the feed only moves when a
-# release is published: this copies that release's latest.json (from release.yml) onto the fixed
+# release is published: this copies that release's latest-native.json (from release-native.yml) onto the fixed
 # `update-feed-preview` pre-release, with the release's own notes and date. Run it by hand to re-point the feed,
 # e.g. back to an earlier release (with force) if a release has to be withdrawn. Without force it fails rather than
-# move the feed to an older release (scripts/release/update-manifest.py, tested by test_update_manifest.py).
+# move the feed to an older release (scripts/release/native-manifest.py, tested by test_native_manifest.py).
+# The latest.json the old Tauri app read stays on the feed as it is; nothing publishes it any more.
 on:
   release:
     types: [published]
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Published release whose update the app should offer, e.g. remote-v0.4.4-preview.1'
+        description: 'Published release whose update the app should offer, e.g. native-v0.4.16'
         required: true
       force:
         description: 'Also when the feed already offers a newer version'
@@ -44,66 +45,38 @@ jobs:
       - name: Put the release's update on the feed
         run: |
           case "$TAG" in
-            remote-v*) ;;
-            native-v*)
-              # The native app's manifest (release-native.yml, scripts/release/native-manifest.py).
-              work=$(mktemp -d)
-              gh release view "$TAG" --json body,publishedAt,assets,isDraft > "$work/release.json"
-              if ! python3 -c 'import json,sys; sys.exit(not any(a["name"] == "latest-native.json" for a in json.load(open(sys.argv[1]))["assets"]))' "$work/release.json"; then
-                echo "$TAG has no latest-native.json (built without the updater key); feed unchanged."
-                exit 0
-              fi
-              gh release download "$TAG" -p latest-native.json -D "$work/release"
-              if ! gh release view "$FEED" >/dev/null 2>&1; then
-                gh release create "$FEED" --prerelease --target "$GITHUB_SHA" --title "Update feed (preview channel)"                   --notes "Not a download. BC Agents' in-app updaters read latest.json and latest-native.json here. Maintained by .github/workflows/update-feed.yml."
-              fi
-              current=()
-              if gh release view "$FEED" --json assets --jq '.assets[].name' | grep -qx latest-native.json; then
-                gh release download "$FEED" -p latest-native.json -D "$work/feed"
-                current=(--current "$work/feed/latest-native.json")
-              fi
-              force=()
-              if [ "$FORCE" = true ]; then force=(--force); fi
-              status=0
-              python3 scripts/release/native-manifest.py feed --manifest "$work/release/latest-native.json"                 --release "$work/release.json" "${current[@]}" "${force[@]}" --out "$work/latest-native.json" || status=$?
-              if [ "$status" = 3 ]; then
-                echo "::error::Feed unchanged: it offers a newer native release than $TAG. Run this workflow by hand with force to replace it."
-                exit 1
-              fi
-              [ "$status" = 0 ] || exit "$status"
-              gh release upload "$FEED" "$work/latest-native.json" --clobber
-              exit 0 ;;
-            *) echo "$TAG is not a BC Agents release; feed unchanged."; exit 0;; esac
+            native-v*) ;;
+            *) echo "$TAG is not a native BC Agents release; feed unchanged."; exit 0;;
+          esac
           work=$(mktemp -d)
           gh release view "$TAG" --json body,publishedAt,assets,isDraft > "$work/release.json"
-          if ! python3 -c 'import json,sys; sys.exit(not any(a["name"] == "latest.json" for a in json.load(open(sys.argv[1]))["assets"]))' "$work/release.json"; then
-            echo "$TAG has no latest.json (built without the updater key); feed unchanged."
+          if ! python3 -c 'import json,sys; sys.exit(not any(a["name"] == "latest-native.json" for a in json.load(open(sys.argv[1]))["assets"]))' "$work/release.json"; then
+            echo "$TAG has no latest-native.json (built without the updater key); feed unchanged."
             exit 0
           fi
-          gh release download "$TAG" -p latest.json -D "$work/release"
+          gh release download "$TAG" -p latest-native.json -D "$work/release"
           if ! gh release view "$FEED" >/dev/null 2>&1; then
             gh release create "$FEED" --prerelease --target "$GITHUB_SHA" --title "Update feed (preview channel)" \
-              --notes "Not a download. BC Agents' in-app updater reads latest.json here; it names the newest published preview. Maintained by .github/workflows/update-feed.yml."
+              --notes "Not a download. BC Agents' in-app updater reads latest-native.json here. Maintained by .github/workflows/update-feed.yml."
           fi
-          # The downgrade check needs what the feed offers now: a feed without latest.json is a first feed, but a
-          # failed listing or download stops here instead of skipping the check.
+          # The downgrade check needs what the feed offers now: a feed without latest-native.json is a first feed,
+          # but a failed listing or download stops here instead of skipping the check.
           feed_assets=$(gh release view "$FEED" --json assets --jq '.assets[].name')
           current=()
-          if grep -qx latest.json <<<"$feed_assets"; then
-            gh release download "$FEED" -p latest.json -D "$work/feed"
-            current=(--current "$work/feed/latest.json")
+          if grep -qx latest-native.json <<<"$feed_assets"; then
+            gh release download "$FEED" -p latest-native.json -D "$work/feed"
+            current=(--current "$work/feed/latest-native.json")
           else
-            echo "$FEED has no latest.json yet; no downgrade check."
+            echo "$FEED has no latest-native.json yet; no downgrade check."
           fi
           force=()
           if [ "$FORCE" = true ]; then force=(--force); fi
           status=0
-          python3 scripts/release/update-manifest.py feed --tag "$TAG" --manifest "$work/release/latest.json" \
-            --release "$work/release.json" "${current[@]}" "${force[@]}" --out "$work/latest.json" || status=$?
+          python3 scripts/release/native-manifest.py feed --manifest "$work/release/latest-native.json" \
+            --release "$work/release.json" "${current[@]}" "${force[@]}" --out "$work/latest-native.json" || status=$?
           if [ "$status" = 3 ]; then
-            echo "::error::Feed unchanged: it offers a newer release than $TAG, or one it cannot compare (reason above). To replace it on purpose, run this workflow by hand with force."
+            echo "::error::Feed unchanged: it offers a newer native release than $TAG. Run this workflow by hand with force to replace it."
             exit 1
           fi
           [ "$status" = 0 ] || exit "$status"
-          gh release upload "$FEED" "$work/latest.json" --clobber
-          gh release download "$FEED" -p latest.json -O - | python3 -c 'import json,sys; m=json.load(sys.stdin); print("feed now offers", m["version"], m["platforms"]["darwin-aarch64"]["url"])'
+          gh release upload "$FEED" "$work/latest-native.json" --clobber

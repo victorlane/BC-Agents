@@ -38,7 +38,7 @@ Every existing agent's launch and resume commands have verbatim unit tests; movi
 - **Writing each agent's hook config**: `commands::write_claude_hooks` still branches on kind (Claude/CodeBuddy settings files, Kimi and Antigravity edit the user's own config, opencode/Pi write into `BCA_HOME`). It could branch on the `hooks` column instead.
 - **Hook guard**: the `hook::foreign_caller` list (antigravity, stepfun, qwen, opencode, pi) could become a table column.
 - **Status display special cases**: Antigravity and Codex handling in `Agent::effective_status` and `initial_tab_status`.
-- **App side**: `AGENTS` in `app/src/models.ts`, the marks in `vendoricons.ts`, and `KIND_NAMES`/`MARKED` in `sidebar.ts` are still hand-written lists; they could take names and order from `clis_detect`. Model list probing is in `app/src-tauri/src/models.rs`.
+- **App side**: `kind_label` in `crates/bca-ui/src/model.rs` is still a hand-written list; it could take names and order from `clis_detect`. Model list probing is in `crates/bca-app-core/src/models.rs`.
 - **Limits, usage, autopilot, transcript search, guide injection**: only implemented for a few agents such as Claude/Codex/Kimi; unrelated to the table.
 
 ## opencode (`opencode-ai`, verified on 1.19.6)

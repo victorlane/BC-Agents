@@ -15,6 +15,6 @@ toml = "1.2"
 
 [workspace]
 members = [".", "crates/bca-term", "crates/bca-app-core", "crates/bca-ui"]
-# Built on their own: the Tauri app (kept until the native UI reaches parity) and the remote gateway.
-exclude = ["app/src-tauri", "remote", "remote/crypto"]
+# Built on their own: the remote gateway and its WASM crypto.
+exclude = ["remote", "remote/crypto"]
 resolver = "3"

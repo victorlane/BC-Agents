@@ -6,7 +6,8 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use std::sync::Arc;
 
-/// The bundle identifier the notifications go out under when not running from a bundle (`tauri.conf.json`).
+/// The bundle identifier the notifications go out under when not running from a bundle (`CFBundleIdentifier` in
+/// `scripts/release/package-native-mac.sh`).
 pub const IDENTIFIER: &str = "eu.bmlabs.bcagents";
 
 /// Called with the agent's name when its notification is clicked, or with a message when one failed to show.
@@ -155,7 +156,7 @@ mod mac {
         lock(&REGISTRY)
     }
 
-    /// Outside an app bundle (`tauri dev`, the bare release binary) macOS may give no notification centre, or one
+    /// Outside an app bundle (`cargo run`, the bare release binary) macOS may give no notification centre, or one
     /// that answers nil. The generated bindings assume non-nil and panic, which took the whole app down (11-23).
     #[allow(deprecated)]
     fn center() -> Option<objc2::rc::Retained<objc2_foundation::NSUserNotificationCenter>> {

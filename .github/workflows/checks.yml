@@ -26,10 +26,9 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: python3 tests/test_autopilot.py
-      # The update feed's ordering and downgrade guard (update-feed.yml runs update-manifest.py).
-      - run: python3 scripts/release/test_update_manifest.py
-      # Package links: relink-docs.py (run by package.sh and package-remote-mac.sh).
+      # Package links: relink-docs.py (run by package-remote-mac.sh).
       - run: python3 scripts/release/test_relink_docs.py
+      # The update feed's manifest and downgrade guard (update-feed.yml runs native-manifest.py).
       - run: python3 scripts/release/test_native_manifest.py
 
   # Pull requests test the CLI on Linux: GitHub's macOS runners are often unavailable for 15 minutes and the run is
@@ -59,24 +58,18 @@ jobs:
       - run: brew install tmux
       - run: cargo test --locked
 
-  # Windows: the CLI's platform layer and the desktop app's Rust side. Session tests that drive tmux with fake sh
-  # agents are Unix-only (`cfg(unix)`); on Windows sessions run on psmux.
+  # Windows: the CLI's platform layer. Session tests that drive tmux with fake sh agents are Unix-only (`cfg(unix)`);
+  # on Windows sessions run on psmux. The native app's Windows build is the `native` job.
   windows:
-    name: Windows (cargo test + app check)
+    name: Windows (cargo test)
     if: github.event_name != 'schedule'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: |
-            .
-            app/src-tauri
       - run: cargo test --locked --lib platform
       - run: cargo check --locked --all-targets
-      - run: cargo check --locked
-        working-directory: app/src-tauri
 
   # The native app (crates/bca-ui, gpui): its logic crate's tests and a full build on both desktop systems.
   native:
@@ -93,13 +86,14 @@ jobs:
       - run: cargo test --locked -p bca-app-core -p bca-term
       - run: cargo build --locked -p bca-ui
 
-  app:
-    name: Desktop frontend (test + build)
+  # The phone/browser page bca-remote serves (remote/client).
+  remote-client:
+    name: Remote web client (test + build)
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: app
+        working-directory: remote/client
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: rustup toolchain install stable --profile minimal && rustup default stable
@@ -110,17 +104,15 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: remote/crypto
-      # The remote channel imports a WASM crypto module built from remote/crypto.
-      - run: bash scripts/build-remote-crypto.sh
-        working-directory: .
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: app/package-lock.json
+          cache-dependency-path: remote/client/package-lock.json
       - run: npm ci
-      - run: npm test
+      # The build first builds the WASM crypto module (remote/crypto) the channel imports, which the tests need too.
       - run: npm run build
+      - run: npm test
 
   web:
     name: bca web runtime (real headless Chromium)
@@ -142,13 +134,5 @@ jobs:
           node test/ci-connector.cjs serve &
           for i in $(seq 1 30); do nc -z 127.0.0.1 9339 && break; sleep 1; done
       - run: npm test
-        env:
-          BCA_TEST_CONNECTOR: ${{ github.workspace }}/web/test/ci-connector.cjs
-      - name: Exercise the desktop update card in the shared browser
-        working-directory: app
-        run: |
-          npm ci
-          # One file at a time: both start Vite in app/ and share its dependency cache.
-          npm test -- --no-file-parallelism tests/update-card.test.mjs tests/sidebar-resize.test.mjs tests/preview-sandbox.test.mjs
         env:
           BCA_TEST_CONNECTOR: ${{ github.workspace }}/web/test/ci-connector.cjs

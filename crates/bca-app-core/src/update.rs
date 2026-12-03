@@ -1,6 +1,6 @@
 //! Self-updates for the native app (bca-ui), without Tauri's updater plugin.
 //!
-//! The feed is `latest-native.json` on the fixed `update-feed-preview` release, next to the Tauri app's
+//! The feed is `latest-native.json` on the fixed `update-feed-preview` release, next to the retired Tauri app's
 //! `latest.json` (the two apps never read each other's manifest). `release-native.yml` attaches one to every draft
 //! and `update-feed.yml` copies it to the feed when the draft is published. Shape:
 //!
@@ -20,7 +20,8 @@ use std::time::Duration;
 
 /// The release feed the native app reads; `BCA_UPDATE_ENDPOINT` replaces it (tests).
 pub const FEED_URL: &str = "https://github.com/victorlane/BC-Agents/releases/download/update-feed-preview/latest-native.json";
-/// `~/.tauri/bc-agents.key.pub`, as base64 of the minisign public key file (tauri.conf.json `plugins.updater.pubkey`).
+/// `~/.tauri/bc-agents.key.pub`, as base64 of the minisign public key file (the retired Tauri app's updater pubkey).
+/// The package scripts sign with its private half (`TAURI_SIGNING_PRIVATE_KEY`, docs/RELEASING.md).
 const PUBKEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEE1RDI3RjFBQ0NGREI1ODAKUldTQXRmM01Hbi9TcFZXMUhvcGJjNHpNU2VENHZraWxkUXVEc21wNGtlYVg5T2FmRHV0ZG8yanIK";
 /// This build's version: the workspace version every crate shares.
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");

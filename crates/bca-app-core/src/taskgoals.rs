@@ -162,7 +162,7 @@ pub fn unassign_note(path: &str, item: &str, to: &str) -> String {
 }
 
 /// A checklist line (`- [ ] …`, `* [x] …`) split into whether it is ticked and the byte offset where its text
-/// starts. Matches the page's own rule in `app/src/progress.ts`, so the nth item here is the nth row there.
+/// starts. Matches the Progress page's own rule, so the nth item here is the nth row there.
 fn item(line: &str) -> Option<(bool, usize)> {
     let rest = line.trim_start();
     let rest = rest.strip_prefix(['-', '*', '+'])?.strip_prefix(' ')?;
