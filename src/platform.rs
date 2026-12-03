@@ -508,6 +508,11 @@ mod win {
     unsafe extern "system" {
         fn ShellExecuteW(hwnd: *mut c_void, op: *const u16, file: *const u16, params: *const u16, dir: *const u16, show: i32) -> isize;
     }
+    #[link(name = "ole32")]
+    unsafe extern "system" {
+        fn CoInitializeEx(reserved: *mut c_void, coinit: u32) -> i32;
+        fn CoUninitialize();
+    }
 
     fn wide(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -562,10 +567,31 @@ mod win {
         result
     }
 
+    /// ShellExecute on a thread of its own, set up as the shell wants it (COM single-threaded, OLE1 DDE off). On the
+    /// app's UI thread it pumps window messages while the default app starts, which re-enters the window's handler
+    /// in the middle of a frame and brought the app down (a panic, 0xc0000409); a shell extension that needs COM can
+    /// also fail or hang there. The UI waits for the answer, which comes as soon as the app is launched.
     pub fn shell_open(target: &str, verb: Option<&str>) -> Result<(), String> {
+        let (target, verb) = (target.to_string(), verb.map(str::to_string));
+        std::thread::Builder::new()
+            .name("shell-open".into())
+            .spawn(move || shell_open_here(&target, verb.as_deref()))
+            .map_err(|e| e.to_string())?
+            .join()
+            .unwrap_or_else(|_| Err("opening it failed".into()))
+    }
+
+    fn shell_open_here(target: &str, verb: Option<&str>) -> Result<(), String> {
         const SW_SHOWNORMAL: i32 = 1;
-        let file = wide(target);
+        const COINIT_APARTMENTTHREADED: u32 = 0x2;
+        const COINIT_DISABLE_OLE1DDE: u32 = 0x4;
+        // Explorer's own form: backslashes (a forward-slash path is refused by some handlers).
+        let local = !target.contains("://");
+        let target = if local { target.replace('/', "\\") } else { target.to_string() };
+        let file = wide(&target);
         let op = verb.map(wide);
+        // SAFETY: a fresh thread; balanced by CoUninitialize below when it succeeded (S_OK or S_FALSE).
+        let com = unsafe { CoInitializeEx(std::ptr::null_mut(), COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) } >= 0;
         // SAFETY: all strings are NUL-terminated and live for the call.
         let code = unsafe {
             ShellExecuteW(
@@ -577,6 +603,10 @@ mod win {
                 SW_SHOWNORMAL,
             )
         };
+        if com {
+            // SAFETY: paired with the successful CoInitializeEx above.
+            unsafe { CoUninitialize() };
+        }
         // Values above 32 mean success; 31 is "no app is associated with this file type".
         match code {
             c if c > 32 => Ok(()),
