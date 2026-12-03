@@ -239,6 +239,100 @@ pub fn expose(home: &Path, remote: &Path, mode: &str) -> Result<String, String> 
     remote_cli(home, remote, &["expose", mode])
 }
 
+/// Where checkpoints pulled from other machines are kept: `<home>/fleet/checkpoints/<host>/<conversation>/`.
+pub fn checkpoints_dir(home: &Path) -> PathBuf {
+    home.join("fleet").join("checkpoints")
+}
+
+/// Copies `mac`'s newer checkpoints into this computer's folder for it.
+pub fn pull_checkpoints(home: &Path, remote: &Path, mac: &RemoteMac) -> Result<String, String> {
+    let into = checkpoints_dir(home).join(&mac.host);
+    std::fs::create_dir_all(&into).map_err(|e| e.to_string())?;
+    remote_cli(home, remote, &["checkpoint-pull", &into.to_string_lossy(), "--mac-id", &mac.host])
+}
+
+/// How often the machines' checkpoints are pulled, matching how often they are taken.
+const SYNC_EVERY: Duration = Duration::from_secs(120);
+
+/// Pulls every joined machine's checkpoints now and then every two minutes, in a thread of its own, so they are here
+/// when a machine goes away. A machine that does not answer is skipped until the next round.
+pub fn spawn_sync(home: PathBuf) {
+    std::thread::Builder::new()
+        .name("bca fleet sync".into())
+        .spawn(move || loop {
+            if let (Some(remote), Ok(macs)) = (remote_bin(), crate::remote::load(&home.join(crate::remote::MACS_FILE))) {
+                for mac in &macs {
+                    let _ = pull_checkpoints(&home, &remote, mac);
+                }
+            }
+            std::thread::sleep(SYNC_EVERY);
+        })
+        .ok();
+}
+
+/// A conversation that can continue on this computer: its machine and its newest checkpoint here.
+#[derive(Clone, Debug)]
+pub struct Resumable {
+    pub host: String,
+    pub machine: String,
+    pub meta: bca::checkpoint::Meta,
+    pub dir: PathBuf,
+}
+
+/// The pulled checkpoints, newest first, with their machine's name.
+pub fn resumable(home: &Path) -> Vec<Resumable> {
+    let names: std::collections::HashMap<String, String> =
+        crate::remote::load(&home.join(crate::remote::MACS_FILE)).unwrap_or_default().into_iter().map(|m| (m.host, m.name)).collect();
+    let mut found: Vec<Resumable> = std::fs::read_dir(checkpoints_dir(home))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .flat_map(|host| {
+            let host_id = host.file_name().to_string_lossy().into_owned();
+            std::fs::read_dir(host.path()).into_iter().flatten().flatten().map(move |c| (host_id.clone(), c.path()))
+        })
+        .filter_map(|(host, dir)| {
+            let meta = serde_json::from_slice(&std::fs::read(dir.join("meta.json")).ok()?).ok()?;
+            Some(Resumable { machine: names.get(&host).cloned().unwrap_or_else(|| host.clone()), host, meta, dir })
+        })
+        .collect();
+    found.sort_by(|a, b| b.meta.created.cmp(&a.meta.created));
+    found
+}
+
+/// `origin` as one string per repository: scheme, user, `.git` and the `:`/`/` difference of SSH and HTTPS left out.
+pub fn normalize_origin(origin: &str) -> String {
+    let s = origin.trim().trim_end_matches('/').trim_end_matches(".git");
+    let s = s.split_once("://").map_or(s, |(_, rest)| rest);
+    let s = s.split_once('@').map_or(s, |(_, rest)| rest);
+    s.replacen(':', "/", 1).to_lowercase()
+}
+
+/// A checkout of `origin` on this computer, among the projects BC Agents knows (`tasks.json`).
+pub fn local_checkout(home: &Path, origin: &str) -> Option<PathBuf> {
+    let wanted = normalize_origin(origin);
+    let tasks: Value = serde_json::from_slice(&std::fs::read(home.join("tasks.json")).ok()?).ok()?;
+    let projects: std::collections::BTreeSet<String> =
+        tasks["tasks"].as_array()?.iter().filter_map(|t| t["project"].as_str().map(str::to_string)).collect();
+    projects.into_iter().map(PathBuf::from).find(|project| {
+        Command::new("git")
+            .args(["remote", "get-url", "origin"])
+            .current_dir(project)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .is_some_and(|o| normalize_origin(&String::from_utf8_lossy(&o.stdout)) == wanted)
+    })
+}
+
+/// The words that make `kind` reopen the conversation `session` (Claude's `--resume <id>`, Codex's `resume <id>`).
+pub fn resume_words(kind: bca::agent::Kind, session: &str) -> Vec<String> {
+    match kind {
+        bca::agent::Kind::Codex => vec!["resume".into(), session.into()],
+        _ => bca::agents_spec::of_kind(kind).map(|spec| bca::agents_spec::fill(spec.resume_by_id, "id", session)).unwrap_or_default(),
+    }
+}
+
 /// The program and arguments that show `session` of `mac` in a terminal (`bca remote attach`), for a terminal tab.
 pub fn attach_command(home: &Path, remote: &Path, mac: &RemoteMac, session: &str) -> (String, Vec<String>) {
     let program = "/usr/bin/env".to_string();
@@ -266,6 +360,21 @@ mod tests {
             "d":{"UserID":1,"Online":true,"DNSName":"","HostName":"nameless","OS":"linux"}}}"#;
         assert_eq!(own_peers(status), vec![("gaming-pc".into(), "pc.tail.ts.net".into(), "windows".into())]);
         assert!(own_peers("not json").is_empty());
+    }
+
+    #[test]
+    fn one_repository_has_one_origin_whatever_the_url() {
+        let ssh = normalize_origin("git@github.com:victorlane/BC-Agents.git");
+        assert_eq!(ssh, "github.com/victorlane/bc-agents");
+        assert_eq!(normalize_origin("https://github.com/victorlane/BC-Agents"), ssh);
+        assert_eq!(normalize_origin("ssh://git@github.com/victorlane/BC-Agents.git/"), ssh);
+        assert_ne!(normalize_origin("git@github.com:victorlane/other.git"), ssh);
+    }
+
+    #[test]
+    fn resuming_names_the_conversation() {
+        assert_eq!(resume_words(bca::agent::Kind::Claude, "s-1"), ["--resume", "s-1"]);
+        assert_eq!(resume_words(bca::agent::Kind::Codex, "s-1"), ["resume", "s-1"]);
     }
 
     #[test]

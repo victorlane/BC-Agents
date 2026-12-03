@@ -103,6 +103,8 @@ impl AppCore {
         power::spawn_watcher(self.power.clone(), self.bus.clone());
         agents::spawn_watcher(self.cfg.clone(), self.branches.clone(), self.pending.clone(), self.gates.clone(), self.bus.clone());
         limits::spawn_watcher(self.cfg.clone(), self.slow_limits.clone(), self.bus.clone());
+        // Other machines' checkpoints, kept here so their conversations can continue after a machine goes away.
+        crate::fleet::spawn_sync(self.cfg.home.clone());
         // Project memory's built-in server, so it is ready before the first agent starts.
         if let Err(e) = bca::hindsight::ensure_builtin(&self.cfg.home) {
             eprintln!("bca-app: {e}");
@@ -418,6 +420,37 @@ impl AppCore {
 
     pub fn remote_deny(&self, id: &str) -> Result<(), String> {
         remote::deny(id)
+    }
+
+    /// Conversations from other machines that can continue here (their pulled checkpoints), newest first.
+    pub fn fleet_resumable(&self) -> Vec<crate::fleet::Resumable> {
+        crate::fleet::resumable(&self.cfg.home)
+    }
+
+    /// Continues `from` on this computer: restores its checkpoint into `checkout` (or a checkout of the same
+    /// repository among this computer's projects) as a new worktree, and starts the agent on that conversation in a
+    /// new task. Only a person starts this.
+    pub fn fleet_resume_here(&self, from: &crate::fleet::Resumable, checkout: Option<&std::path::Path>) -> Result<Changed, String> {
+        let checkout = match checkout {
+            Some(path) => path.to_path_buf(),
+            None => from
+                .meta
+                .origin
+                .as_deref()
+                .and_then(|origin| crate::fleet::local_checkout(&self.cfg.home, origin))
+                .ok_or_else(|| format!("No checkout of {} on this computer: clone it, add it as a project, then resume again.", from.meta.origin.as_deref().unwrap_or("this project")))?,
+        };
+        let restored = bca::checkpoint::restore(&from.dir, &checkout, &bca::platform::home_dir())?;
+        let extra = restored.session_id.as_deref().map(|s| crate::fleet::resume_words(from.meta.kind, s)).unwrap_or_default();
+        let name = format!("{} (from {})", checkout.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), from.machine);
+        self.tasks.create_resumed(
+            &self.cfg,
+            &restored.cwd.to_string_lossy(),
+            &name,
+            from.meta.kind.as_str(),
+            pick(from.meta.model.as_deref(), from.meta.effort.as_deref()),
+            &extra,
+        )
     }
 
     pub fn remote_revoke(&self, id: &str) -> Result<(), String> {

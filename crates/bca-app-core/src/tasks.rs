@@ -346,6 +346,12 @@ impl Tasks {
         self.create_via(cfg, project, name, |project| session::create_offered_agent(cfg, kind, project, pick.model, pick.effort))
     }
 
+    /// A new task in `project` whose agent is started as `command` with `extra` after its flags: a conversation
+    /// resumed on this machine from another one's checkpoint (`fleet::resume_here`).
+    pub fn create_resumed(&self, cfg: &Config, project: &str, name: &str, command: &str, pick: Pick, extra: &[String]) -> Res<Changed> {
+        self.create_via(cfg, project, name, |project| session::create_agent_with(cfg, command, project, pick.model, pick.effort, extra))
+    }
+
     fn create_via(&self, cfg: &Config, project: &str, name: &str, launch: impl FnOnce(&str) -> Res<String>) -> Res<Changed> {
         let project = canonical_dir(project)?;
         // The file lock is taken before the launch stops counting, so no `load` sees the new agent as an orphan.
