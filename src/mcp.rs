@@ -262,6 +262,12 @@ pub struct Managed {
     /// With `all_projects` on: the projects where it is turned off.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub off_in: Vec<String>,
+    /// What it does, in a sentence or two (filled when it was added from its repository, `mcp_import`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub summary: String,
+    /// The repository it was added from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 impl Managed {
@@ -597,6 +603,10 @@ pub const USAGE: &str = "usage: bca mcp <command>
   add <name> [--all | --project DIR] [--env K=V]... -- <command> [args...]
   add <name> [--all | --project DIR] [--header 'K: V']... <url>
                  add (or replace) a stdio or streamable HTTP server; values may say ${VAR} from your environment
+  add-url <github/gitlab url> [--yes] [--all | --project DIR] [--env K=V]... [--name N] [--no-agent]
+                 read the repository and work out its server (server.json, README, package.json, pyproject.toml);
+                 when that is only a guess, your agent CLI reads it too (not with --no-agent). Shows what it found;
+                 --yes adds it
   remove <name>
   enable <name> [--all | --project DIR]
   disable <name> [--all | --project DIR]
@@ -714,12 +724,50 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 (None, Some(url)) if env.is_empty() => Transport::Http { url, headers },
                 _ => return Err(format!("Give either -- <command> [args...] or an http(s) address\n{USAGE}")),
             };
-            let mut server = Managed { name: name.clone(), transport, all_projects: all, projects: Vec::new(), off_in: Vec::new() };
+            let mut server = Managed { name: name.clone(), transport, all_projects: all, projects: Vec::new(), off_in: Vec::new(), summary: String::new(), source: None };
             if !all {
                 server.projects.push(project_arg(project.as_ref())?);
             }
             upsert(&home, server)?;
             println!("Added {name}. Agents started or resumed from now on get it.");
+            Ok(())
+        }
+        "add-url" => {
+            let url = rest.first().filter(|u| !u.starts_with('-')).ok_or(USAGE)?;
+            let mut detected = if flag("--no-agent") { crate::mcp_import::detect(url)? } else { crate::mcp_import::detect_any(url)? };
+            if let Some(name) = value_of("--name") {
+                detected.name = name.clone();
+            }
+            let mut values = BTreeMap::new();
+            for w in rest.windows(2).filter(|w| w[0] == "--env") {
+                let (k, v) = pair(&w[1], '=')?;
+                values.insert(k, v);
+            }
+            if flag("--json") && !flag("--yes") {
+                println!("{}", serde_json::to_string_pretty(&detected).map_err(|e| e.to_string())?);
+                return Ok(());
+            }
+            println!("{}  {}", detected.name, detected.transport.summary());
+            if !detected.summary.is_empty() {
+                println!("  {}", detected.summary);
+            }
+            println!("  from {} ({:?} confidence), {}", detected.source, detected.confidence, detected.repo);
+            for need in &detected.needs {
+                let given = if values.get(&need.name).is_some_and(|v| !v.is_empty()) { "given" } else { "from the environment" };
+                println!("  needs {}{}: {given}{}", need.name, if need.required { " (required)" } else { "" }, if need.description.is_empty() { String::new() } else { format!(" — {}", need.description) });
+            }
+            if !flag("--yes") {
+                println!("
+Nothing saved. Add it with: bca mcp add-url {url} --yes [--all | --project DIR] [--env NAME=value]");
+                return Ok(());
+            }
+            let all = flag("--all");
+            let mut server = crate::mcp_import::managed(&detected, &values, all);
+            if !all {
+                server.projects.push(project_arg(value_of("--project"))?);
+            }
+            upsert(&home, server)?;
+            println!("Added {}. Agents started or resumed from now on get it.", detected.name);
             Ok(())
         }
         "remove" | "rm" => {
@@ -833,7 +881,7 @@ mod tests {
 
     #[test]
     fn a_server_is_on_where_the_user_turned_it_on() {
-        let mut m = Managed { name: "t".into(), transport: http("t", &[]).transport, all_projects: false, projects: vec![], off_in: vec![] };
+        let mut m = Managed { name: "t".into(), transport: http("t", &[]).transport, all_projects: false, projects: vec![], off_in: vec![], summary: String::new(), source: None };
         let (root, wt) = (Path::new("/src/app"), Path::new("/src/app-wt/fix-claude"));
         assert!(!m.enabled_for(root, wt));
         m.set_enabled("/src/app", true);
@@ -849,7 +897,7 @@ mod tests {
 
     #[test]
     fn names_and_addresses_are_checked() {
-        let base = Managed { name: "ok_1-a".into(), transport: http("x", &[]).transport, all_projects: true, projects: vec![], off_in: vec![] };
+        let base = Managed { name: "ok_1-a".into(), transport: http("x", &[]).transport, all_projects: true, projects: vec![], off_in: vec![], summary: String::new(), source: None };
         assert!(check(&base).is_ok());
         assert!(check(&Managed { name: "a b".into(), ..base.clone() }).is_err());
         assert!(check(&Managed { name: "hindsight".into(), ..base.clone() }).is_err());
@@ -872,12 +920,12 @@ mod tests {
         let project = home.join("proj");
         std::fs::create_dir_all(&project).unwrap();
         let project = crate::platform::canonicalize(&project).unwrap();
-        let mut keyed = Managed { name: "keyed".into(), transport: http("k", &[("Authorization", "Bearer ${MCP_TEST_KEY}")]).transport, all_projects: true, projects: vec![], off_in: vec![] };
+        let mut keyed = Managed { name: "keyed".into(), transport: http("k", &[("Authorization", "Bearer ${MCP_TEST_KEY}")]).transport, all_projects: true, projects: vec![], off_in: vec![], summary: String::new(), source: None };
         upsert(&home, keyed.clone()).unwrap();
         keyed.name = "missing".into();
         keyed.transport = http("m", &[("X", "${NOT_SET_ANYWHERE}")]).transport;
         upsert(&home, keyed).unwrap();
-        let elsewhere = Managed { name: "elsewhere".into(), transport: stdio("e").transport, all_projects: false, projects: vec!["/nowhere".into()], off_in: vec![] };
+        let elsewhere = Managed { name: "elsewhere".into(), transport: stdio("e").transport, all_projects: false, projects: vec!["/nowhere".into()], off_in: vec![], summary: String::new(), source: None };
         upsert(&home, elsewhere).unwrap();
         #[cfg(unix)]
         {
