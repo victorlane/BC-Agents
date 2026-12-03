@@ -115,7 +115,7 @@ enum SwitcherCommand {
 }
 
 /// The switcher's Commands group: label, icon, what it does.
-const SWITCHER_COMMANDS: [(&str, &str, SwitcherCommand); 13] = [
+const SWITCHER_COMMANDS: [(&str, &str, SwitcherCommand); 15] = [
     ("New Task…", "plus", SwitcherCommand::NewTask),
     ("New Goal…", "goal", SwitcherCommand::NewGoal),
     ("Preview File…", "file-search", SwitcherCommand::PreviewFile),
