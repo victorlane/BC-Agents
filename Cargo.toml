@@ -13,6 +13,15 @@ serde_json = "1.0.154"
 sha2 = "0.10"
 toml = "1.2"
 
+# Windows Hello for master sign-offs (platform::confirm_device_owner); already in the tree through the native app.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Security_Credentials_UI", "Win32_System_Console", "Win32_System_WinRT"] }
+windows-future = "0.3"
+
+# Compiles the macOS LocalAuthentication prompt (src/sign_auth.m).
+[build-dependencies]
+cc = "1"
+
 [workspace]
 members = [".", "crates/bca-term", "crates/bca-app-core", "crates/bca-ui"]
 # Built on their own: the remote gateway and its WASM crypto.

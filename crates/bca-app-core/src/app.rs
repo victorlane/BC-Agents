@@ -305,6 +305,13 @@ impl AppCore {
         Ok(taskgoals::read_all(&self.cfg.home, &self.task_file()?))
     }
 
+    /// Each task's latest sign-off (`bca sign`) as one line, or why its history cannot be read, by task id; tasks
+    /// without sign-offs are left out.
+    pub fn task_signoffs(&self) -> Result<BTreeMap<String, String>, String> {
+        let file = self.task_file()?;
+        Ok(file.tasks.iter().filter_map(|t| bca::sign::latest(&self.cfg.home, &t.id).map(|line| (t.id.clone(), line))).collect())
+    }
+
     pub fn task_goal_save(&self, id: &str, expected: &str, text: &str) -> Result<taskgoals::Saved, String> {
         taskgoals::save(&self.cfg, &self.task_file()?, id, expected, text)
     }

@@ -32,6 +32,8 @@ pub struct ProgressPage {
     core: Arc<AppCore>,
     tasks: TaskFile,
     task_goals: BTreeMap<String, TaskGoal>,
+    /// Each task's latest sign-off line (`bca sign`), by task id.
+    signoffs: BTreeMap<String, String>,
     goals: Goals,
     agents: Vec<AgentView>,
     open: HashSet<String>,
@@ -96,11 +98,19 @@ impl ProgressPage {
                 let core = page.update(cx, |p, _| p.core.clone());
                 let read = cx
                     .background_executor()
-                    .spawn(async move { (core.tasks_load().unwrap_or_default(), core.task_goals_get().unwrap_or_default(), core.goals_get(), core.agents_list()) })
+                    .spawn(async move {
+                        (
+                            core.tasks_load().unwrap_or_default(),
+                            core.task_goals_get().unwrap_or_default(),
+                            core.task_signoffs().unwrap_or_default(),
+                            core.goals_get(),
+                            core.agents_list(),
+                        )
+                    })
                     .await;
                 let Some(page) = this.upgrade() else { return };
                 page.update(cx, |p, cx| {
-                    (p.tasks, p.task_goals, p.goals, p.agents) = read;
+                    (p.tasks, p.task_goals, p.signoffs, p.goals, p.agents) = read;
                     // Development (`BCA_UI_DEMO=progress`): every card open for visual checks.
                     if !p.loaded && std::env::var("BCA_UI_DEMO").as_deref() == Ok("progress") {
                         p.open.extend(p.tasks.tasks.iter().map(|t| format!("task:{}", t.id)));
@@ -116,6 +126,7 @@ impl ProgressPage {
             core,
             tasks: TaskFile::default(),
             task_goals: BTreeMap::new(),
+            signoffs: BTreeMap::new(),
             goals: Goals::default(),
             agents: Vec::new(),
             open: HashSet::new(),
@@ -145,6 +156,11 @@ impl ProgressPage {
             .find_map(|n| self.agents.iter().find(|a| &a.name == n).map(agent_label))
             .or_else(|| (!task.name.is_empty()).then(|| task.name.clone()))
             .unwrap_or_else(|| progress::project_name(&task.project))
+    }
+
+    /// The line under a task's title: its latest sign-off.
+    fn signoff(&self, id: &str) -> Option<String> {
+        self.signoffs.get(id).map(|line| format!("Sign-off: {line}"))
     }
 
     // ---- Actions ---------------------------------------------------------------------------------------------------
@@ -564,7 +580,7 @@ impl Render for ProgressPage {
         let any_tasks = !written.is_empty() || !bare.is_empty();
         for (id, title, parsed, err, agents) in written {
             let rows = progress::goal_rows(&parsed.items);
-            body = body.child(self.card(format!("task:{id}"), title, None, rows, agents, None, Some((id, parsed, err)), cx));
+            body = body.child(self.card(format!("task:{id}"), title, self.signoff(&id), rows, agents, None, Some((id, parsed, err)), cx));
         }
         if !bare.is_empty() {
             let n = bare.len();
@@ -572,7 +588,7 @@ impl Render for ProgressPage {
             body = body.child(self.fold_head("bare", label, String::new(), self.bare_open, cx, |p| p.bare_open = !p.bare_open));
             if self.bare_open {
                 for (id, title, parsed, err, agents) in bare {
-                    body = body.child(self.card(format!("task:{id}"), title, None, Vec::new(), agents, None, Some((id, parsed, err)), cx));
+                    body = body.child(self.card(format!("task:{id}"), title, self.signoff(&id), Vec::new(), agents, None, Some((id, parsed, err)), cx));
                 }
             }
         }
