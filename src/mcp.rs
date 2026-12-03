@@ -169,6 +169,30 @@ pub fn claude_config(servers: &Servers) -> String {
     json!({ "mcpServers": all }).to_string()
 }
 
+/// The word that follows `--mcp-config` on a launch line. POSIX shells pass the JSON through as is. Windows
+/// PowerShell 5.1 drops the `"` inside an argument to a native program, so Claude Code would read what is left as a
+/// file path; there the JSON goes to a file under `~/.bca/mcp` (named by its contents) and the path is passed.
+pub fn claude_config_arg(servers: &Servers) -> String {
+    let config = claude_config(servers);
+    if !cfg!(windows) {
+        return config;
+    }
+    config_file(&crate::agent::bca_home().join("mcp"), &config).unwrap_or(config)
+}
+
+/// `config` written once to `dir/claude-<hash>.json`; its path with forward slashes, which every Windows shell takes.
+fn config_file(dir: &Path, config: &str) -> Option<String> {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    config.hash(&mut hasher);
+    let path = dir.join(format!("claude-{:016x}.json", hasher.finish()));
+    if std::fs::read_to_string(&path).ok().as_deref() != Some(config) {
+        std::fs::create_dir_all(dir).ok()?;
+        std::fs::write(&path, config).ok()?;
+    }
+    Some(path.to_string_lossy().replace('\\', "/"))
+}
+
 /// Codex's `-c` overrides (TOML), one per server, for this run only.
 pub fn codex_overrides(servers: &Servers) -> Vec<String> {
     use crate::launch::toml_basic;
@@ -713,6 +737,18 @@ pub fn run(args: &[String]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn config_file_is_written_once_and_named_by_contents() {
+        let dir = std::env::temp_dir().join(format!("bca-mcp-test-{}", std::process::id()));
+        let config = r#"{"mcpServers":{"hindsight":{"type":"http","url":"http://127.0.0.1:1/mcp/b/"}}}"#;
+        let path = config_file(&dir, config).unwrap();
+        assert!(!path.contains('\\') && path.ends_with(".json"), "{path}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), config);
+        assert_eq!(config_file(&dir, config).unwrap(), path);
+        assert_ne!(config_file(&dir, "{}").unwrap(), path);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn stdio(name: &str) -> Server {
         let env = BTreeMap::from([("TOKEN".to_string(), "s3cret".to_string())]);

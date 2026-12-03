@@ -119,7 +119,7 @@ fn user_file(kind: Kind, detect: impl FnOnce(&str) -> Option<bool>, remove: &'st
 /// How `memory`, the project memory of a launch in `cwd`, is added to each agent that takes it.
 fn memory_report(memory: &hindsight::Memory, cwd: &Path) -> MemoryReport {
     let servers = vec![
-        McpServer { agent: "claude", added: format!("--mcp-config {}", launch::sh_quote(&hindsight::claude_mcp_config(memory))) },
+        McpServer { agent: "claude", added: format!("--mcp-config {}", launch::sh_quote(&crate::mcp::claude_config_arg(&hindsight::memory_servers(memory)))) },
         McpServer { agent: "codex", added: format!("-c {}", launch::sh_quote(&hindsight::codex_override(memory))) },
         McpServer { agent: "opencode", added: format!("OPENCODE_CONFIG_CONTENT mcp: {}", hindsight::opencode_mcp(memory)) },
     ];

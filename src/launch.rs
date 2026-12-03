@@ -477,7 +477,7 @@ fn hook_words(spec: &AgentSpec, bca: &str, hook_file: &str, perms: Permissions, 
         Hooks::ClaudeSettings => {
             let mut words = Vec::new();
             if let Some(mcp) = mcp.filter(|_| spec.kind == Kind::Claude) {
-                words.extend(["--mcp-config".to_string(), sh_quote(&crate::mcp::claude_config(mcp))]);
+                words.extend(["--mcp-config".to_string(), sh_quote(&crate::mcp::claude_config_arg(mcp))]);
             }
             words.extend(["--settings".to_string(), sh_quote(hook_file)]);
             words

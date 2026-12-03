@@ -574,23 +574,24 @@ pub fn server(memory: &Memory) -> crate::mcp::Server {
     crate::mcp::Server { name: SERVER_NAME.to_string(), transport }
 }
 
-fn alone(memory: &Memory) -> crate::mcp::Servers {
+/// The memory alone, as an MCP server list.
+pub fn memory_servers(memory: &Memory) -> crate::mcp::Servers {
     crate::mcp::Servers(vec![server(memory)])
 }
 
 /// Claude Code's `--mcp-config` value with the memory alone.
 pub fn claude_mcp_config(memory: &Memory) -> String {
-    crate::mcp::claude_config(&alone(memory))
+    crate::mcp::claude_config(&memory_servers(memory))
 }
 
 /// Codex's `-c` override (TOML) that adds the server for this run only.
 pub fn codex_override(memory: &Memory) -> String {
-    crate::mcp::codex_overrides(&alone(memory)).remove(0)
+    crate::mcp::codex_overrides(&memory_servers(memory)).remove(0)
 }
 
 /// The `mcp` entry merged into opencode's `OPENCODE_CONFIG_CONTENT`.
 pub fn opencode_mcp(memory: &Memory) -> Value {
-    crate::mcp::opencode_mcp(&alone(memory))
+    crate::mcp::opencode_mcp(&memory_servers(memory))
 }
 
 /// What a new conversation is told about its memory, beside the other notes at its start.
