@@ -796,9 +796,13 @@ impl Workspace {
         let sheet = cx.new(|cx| crate::newtask::NewTaskSheet::new(core, project, window, cx));
         cx.subscribe_in(&sheet, window, |ws, _, event: &crate::newtask::NewTaskEvent, window, cx| {
             ws.new_task = None;
-            if let crate::newtask::NewTaskEvent::Started(agent) = event {
-                ws.sections = model::build(&ws.core);
-                ws.open_agent(agent, window, cx);
+            match event {
+                crate::newtask::NewTaskEvent::Started(agent) => {
+                    ws.sections = model::build(&ws.core);
+                    ws.open_agent(agent, window, cx);
+                }
+                crate::newtask::NewTaskEvent::StartedOn(mac, name) => ws.open_remote(mac, name, name, window, cx),
+                crate::newtask::NewTaskEvent::Cancelled => {}
             }
             cx.notify();
         })

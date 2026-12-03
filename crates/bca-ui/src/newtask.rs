@@ -15,6 +15,8 @@ use std::sync::Arc;
 pub enum NewTaskEvent {
     /// A conversation was started: open it.
     Started(String),
+    /// A conversation was started on another machine (its name there): open it in a tab.
+    StartedOn(bca_app_core::remote::RemoteMac, String),
     Cancelled,
 }
 
@@ -39,6 +41,9 @@ pub struct NewTaskSheet {
     agents: Vec<(String, String)>,
     agent: usize,
     permissions: Permissions,
+    /// Joined machines, for Run on; `run_on` None is this computer.
+    machines: Vec<bca_app_core::remote::RemoteMac>,
+    run_on: Option<usize>,
     error: Option<SharedString>,
     focus: FocusHandle,
 }
@@ -104,7 +109,10 @@ impl NewTaskSheet {
         let selected = preselect.and_then(|p| choices.iter().position(|c| same_path(&c.path, &p))).unwrap_or(0);
         let permissions = core.permissions_get();
         let bots = Self::load_bots(&core);
+        let machines = core.remote_macs_load().unwrap_or_default();
         NewTaskSheet {
+            machines,
+            run_on: None,
             core,
             query,
             choices,
@@ -151,6 +159,10 @@ impl NewTaskSheet {
             return;
         };
         let path = choice.path.clone();
+        if let Some(mac) = self.run_on.and_then(|i| self.machines.get(i)).cloned() {
+            self.start_on(mac, path, kind, cx);
+            return;
+        }
         let _ = std::fs::write(self.core.cfg.home.join(KIND_KEY), &kind);
         if self.core.permissions_get() != self.permissions || !self.core.permissions_chosen() {
             let _ = self.core.permissions_set(self.permissions);
@@ -175,6 +187,53 @@ impl NewTaskSheet {
                 Err(e) => {
                     sheet.error = Some(e.into());
                     cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Starts the conversation on `mac`, in its checkout of the same repository as `path` (found by git origin).
+    fn start_on(&mut self, mac: bca_app_core::remote::RemoteMac, path: String, kind: String, cx: &mut Context<Self>) {
+        if !matches!(kind.as_str(), "claude" | "codex") {
+            self.error = Some("Another machine can start Claude or Codex; pick one of those.".into());
+            cx.notify();
+            return;
+        }
+        self.busy = true;
+        self.error = None;
+        cx.notify();
+        let home = self.core.cfg.home.clone();
+        let machine = mac.clone();
+        cx.spawn(async move |this, cx| {
+            let started = cx
+                .background_executor()
+                .spawn(async move {
+                    let remote = bca_app_core::fleet::remote_bin().ok_or("bca-remote was not found.")?;
+                    let origin = std::process::Command::new("git")
+                        .args(["remote", "get-url", "origin"])
+                        .current_dir(&path)
+                        .output()
+                        .ok()
+                        .filter(|o| o.status.success())
+                        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                        .ok_or("This project has no git origin, so its checkout on the other machine cannot be found.")?;
+                    let catalog = bca_app_core::fleet::remote_projects(&home, &remote, &machine)?;
+                    let there = bca_app_core::fleet::machine_project(&catalog, &origin).ok_or_else(|| {
+                        format!("{} has no checkout of {origin} among its projects. Open it there once, then try again.", machine.name)
+                    })?;
+                    bca_app_core::fleet::start_on(&home, &remote, &machine, &there, &kind)
+                })
+                .await;
+            let Some(this) = this.upgrade() else { return };
+            this.update(cx, |sheet, cx| {
+                sheet.busy = false;
+                match started {
+                    Ok(name) => cx.emit(NewTaskEvent::StartedOn(mac, name)),
+                    Err(e) => {
+                        sheet.error = Some(e.into());
+                        cx.notify();
+                    }
                 }
             });
         })
@@ -427,6 +486,19 @@ impl Render for NewTaskSheet {
         }
         let mode_switch = self.mode_switch(cx);
         let bot_list = self.bot_mode.then(|| self.bot_list(cx));
+        // Run on: this computer or a joined machine.
+        let run_on = (!self.machines.is_empty() && !self.bot_mode).then(|| {
+            let mut row = h_flex().gap(px(6.)).flex_wrap();
+            let names = std::iter::once((None, "This computer".to_string())).chain(self.machines.iter().enumerate().map(|(i, m)| (Some(i), m.name.clone())));
+            for (key, name) in names {
+                let on = self.run_on == key;
+                row = row.child(crate::page::chip(("run-on", key.map_or(0, |i| i + 1)), name, on, cx, cx.listener(move |sheet, _, _, cx| {
+                    sheet.run_on = key;
+                    cx.notify();
+                })));
+            }
+            v_flex().child(div().pt(px(6.)).text_size(px(12.)).font_weight(gpui::FontWeight::MEDIUM).child("Run on")).child(row)
+        });
         let mut agents = h_flex().gap(px(6.)).flex_wrap();
         for (i, (_, name)) in self.agents.iter().enumerate() {
             let on = i == self.agent;
@@ -504,6 +576,7 @@ impl Render for NewTaskSheet {
                             ))
                             .child(div().pt(px(6.)).text_size(px(12.)).font_weight(gpui::FontWeight::MEDIUM).child("Agent"))
                             .child(agents)
+                            .children(run_on)
                             .child(
                                 h_flex()
                                     .id("permissions")
