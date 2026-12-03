@@ -13,6 +13,11 @@
 //! Every package is checked against the release key (the same minisign key the Tauri app's updater uses) before
 //! it runs or replaces anything. Installing restarts the app; agents keep running in tmux/psmux meanwhile.
 //!
+//! Two channels (`CHANNEL`, set at build time): `stable`, the tagged releases above, and `dev`, which follows `main`:
+//! dev-feed.yml builds every push to `main` and puts it on the `update-feed-dev` release, its manifest carrying
+//! `"build"` (the commit time). A build of the same version with a later `build` is an update, so a copy built from
+//! source on a developer's machine (dev, with its own commit time) moves on to newer `main` builds as well.
+//!
 //! On macOS the app carries the Computer Use helper; after an update it replaces an installed older copy
 //! ([`sync_computer_helper`]).
 
@@ -24,6 +29,15 @@ use std::time::Duration;
 
 /// The release feed the native app reads; `BCA_UPDATE_ENDPOINT` replaces it (tests).
 pub const FEED_URL: &str = "https://github.com/victorlane/BC-Agents/releases/download/update-feed-preview/latest-native.json";
+/// The dev channel's feed (dev-feed.yml): the newest build of `main`.
+pub const DEV_FEED_URL: &str = "https://github.com/victorlane/BC-Agents/releases/download/update-feed-dev/latest-native.json";
+/// `stable` or `dev` (build.rs).
+pub const CHANNEL: &str = env!("BCA_CHANNEL");
+
+/// The commit time this was built from (build.rs); 0 when unknown.
+pub fn build() -> u64 {
+    env!("BCA_BUILD").parse().unwrap_or(0)
+}
 /// `~/.tauri/bc-agents.key.pub`, as base64 of the minisign public key file (the retired Tauri app's updater pubkey).
 /// The package scripts sign with its private half (`TAURI_SIGNING_PRIVATE_KEY`, docs/RELEASING.md).
 const PUBKEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEE1RDI3RjFBQ0NGREI1ODAKUldTQXRmM01Hbi9TcFZXMUhvcGJjNHpNU2VENHZraWxkUXVEc21wNGtlYVg5T2FmRHV0ZG8yanIK";
@@ -43,6 +57,9 @@ pub struct Manifest {
     pub notes: String,
     #[serde(default)]
     pub pub_date: String,
+    /// The commit time of a dev build (see the module docs); 0 on the stable feed.
+    #[serde(default)]
+    pub build: u64,
     pub platforms: BTreeMap<String, Package>,
 }
 
@@ -79,13 +96,17 @@ pub fn newer(offered: &str, current: &str) -> bool {
     matches!((parse(offered), parse(current)), (Some(o), Some(c)) if o > c)
 }
 
-/// What the manifest offers this platform, if it is newer than `current`.
-pub fn pick(manifest: &Manifest, platform: &str, current: &str) -> Option<Available> {
-    if !newer(&manifest.version, current) {
+/// What the manifest offers this platform, if it is newer than `current` (built at `current_build`): a higher
+/// version, or the same version built from a later commit.
+pub fn pick(manifest: &Manifest, platform: &str, current: &str, current_build: u64) -> Option<Available> {
+    let same = parse(&manifest.version).is_some() && parse(&manifest.version) == parse(current);
+    let later = same && manifest.build > current_build;
+    if !newer(&manifest.version, current) && !later {
         return None;
     }
     let package = manifest.platforms.get(platform)?.clone();
-    Some(Available { version: manifest.version.clone(), notes: manifest.notes.clone(), package })
+    let version = if later { format!("{} (build {})", manifest.version, bca::automation::format_time(manifest.build as i64)) } else { manifest.version.clone() };
+    Some(Available { version, notes: manifest.notes.clone(), package })
 }
 
 /// How long a check may take; downloads get the agent's longer limit.
@@ -100,7 +121,8 @@ fn agent() -> ureq::Agent {
 }
 
 fn feed_url() -> String {
-    std::env::var("BCA_UPDATE_ENDPOINT").ok().filter(|e| !e.is_empty()).unwrap_or_else(|| FEED_URL.to_string())
+    let channel = if CHANNEL == "stable" { FEED_URL } else { DEV_FEED_URL };
+    std::env::var("BCA_UPDATE_ENDPOINT").ok().filter(|e| !e.is_empty()).unwrap_or_else(|| channel.to_string())
 }
 
 /// Only https, except a loopback address (tests): the signature is checked either way.
@@ -125,7 +147,7 @@ pub fn check() -> Result<Option<Available>, String> {
         Ok(response) => response,
     };
     let manifest: Manifest = response.body_mut().read_json().map_err(|e| format!("the update feed is not readable: {e}"))?;
-    Ok(pick(&manifest, platform_key(), CURRENT))
+    Ok(pick(&manifest, platform_key(), CURRENT, build()))
 }
 
 /// Check the package against the release key. `signature` is the base64 of a minisign `.sig` file, as Tauri's
@@ -230,7 +252,10 @@ pub fn install(package: &Path) -> Result<(), String> {
 }
 
 /// When the app last asked the feed on its own, and how often it may.
-const BACKGROUND_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
+/// Once a day on the stable channel; hourly on dev, which moves with every push to `main`.
+fn background_every() -> Duration {
+    Duration::from_secs(if CHANNEL == "stable" { 24 * 60 * 60 } else { 60 * 60 })
+}
 
 fn stamp(home: &Path) -> PathBuf {
     home.join("update-checked")
@@ -257,7 +282,7 @@ pub fn background_due(home: &Path) -> bool {
         .and_then(|m| m.modified())
         .ok()
         .and_then(|t| t.elapsed().ok())
-        .is_some_and(|age| age < BACKGROUND_EVERY);
+        .is_some_and(|age| age < background_every());
     if fresh {
         return false;
     }
@@ -543,10 +568,22 @@ mod tests {
             r#"{"version":"0.5.0","notes":"n","platforms":{"windows-x86_64":{"url":"https://x/a.exe","signature":"s"}}}"#,
         )
         .unwrap();
-        let got = pick(&manifest, "windows-x86_64", "0.4.15").unwrap();
+        let got = pick(&manifest, "windows-x86_64", "0.4.15", 0).unwrap();
         assert_eq!((got.version.as_str(), got.package.url.as_str()), ("0.5.0", "https://x/a.exe"));
-        assert!(pick(&manifest, "darwin-aarch64", "0.4.15").is_none());
-        assert!(pick(&manifest, "windows-x86_64", "0.5.0").is_none());
+        assert!(pick(&manifest, "darwin-aarch64", "0.4.15", 0).is_none());
+        assert!(pick(&manifest, "windows-x86_64", "0.5.0", 0).is_none());
+    }
+
+    #[test]
+    fn a_later_build_of_the_same_version_is_an_update() {
+        let manifest: Manifest = serde_json::from_str(
+            r#"{"version":"0.4.16","build":2000,"platforms":{"windows-x86_64":{"url":"https://x/a.exe","signature":"s"}}}"#,
+        )
+        .unwrap();
+        assert!(pick(&manifest, "windows-x86_64", "0.4.16", 1000).unwrap().version.starts_with("0.4.16 (build "));
+        assert!(pick(&manifest, "windows-x86_64", "0.4.16", 2000).is_none(), "the same build");
+        assert!(pick(&manifest, "windows-x86_64", "0.4.16", 3000).is_none(), "an older build");
+        assert!(pick(&manifest, "windows-x86_64", "0.4.17", 0).is_none(), "a newer version, whatever its build");
     }
 
     #[test]

@@ -115,12 +115,16 @@ impl AppCore {
         if let Err(e) = bca::hindsight::ensure_builtin(&self.cfg.home) {
             eprintln!("bca-app: {e}");
         }
-        if crate::update::background_due(&self.cfg.home) {
-            let bus = self.bus.clone();
-            std::thread::spawn(move || {
-                if let Ok(Some(available)) = crate::update::check() {
+        // The quiet update check: at launch, then whenever it is due again while the app stays open.
+        {
+            let (bus, home) = (self.bus.clone(), self.cfg.home.clone());
+            std::thread::spawn(move || loop {
+                if crate::update::background_due(&home)
+                    && let Ok(Some(available)) = crate::update::check()
+                {
                     bus.emit(Event::UpdateAvailable(available));
                 }
+                std::thread::sleep(std::time::Duration::from_secs(10 * 60));
             });
         }
         // After a restart nothing is reopened here: a conversation comes back when it is opened.

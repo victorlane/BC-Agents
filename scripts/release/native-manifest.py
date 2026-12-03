@@ -10,6 +10,9 @@
     python3 scripts/release/native-manifest.py feed --manifest latest-native.json --release release.json \
         [--current feed-latest-native.json] [--force] --out feed.json
 
+    # dev-feed.yml, for every push to main: the packages on the fixed update-feed-dev release, with the build number
+    python3 scripts/release/native-manifest.py dev --version 0.4.16 --build 1764790000         --package windows-x86_64=dist/BC-Agents_0.4.16-dev.1764790000_x64-setup.exe --out latest-native.json
+
 `feed` exits 3 without writing when the feed already offers a newer version, unless --force. Standard library only.
 """
 import argparse
@@ -58,6 +61,34 @@ def make(args):
     write(args.out, manifest)
 
 
+DEV_FEED = "update-feed-dev"
+
+
+def dev(args):
+    if not re.match(r"\d+\.\d+\.\d+$", args.version):
+        raise SystemExit(f"--version must look like 1.2.3: {args.version}")
+    platforms = {}
+    for spec in args.package:
+        platform, _, path = spec.partition("=")
+        if platform not in PLATFORMS or not path:
+            raise SystemExit(f"--package wants <platform>=<file> with platform in {sorted(PLATFORMS)}: {spec}")
+        sig = path + ".sig"
+        if not os.path.isfile(path) or not os.path.isfile(sig):
+            raise SystemExit(f"missing {path} or its .sig")
+        name = os.path.basename(path)
+        if str(args.build) not in name:
+            raise SystemExit(f"{name} does not carry build {args.build}")
+        platforms[platform] = {
+            "url": f"https://github.com/{REPO}/releases/download/{DEV_FEED}/{name}",
+            "signature": open(sig, encoding="utf-8").read().strip(),
+        }
+    if not platforms:
+        raise SystemExit("no --package given")
+    manifest = {"version": args.version, "build": args.build, "notes": args.notes,
+                "pub_date": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "platforms": platforms}
+    write(args.out, manifest)
+
+
 def feed(args):
     manifest = json.load(open(args.manifest, encoding="utf-8"))
     release = json.load(open(args.release, encoding="utf-8"))
@@ -95,8 +126,14 @@ def main(argv=None):
     f.add_argument("--current")
     f.add_argument("--force", action="store_true")
     f.add_argument("--out", required=True)
+    d = sub.add_parser("dev")
+    d.add_argument("--version", required=True)
+    d.add_argument("--build", required=True, type=int)
+    d.add_argument("--notes", default="")
+    d.add_argument("--package", action="append", default=[])
+    d.add_argument("--out", required=True)
     args = p.parse_args(argv)
-    {"make": make, "feed": feed}[args.cmd](args)
+    {"make": make, "feed": feed, "dev": dev}[args.cmd](args)
 
 
 if __name__ == "__main__":

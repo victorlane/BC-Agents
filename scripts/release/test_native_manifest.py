@@ -21,6 +21,19 @@ class NativeManifest(unittest.TestCase):
             f.write(text)
         return path
 
+    def test_dev_points_at_the_dev_feed_with_the_build(self):
+        exe = self.file("BC-Agents_0.4.16-dev.1764790000_x64-setup.exe")
+        self.file("BC-Agents_0.4.16-dev.1764790000_x64-setup.exe.sig", "SIG\n")
+        out = os.path.join(self.dir, "m.json")
+        nm.main(["dev", "--version", "0.4.16", "--build", "1764790000", "--package", f"windows-x86_64={exe}", "--out", out])
+        m = json.load(open(out))
+        self.assertEqual((m["version"], m["build"]), ("0.4.16", 1764790000))
+        self.assertEqual(m["platforms"]["windows-x86_64"]["url"],
+                         "https://github.com/victorlane/BC-Agents/releases/download/update-feed-dev/BC-Agents_0.4.16-dev.1764790000_x64-setup.exe")
+        self.assertEqual(m["platforms"]["windows-x86_64"]["signature"], "SIG")
+        with self.assertRaises(SystemExit):
+            nm.main(["dev", "--version", "0.4.16", "--build", "42", "--package", f"windows-x86_64={exe}", "--out", out])
+
     def test_make_names_each_package_with_its_signature(self):
         exe = self.file("BC-Agents_0.4.16_x64-setup.exe")
         self.file("BC-Agents_0.4.16_x64-setup.exe.sig", "SIG\n")
