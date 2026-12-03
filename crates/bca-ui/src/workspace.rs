@@ -38,6 +38,7 @@ pub enum PageKind {
     Welcome,
     Checklist,
     FindProjects,
+    FreeMemory,
 }
 
 impl PageKind {
@@ -52,6 +53,7 @@ impl PageKind {
             PageKind::Welcome => crate::welcome::KEY,
             PageKind::Checklist => "page:checklist",
             PageKind::FindProjects => crate::findprojects::KEY,
+            PageKind::FreeMemory => crate::freememory::KEY,
         }
     }
 
@@ -66,6 +68,7 @@ impl PageKind {
             PageKind::Welcome => "Welcome",
             PageKind::Checklist => "Setup Checklist",
             PageKind::FindProjects => "Find Projects",
+            PageKind::FreeMemory => "Free Memory",
         }
     }
 
@@ -80,6 +83,7 @@ impl PageKind {
             PageKind::Welcome => "hand",
             PageKind::Checklist => "clipboard-check",
             PageKind::FindProjects => "folder-search",
+            PageKind::FreeMemory => "memory-stick",
         }
     }
 }
@@ -94,7 +98,7 @@ enum SwitcherCommand {
 }
 
 /// The switcher's Commands group: label, icon, what it does.
-const SWITCHER_COMMANDS: [(&str, &str, SwitcherCommand); 10] = [
+const SWITCHER_COMMANDS: [(&str, &str, SwitcherCommand); 11] = [
     ("New Task…", "plus", SwitcherCommand::NewTask),
     ("Preview File…", "file-search", SwitcherCommand::PreviewFile),
     ("Progress", "list-checks", SwitcherCommand::Page(PageKind::Progress)),
@@ -105,6 +109,7 @@ const SWITCHER_COMMANDS: [(&str, &str, SwitcherCommand); 10] = [
     ("Machines", "server", SwitcherCommand::Page(PageKind::Machines)),
     ("Setup Checklist", "clipboard-check", SwitcherCommand::Page(PageKind::Checklist)),
     ("Find Projects…", "folder-search", SwitcherCommand::Page(PageKind::FindProjects)),
+    ("Free Memory…", "memory-stick", SwitcherCommand::Page(PageKind::FreeMemory)),
 ];
 
 /// A joined machine in the sidebar: its conversations as it last listed them.
@@ -354,6 +359,9 @@ impl Workspace {
             let _ = self.core.project_opened(&path);
         }
         self.core.notify_remove(std::slice::from_ref(&conv.agent));
+        if let Err(e) = crate::freememory::reopen_exited(&self.core, &conv.agent, conv.status) {
+            self.error = Some(e.into());
+        }
         if let Some(i) = self.tabs.iter().position(|t| t.agent == conv.agent) {
             self.active = Some(i);
             cx.notify();
@@ -581,6 +589,11 @@ impl Workspace {
             PageKind::FindProjects => {
                 let known = self.all_projects().map(|p| p.path.clone()).collect();
                 let page = cx.new(|cx| crate::findprojects::FindProjectsPage::new(core, known, cx));
+                cx.subscribe_in(&page, window, |ws, _, e, window, cx| ws.on_page_event(e, window, cx)).detach();
+                page.into()
+            }
+            PageKind::FreeMemory => {
+                let page = cx.new(|cx| crate::freememory::FreeMemoryPage::new(core, cx));
                 cx.subscribe_in(&page, window, |ws, _, e, window, cx| ws.on_page_event(e, window, cx)).detach();
                 page.into()
             }
@@ -1483,6 +1496,7 @@ impl Render for Workspace {
         if let Some(agent) = self.pending_jump.take() {
             self.open_agent(&agent, window, cx);
         }
+        crate::freememory::report_on_screen(self.active.and_then(|i| self.tabs.get(i)).filter(|t| !t.is_page()).map(|t| t.agent.as_str()));
         let theme = cx.theme().clone();
         let overlay = self.switcher.clone().map(|state| self.switcher_overlay(&state, cx));
         v_flex()
