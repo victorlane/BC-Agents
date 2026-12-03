@@ -381,6 +381,8 @@ cat > "$TMP/goalplan.json" <<'JSON'
 JSON
 cat > "$TMP/bin/claude" <<SH
 #!/bin/sh
+# Records its arguments like the first fake claude, for the checks after this section.
+printf '%s\n' "\$@" > '$TMP/rec/claude.args'
 hook() { printf '%s' "\$2" | '$BIN' hook claude "\$1"; }
 hook SessionStart "{\"session_id\":\"s-\$BCA_ID\",\"source\":\"startup\"}"
 while IFS= read -r line; do
