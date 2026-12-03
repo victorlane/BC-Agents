@@ -13,7 +13,7 @@ use gpui::{
 };
 use gpui_component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 
-actions!(bca, [About, OpenSettings, CheckForUpdates, HideApp, HideOthers, ShowAll, Quit, CloseTab, AddAgent, Minimize, Zoom]);
+actions!(bca, [About, OpenSettings, SetupChecklist, CheckForUpdates, HideApp, HideOthers, ShowAll, Quit, CloseTab, AddAgent, Minimize, Zoom]);
 
 const APP_NAME: &str = "BC Agents";
 
@@ -52,6 +52,7 @@ fn menus() -> Vec<Menu> {
             MenuItem::action("Check for Updates…", CheckForUpdates),
             MenuItem::separator(),
             MenuItem::action("Settings…", OpenSettings),
+            MenuItem::action("Setup Checklist…", SetupChecklist),
             MenuItem::separator(),
             MenuItem::os_submenu("Services", gpui::SystemMenuType::Services),
             MenuItem::separator(),
@@ -123,6 +124,8 @@ pub fn install(window: AnyWindowHandle, workspace: WeakEntity<Workspace>, cx: &m
     });
     let ws = workspace.clone();
     cx.on_action(move |_: &OpenSettings, cx| on_workspace(window, &ws, cx, |ws, w, cx| ws.open_page(PageKind::Settings, w, cx)));
+    let ws = workspace.clone();
+    cx.on_action(move |_: &SetupChecklist, cx| on_workspace(window, &ws, cx, |ws, w, cx| ws.open_page(PageKind::Checklist, w, cx)));
     let ws = workspace.clone();
     cx.on_action(move |_: &CheckForUpdates, cx| on_workspace(window, &ws, cx, |ws, _, cx| ws.check_for_updates(cx)));
     let ws = workspace.clone();
@@ -209,7 +212,7 @@ mod tests {
                 .collect()
         };
         let app = labels(&menus[0]);
-        for want in ["About BC Agents", "Settings…", "Hide BC Agents", "Hide Others", "Show All", "Quit BC Agents"] {
+        for want in ["About BC Agents", "Settings…", "Setup Checklist…", "Hide BC Agents", "Hide Others", "Show All", "Quit BC Agents"] {
             assert!(app.iter().any(|l| l == want), "{want} missing from {app:?}");
         }
         assert_eq!(labels(&menus[2]), ["Undo", "Redo", "Cut", "Copy", "Paste", "Select All"]);

@@ -35,6 +35,8 @@ pub enum PageKind {
     Machines,
     Memory,
     Settings,
+    Welcome,
+    Checklist,
 }
 
 impl PageKind {
@@ -46,6 +48,8 @@ impl PageKind {
             PageKind::Memory => "page:memory",
             PageKind::Machines => "page:machines",
             PageKind::Settings => "page:settings",
+            PageKind::Welcome => crate::welcome::KEY,
+            PageKind::Checklist => "page:checklist",
         }
     }
 
@@ -57,6 +61,8 @@ impl PageKind {
             PageKind::Memory => "Memory",
             PageKind::Machines => "Machines",
             PageKind::Settings => "Settings",
+            PageKind::Welcome => "Welcome",
+            PageKind::Checklist => "Setup Checklist",
         }
     }
 
@@ -68,6 +74,8 @@ impl PageKind {
             PageKind::Memory => "brain",
             PageKind::Machines => "server",
             PageKind::Settings => "settings",
+            PageKind::Welcome => "hand",
+            PageKind::Checklist => "clipboard-check",
         }
     }
 }
@@ -82,7 +90,7 @@ enum SwitcherCommand {
 }
 
 /// The switcher's Commands group: label, icon, what it does.
-const SWITCHER_COMMANDS: [(&str, &str, SwitcherCommand); 8] = [
+const SWITCHER_COMMANDS: [(&str, &str, SwitcherCommand); 9] = [
     ("New Task…", "plus", SwitcherCommand::NewTask),
     ("Preview File…", "file-search", SwitcherCommand::PreviewFile),
     ("Progress", "list-checks", SwitcherCommand::Page(PageKind::Progress)),
@@ -91,6 +99,7 @@ const SWITCHER_COMMANDS: [(&str, &str, SwitcherCommand); 8] = [
     ("Remote Access", "monitor-smartphone", SwitcherCommand::Page(PageKind::Remote)),
     ("Memory", "brain", SwitcherCommand::Page(PageKind::Memory)),
     ("Machines", "server", SwitcherCommand::Page(PageKind::Machines)),
+    ("Setup Checklist", "clipboard-check", SwitcherCommand::Page(PageKind::Checklist)),
 ];
 
 struct OpenTab {
@@ -374,6 +383,11 @@ impl Workspace {
                 self.error = Some(e.clone().into());
                 cx.notify();
             }
+            PageEvent::Close(key) => {
+                if let Some(i) = self.tabs.iter().position(|t| t.agent == *key) {
+                    self.close_tab(i, cx);
+                }
+            }
         }
     }
 
@@ -407,6 +421,16 @@ impl Workspace {
             }
             PageKind::Settings => {
                 let page = cx.new(|_| crate::preferences::SettingsPage::new(core, self.updater.clone()));
+                cx.subscribe_in(&page, window, |ws, _, e, window, cx| ws.on_page_event(e, window, cx)).detach();
+                page.into()
+            }
+            PageKind::Welcome => {
+                let page = cx.new(|cx| crate::welcome::WelcomePage::new(core, cx));
+                cx.subscribe_in(&page, window, |ws, _, e, window, cx| ws.on_page_event(e, window, cx)).detach();
+                page.into()
+            }
+            PageKind::Checklist => {
+                let page = cx.new(|cx| crate::setupcheck::ChecklistPage::new(core, cx));
                 cx.subscribe_in(&page, window, |ws, _, e, window, cx| ws.on_page_event(e, window, cx)).detach();
                 page.into()
             }
@@ -1042,7 +1066,14 @@ impl Workspace {
                         let _ = this.update(cx, |ws, cx| ws.open_page(PageKind::Settings, window, cx));
                     })
                 };
+                let checklist = {
+                    let this = this.clone();
+                    PopupMenuItem::new("Setup Checklist…").on_click(move |_, window, cx| {
+                        let _ = this.update(cx, |ws, cx| ws.open_page(PageKind::Checklist, window, cx));
+                    })
+                };
                 menu.item(settings)
+                    .item(checklist)
                     .item(PopupMenuItem::separator())
                     .item(PopupMenuItem::label("Appearance"))
                     .item(look("Light", Appearance::Light))
@@ -1134,7 +1165,15 @@ impl Workspace {
                             .text_color(theme.muted_foreground)
                             .child("Pick a conversation in the sidebar, or start a task with the + button. Agents found on this computer:"),
                     )
-                    .child(rows),
+                    .child(rows)
+                    .child(h_flex().child(crate::page::button(
+                        "open-checklist",
+                        "Setup Checklist…",
+                        crate::page::Look::Plain,
+                        true,
+                        cx,
+                        cx.listener(|ws, _, window, cx| ws.open_page(PageKind::Checklist, window, cx)),
+                    ))),
             )
             .into_any_element()
     }

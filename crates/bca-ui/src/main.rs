@@ -16,10 +16,13 @@ mod preferences;
 mod preview;
 mod progress;
 mod remote;
+mod scanlist;
 mod settings;
+mod setupcheck;
 mod statusbar;
 mod theme;
 mod updater;
+mod welcome;
 mod workspace;
 
 use gpui::{App, Bounds, Pixels, WindowBounds, WindowOptions, prelude::*, px, size};
@@ -118,7 +121,24 @@ fn main() {
             let focus = ws.read(cx).focus_handle();
             window.focus(&focus, cx);
             // Development: open a screen at start for visual checks
-            // (`BCA_UI_DEMO=new-task|switcher|progress|bots|remote|memory|file:<path>`).
+            // (`BCA_UI_DEMO=new-task|switcher|progress|bots|remote|memory|welcome|checklist|file:<path>`).
+            // A fresh home (no tasks, guide not done) opens the first-run guide; otherwise the Setup Checklist opens
+            // when tmux or every agent is missing.
+            if welcome::due(&core) {
+                ws.update(cx, |ws, cx| ws.open_page(workspace::PageKind::Welcome, window, cx));
+            } else {
+                let (core, ws) = (core.clone(), ws.downgrade());
+                window
+                    .spawn(cx, async move |cx| {
+                        let report = cx.background_executor().spawn(async move { core.clis_report() }).await;
+                        if !setupcheck::ready(Some(&report)) {
+                            let _ = cx.update(|window, cx| {
+                                ws.update(cx, |ws, cx| ws.open_page(workspace::PageKind::Checklist, window, cx))
+                            });
+                        }
+                    })
+                    .detach();
+            }
             let demo = std::env::var("BCA_UI_DEMO").unwrap_or_default();
             match demo.as_str() {
                 "new-task" => window.dispatch_action(Box::new(workspace::NewTask), cx),
@@ -127,6 +147,8 @@ fn main() {
                 "bots" => ws.update(cx, |ws, cx| ws.open_page(workspace::PageKind::Bots, window, cx)),
                 "remote" => ws.update(cx, |ws, cx| ws.open_page(workspace::PageKind::Remote, window, cx)),
                 "memory" => ws.update(cx, |ws, cx| ws.open_page(workspace::PageKind::Memory, window, cx)),
+                "welcome" => ws.update(cx, |ws, cx| ws.open_page(workspace::PageKind::Welcome, window, cx)),
+                "checklist" => ws.update(cx, |ws, cx| ws.open_page(workspace::PageKind::Checklist, window, cx)),
                 other => {
                     if let Some(path) = other.strip_prefix("file:") {
                         ws.update(cx, |ws, cx| ws.open_file(path, None, window, cx));
