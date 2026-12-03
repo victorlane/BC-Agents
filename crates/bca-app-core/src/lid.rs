@@ -72,7 +72,7 @@ impl Lid {
         if !self.status.ready { return Err("Running with the lid closed needs a one-time permission; allow it in the cup menu, then turn it on".into()); }
         let observation = self.platform.observe()?;
         if observation.disabled && !self.status.active {
-            return Err("Another program already keeps the Mac running with the lid closed; turn off Steamcup's lid mode or the existing setting, then try again".into());
+            return Err("Another program or setting already keeps this computer running with the lid closed; turn that off, then try again".into());
         }
         if let Some(stop) = observation.health.stop() {
             self.stop()?;
@@ -92,7 +92,7 @@ impl Lid {
 
     pub fn stop(&mut self) -> Result<(), String> {
         if self.status.active {
-            self.platform.switch(false).map_err(|e| format!("Lid-closed sleep is not restored yet: {e}. You can run sudo pmset -a disablesleep 0 in Terminal"))?;
+            self.platform.switch(false).map_err(|e| format!("Lid-closed sleep is not restored yet: {e}. {RESTORE_BY_HAND}"))?;
             self.write_record(false, None)?;
             self.status.active = false;
         }
@@ -156,12 +156,20 @@ impl Lid {
 
 }
 
+/// What the user can do when the lid setting could not be put back.
+#[cfg(not(windows))]
+const RESTORE_BY_HAND: &str = "You can run sudo pmset -a disablesleep 0 in Terminal";
+#[cfg(windows)]
+const RESTORE_BY_HAND: &str = "Set \"When I close the lid\" back in Control Panel > Power Options > Choose what closing the lid does";
+
 fn needs_recovery(record: &Record, alive: bool, health: Health, now: u64) -> bool {
     record.active && (!alive || health.stop().is_some() || record.until.is_some_and(|end| now >= end))
 }
 
+#[cfg(not(windows))]
 pub struct System { home: PathBuf, service: String }
 
+#[cfg(not(windows))]
 impl System {
     pub fn new(home: &Path) -> Self {
         #[cfg(target_os = "macos")]
@@ -186,6 +194,7 @@ impl System {
     fn service_target(&self) -> String { format!("gui/{}/{}", bca::platform::user_id(), self.service) }
 }
 
+#[cfg(not(windows))]
 impl Platform for System {
     fn observe(&self) -> Result<Observation, String> {
         #[cfg(target_os = "macos")]
@@ -248,12 +257,14 @@ impl Platform for System {
     }
 }
 
+#[cfg_attr(windows, allow(dead_code))]
 const SETUP_SCRIPT: &str = include_str!("setup-lid-mode.sh");
 
 /// The osascript arguments that run `script` as root for `user`.
 /// The script text itself goes to `zsh -c`, so no file another process could change while
 /// the administrator prompt waits is executed. Both values reach AppleScript through
 /// `on run argv` and are shell-quoted by AppleScript's `quoted form of`, never spliced into source.
+#[cfg_attr(windows, allow(dead_code))]
 fn authorize_args(script: &str, user: &str) -> Vec<String> {
     [
         "-e", "on run argv",
@@ -270,8 +281,10 @@ fn owner_pid(pid: u32) -> Option<i32> {
     i32::try_from(pid).ok().filter(|&p| p > 1)
 }
 
+#[cfg_attr(windows, allow(dead_code))]
 fn xml(s: &str) -> String { s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;") }
 
+#[cfg_attr(windows, allow(dead_code))]
 fn run(program: &str, args: &[&str], bounded: bool) -> Result<String, String> {
     use std::io::Read;
     use std::process::Stdio;
@@ -301,6 +314,193 @@ fn run(program: &str, args: &[&str], bounded: bool) -> Result<String, String> {
         return Err(format!("{program} did not finish: {}", detail.trim()));
     }
     Ok(String::from_utf8_lossy(&out).into_owned())
+}
+
+#[cfg(windows)]
+pub use win::System;
+
+/// Windows: the lid-close action of the active power plan (Control Panel > Power Options > "When I close the lid"),
+/// set to Do nothing on battery and plugged in while lid mode holds, then put back to exactly what it was. It is read
+/// and written through powrprof (powercfg's output is translated, so it is not parsed). The values found before are
+/// kept in `power-lid-previous.json` until restored, so a crash or a restart restores them too. A Task Scheduler job
+/// runs `--power-watchdog` every minute while the hold is on, as the launchd job does on macOS. Changing the plan the
+/// user runs needs no administrator, so there is nothing to authorize.
+#[cfg(windows)]
+mod win {
+    use super::{Health, Observation, Platform};
+    use std::path::{Path, PathBuf};
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Guid(u32, u16, u16, [u8; 8]);
+    /// GUID_SYSTEM_BUTTON_SUBGROUP and GUID_LIDCLOSE_ACTION.
+    const BUTTONS: Guid = Guid(0x4f97_1e89, 0xeebd, 0x4455, [0xa8, 0xde, 0x9e, 0x59, 0x04, 0x0e, 0x73, 0x47]);
+    const LID_ACTION: Guid = Guid(0x5ca8_3367, 0x6e45, 0x459f, [0xa2, 0x7b, 0x47, 0x6b, 0x1d, 0x01, 0xc9, 0x36]);
+    /// The lid-close action "Do nothing".
+    pub(super) const NOTHING: u32 = 0;
+    /// "Sleep", Windows' default, for a restore that lost what was there before.
+    const SLEEP: u32 = 1;
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct PowerStatus {
+        ac_line: u8,
+        battery_flag: u8,
+        percent: u8,
+        saver: u8,
+        life: u32,
+        full_life: u32,
+    }
+
+    #[link(name = "powrprof")]
+    unsafe extern "system" {
+        fn PowerGetActiveScheme(root: *mut core::ffi::c_void, scheme: *mut *mut Guid) -> u32;
+        fn PowerReadACValueIndex(root: *mut core::ffi::c_void, scheme: *const Guid, group: *const Guid, setting: *const Guid, value: *mut u32) -> u32;
+        fn PowerReadDCValueIndex(root: *mut core::ffi::c_void, scheme: *const Guid, group: *const Guid, setting: *const Guid, value: *mut u32) -> u32;
+        fn PowerWriteACValueIndex(root: *mut core::ffi::c_void, scheme: *const Guid, group: *const Guid, setting: *const Guid, value: u32) -> u32;
+        fn PowerWriteDCValueIndex(root: *mut core::ffi::c_void, scheme: *const Guid, group: *const Guid, setting: *const Guid, value: u32) -> u32;
+        fn PowerSetActiveScheme(root: *mut core::ffi::c_void, scheme: *const Guid) -> u32;
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn LocalFree(memory: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
+        fn GetSystemPowerStatus(status: *mut PowerStatus) -> i32;
+    }
+
+    /// The lid action plugged in (`ac`) and on battery (`dc`).
+    #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+    pub(super) struct Actions {
+        pub ac: u32,
+        pub dc: u32,
+    }
+
+    fn active_scheme() -> Result<Guid, String> {
+        let mut scheme: *mut Guid = std::ptr::null_mut();
+        // SAFETY: the API allocates the GUID; it is copied out and freed with LocalFree, as documented.
+        unsafe {
+            let err = PowerGetActiveScheme(std::ptr::null_mut(), &mut scheme);
+            if err != 0 || scheme.is_null() {
+                return Err(format!("Could not read the active power plan (error {err})"));
+            }
+            let guid = *scheme;
+            LocalFree(scheme.cast());
+            Ok(guid)
+        }
+    }
+
+    fn read() -> Result<Actions, String> {
+        let scheme = active_scheme()?;
+        let (mut ac, mut dc) = (0, 0);
+        // SAFETY: every pointer is to a local that outlives the call.
+        let err = unsafe {
+            PowerReadACValueIndex(std::ptr::null_mut(), &scheme, &BUTTONS, &LID_ACTION, &mut ac)
+                | PowerReadDCValueIndex(std::ptr::null_mut(), &scheme, &BUTTONS, &LID_ACTION, &mut dc)
+        };
+        if err != 0 {
+            return Err(format!("Could not read what closing the lid does (error {err})"));
+        }
+        Ok(Actions { ac, dc })
+    }
+
+    fn write(actions: Actions) -> Result<(), String> {
+        let scheme = active_scheme()?;
+        // SAFETY: as in `read`. Setting the plan active again applies the new values at once.
+        let err = unsafe {
+            PowerWriteACValueIndex(std::ptr::null_mut(), &scheme, &BUTTONS, &LID_ACTION, actions.ac)
+                | PowerWriteDCValueIndex(std::ptr::null_mut(), &scheme, &BUTTONS, &LID_ACTION, actions.dc)
+                | PowerSetActiveScheme(std::ptr::null_mut(), &scheme)
+        };
+        if err != 0 {
+            return Err(format!("Windows did not change what closing the lid does (error {err})"));
+        }
+        if read()? != actions {
+            return Err("Windows did not apply the lid setting; read the status again".into());
+        }
+        Ok(())
+    }
+
+    /// What to put back when lid mode ends: the values saved when it began, else Sleep for both.
+    pub(super) fn restored(saved: Option<Actions>) -> Actions {
+        saved.unwrap_or(Actions { ac: SLEEP, dc: SLEEP })
+    }
+
+    /// Battery and power from GetSystemPowerStatus (AC line, battery flag, percent). A PC without a battery reads as
+    /// plugged in and full. Windows has no thermal state an app can read, so heat never pauses lid mode here.
+    pub(super) fn health((ac_line, battery_flag, percent): (u8, u8, u8)) -> Health {
+        let no_battery = battery_flag == 128 || percent > 100;
+        Health { thermal: 0, on_battery: ac_line == 0 && !no_battery, percent: if no_battery { 100 } else { percent } }
+    }
+
+    pub struct System {
+        previous: PathBuf,
+        task: &'static str,
+    }
+
+    impl System {
+        pub fn new(home: &Path) -> Self {
+            Self { previous: home.join("power-lid-previous.json"), task: "BC Agents lid recovery" }
+        }
+
+        fn saved(&self) -> Option<Actions> {
+            std::fs::read_to_string(&self.previous).ok().and_then(|t| serde_json::from_str(&t).ok())
+        }
+
+        fn schtasks(args: &[&str]) -> Result<(), String> {
+            let out = bca::platform::command("schtasks.exe").args(args).output().map_err(|e| format!("Could not run schtasks: {e}"))?;
+            if !out.status.success() {
+                return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+            }
+            Ok(())
+        }
+    }
+
+    impl Platform for System {
+        fn observe(&self) -> Result<Observation, String> {
+            let actions = read()?;
+            let mut status = PowerStatus::default();
+            // SAFETY: `status` is laid out as SYSTEM_POWER_STATUS.
+            if unsafe { GetSystemPowerStatus(&mut status) } == 0 {
+                return Err("Could not read the battery level; lid-closed running is paused".into());
+            }
+            Ok(Observation {
+                disabled: actions.ac == NOTHING && actions.dc == NOTHING,
+                health: health((status.ac_line, status.battery_flag, status.percent)),
+            })
+        }
+
+        fn switch(&self, disabled: bool) -> Result<(), String> {
+            if disabled {
+                let now = read()?;
+                // Keep the first values found: switching again (after another program reset it) must not save ours.
+                if self.saved().is_none() && now != (Actions { ac: NOTHING, dc: NOTHING }) {
+                    crate::config::write_atomic(&self.previous, &serde_json::to_string(&now).map_err(|e| e.to_string())?)?;
+                }
+                return write(Actions { ac: NOTHING, dc: NOTHING });
+            }
+            write(restored(self.saved()))?;
+            let _ = std::fs::remove_file(&self.previous);
+            Ok(())
+        }
+
+        fn recovery(&self, enabled: bool, record: &Path) -> Result<(), String> {
+            let exists = Self::schtasks(&["/Query", "/TN", self.task]).is_ok();
+            if !enabled {
+                return if exists { Self::schtasks(&["/Delete", "/TN", self.task, "/F"]) } else { Ok(()) };
+            }
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            let run = format!("\"{}\" --power-watchdog \"{}\"", exe.display(), record.display());
+            Self::schtasks(&["/Create", "/F", "/SC", "MINUTE", "/MO", "1", "/TN", self.task, "/TR", &run])
+                .map_err(|e| format!("The lid recovery task could not be made: {e}"))
+        }
+
+        fn ready(&self) -> bool {
+            read().is_ok()
+        }
+
+        fn authorize(&self) -> Result<(), String> {
+            Ok(())
+        }
+    }
 }
 
 pub fn watchdog(file: &Path) -> Result<(), String> {
@@ -642,6 +842,32 @@ mod tests {
         args[3] = args[3].strip_suffix(" with administrator privileges").unwrap().to_string();
         let out = run("/usr/bin/osascript", &args.iter().map(String::as_str).collect::<Vec<_>>(), true).unwrap();
         assert_eq!(out.trim_end(), format!("setup-lid-mode.sh|{user}|it's \"$HOME\" \\n ok"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_restores_what_was_saved_and_reads_battery_flags() {
+        use super::win::{health, restored, Actions};
+        assert_eq!(restored(Some(Actions { ac: 0, dc: 2 })), Actions { ac: 0, dc: 2 });
+        assert_eq!(restored(None), Actions { ac: 1, dc: 1 }, "lost values go back to Sleep");
+        let on_battery = health((0, 1, 42));
+        assert!(on_battery.on_battery && on_battery.percent == 42 && on_battery.thermal == 0);
+        // A desktop: no system battery (flag 128, percent 255) is plugged in and full.
+        let desktop = health((1, 128, 255));
+        assert!(!desktop.on_battery && desktop.percent == 100);
+        assert!(!health((0, 128, 255)).on_battery, "no battery is never on battery");
+    }
+
+    /// Reads the real lid setting and battery through powrprof without changing them.
+    #[cfg(windows)]
+    #[test]
+    fn windows_native_status_reads_without_changing_anything() {
+        let system = System::new(&std::env::temp_dir());
+        assert!(system.ready());
+        let before = system.observe().unwrap();
+        let again = system.observe().unwrap();
+        assert_eq!(before.disabled, again.disabled);
+        assert!(before.health.percent <= 100);
     }
 
     #[test]

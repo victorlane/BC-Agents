@@ -141,6 +141,7 @@ mod tests {
             agent: agent.into(),
             title: agent.into(),
             kind: "claude".into(),
+            kind_id: "claude".into(),
             status,
             task: "t-1".into(),
             auto_feedback: false,

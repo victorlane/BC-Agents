@@ -56,21 +56,27 @@ pub fn step_label(step: LidStep) -> &'static str {
     }
 }
 
+/// What the words call this computer.
+const MACHINE: &str = if cfg!(target_os = "macos") { "Mac" } else { "PC" };
+
 /// One line on what closed-lid mode is doing now.
 pub fn lid_line(status: &Status) -> String {
     let lid = &status.lid;
     match (lid.paused, lid.active, lid.enabled) {
-        (Some(Stop::Hot), _, _) => "Paused: too hot. It resumes when the Mac cools down.".into(),
-        (Some(Stop::LowBattery), _, _) => "Paused: low battery. It resumes when the Mac is plugged in.".into(),
-        (None, true, _) => "On: the Mac keeps working with the lid closed.".into(),
-        (None, false, true) if status.mode == Mode::Off => "On for the next keep-awake: the Mac sleeps normally now.".into(),
+        (Some(Stop::Hot), _, _) => format!("Paused: too hot. It resumes when the {MACHINE} cools down."),
+        (Some(Stop::LowBattery), _, _) => format!("Paused: low battery. It resumes when the {MACHINE} is plugged in."),
+        (None, true, _) => format!("On: the {MACHINE} keeps working with the lid closed."),
+        (None, false, true) if status.mode == Mode::Off => format!("On for the next keep-awake: the {MACHINE} sleeps normally now."),
         (None, false, true) => "On, waiting to start.".into(),
         (None, false, false) if !lid.ready => "Off. The first time needs an administrator password.".into(),
-        (None, false, false) => "Off: closing the lid puts the Mac to sleep.".into(),
+        // Windows: lid mode sets the power plan's lid action to Do nothing and puts the old one back after.
+        (None, false, false) if cfg!(windows) => "Off: closing the lid does what Windows' power plan says (usually sleep).".into(),
+        (None, false, false) => format!("Off: closing the lid puts the {MACHINE} to sleep."),
     }
 }
 
-/// Runs a closed-lid step. Blocking: authorizing waits for the person at macOS's administrator prompt.
+/// Runs a closed-lid step. Blocking: on macOS authorizing waits for the person at the administrator prompt (Windows
+/// needs none).
 pub fn change_lid(core: &AppCore, step: LidStep) -> Result<Status, String> {
     if step == LidStep::Authorize {
         core.power_lid_setup()?;
