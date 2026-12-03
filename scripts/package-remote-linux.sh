@@ -3,11 +3,11 @@ set -euo pipefail
 umask 022
 project_root=$(cd "$(dirname "$0")/.." && pwd)
 if [ "$(uname -s)-$(uname -m)" != Linux-x86_64 ]; then
-  echo '请在Linux x86_64构建环境中运行；Mac包不能安装到crew-room。' >&2
+  echo 'Run this in a Linux x86_64 build environment; the Mac package cannot be installed on crew-room.' >&2
   exit 1
 fi
 if [ ! -f "$project_root/remote/web-dist/index.html" ]; then
-  echo '请先在开发环境运行 npm --prefix app run build:remote，再把网页产物一起带入Linux构建环境。' >&2
+  echo 'Run npm --prefix app run build:remote in the development environment first, then bring the web build into the Linux build environment.' >&2
   exit 1
 fi
 build_dir=${CARGO_TARGET_DIR:-"$project_root/remote/target"}
@@ -19,16 +19,16 @@ mkdir "$stage/bin"
 install -m 755 "$build_dir/release/bca-remote" "$stage/bin/bca-remote"
 cp -R "$project_root/remote/web-dist" "$stage/web"
 cp -R "$project_root/remote/deploy" "$stage/deploy"
-cp "$project_root/remote/deploy/README.md" "$stage/使用说明.md"
+cp "$project_root/remote/deploy/README.md" "$stage/README.md"
 printf '%s\n' 'Linux-x86_64' > "$stage/PLATFORM"
 revision=${BCA_REMOTE_BUILD_REVISION:-unknown}
 if [[ ! "$revision" =~ ^([0-9a-f]{40}|unknown)$ ]]; then
-  echo 'BCA_REMOTE_BUILD_REVISION必须是完整Git提交号。' >&2
+  echo 'BCA_REMOTE_BUILD_REVISION must be a full Git commit hash.' >&2
   exit 1
 fi
 dirty=${BCA_REMOTE_BUILD_DIRTY:-unknown}
 if [[ ! "$dirty" =~ ^([01]|unknown)$ ]]; then
-  echo 'BCA_REMOTE_BUILD_DIRTY必须是0或1。' >&2
+  echo 'BCA_REMOTE_BUILD_DIRTY must be 0 or 1.' >&2
   exit 1
 fi
 minimum_glibc=$(readelf --version-info "$stage/bin/bca-remote" | sed -n 's/.*Name: GLIBC_\([0-9.]*\).*/\1/p' | sort -V | tail -n 1)

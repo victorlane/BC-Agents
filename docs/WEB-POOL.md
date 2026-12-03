@@ -1,58 +1,58 @@
-# BC Agents web：多个 Agent 并行查网页
+# BC Agents web: several agents browsing in parallel
 
-`bca web` 让几个 Agent 同时在各自独立的无界面网页里查资料。同时开几个由本机空闲内存决定，满了自动排队，Agent 查完自己释放。它不接管你自己的浏览器，也不保留登录；需要可见窗口、登录状态或截图时用 [`bca browser`](BROWSER-USE.md)。
+`bca web` lets several agents research at once, each in its own isolated headless page. How many can run at once depends on the machine's free memory; when full, requests queue automatically, and each agent releases its page when done. It does not take over your own browser and keeps no logins; for a visible window, login state or screenshots use [`bca browser`](BROWSER-USE.md).
 
-## 安装与启动
+## Install and start
 
-需要 Node.js 18+，以及一个本机已在运行的 Playwright 无界面 Chromium 服务端（例如 `chromium.launchServer({ headless: true, port: 9339, wsPath: 'pw' })`）。`bca web` 不自行下载或启动浏览器。
+Needs Node.js 18+ and a Playwright headless Chromium server already running locally (for example `chromium.launchServer({ headless: true, port: 9339, wsPath: 'pw' })`). `bca web` never downloads or starts a browser itself.
 
 ```bash
 cargo install --path . --locked --force
-npm --prefix web ci --ignore-scripts      # 只装一个固定版本的 playwright-core
+npm --prefix web ci --ignore-scripts      # installs only a pinned playwright-core
 bca web serve --endpoint ws://127.0.0.1:9339/pw
 ```
 
-安装包里 `bca` 旁边的 `web/cli.mjs` 会被优先使用；也可用 `BCA_WEB_RUNTIME` 指定。运行目录默认 `~/.bca/web`，可用 `BCA_WEB_HOME` 切换。客户端与服务端的 Playwright 版本须一致。
+The `web/cli.mjs` next to `bca` in the install package is used first; `BCA_WEB_RUNTIME` can point elsewhere. The run directory defaults to `~/.bca/web`; change it with `BCA_WEB_HOME`. Client and server Playwright versions must match.
 
-## 本机与内网地址
+## Local and private addresses
 
-任务页默认打不开本机和内网地址：回环（`127.0.0.0/8`、`localhost`、`::1`）、私网（`10/8`、`172.16/12`、`192.168/16`、`100.64/10`、`fc00::/7`）、链路本地与云元数据（`169.254.0.0/16`，含 `169.254.169.254`；`fe80::/10`、`fd00:ec2::254`）、`0.0.0.0`、组播与保留段，以及这些地址的 IPv6 写法（`::ffff:127.0.0.1`、NAT64、6to4）。
+Task pages cannot open local or private addresses by default: loopback (`127.0.0.0/8`, `localhost`, `::1`), private ranges (`10/8`, `172.16/12`, `192.168/16`, `100.64/10`, `fc00::/7`), link-local and cloud metadata (`169.254.0.0/16`, including `169.254.169.254`; `fe80::/10`, `fd00:ec2::254`), `0.0.0.0`, multicast and reserved ranges, and the IPv6 forms of these addresses (`::ffff:127.0.0.1`, NAT64, 6to4).
 
-每个任务页的全部网络请求都经服务自带的本机代理：它自己解析域名，判定地址后只连这个已判定的地址。所以不只第一个网址，跳转、重定向、页面里的图片、框架、脚本请求，以及解析时才指向内网的域名，都到不了这些地址。`open` 或 `navigate` 被拦时返回 `ADDRESS_BLOCKED`（换页时为 `navigation_failed` 并带 `code:"ADDRESS_BLOCKED"`），任务仍可继续用。
+All network requests from every task page go through the service's own local proxy: it resolves names itself, checks the address, and connects only to the address it checked. So not just the first URL, but navigations, redirects, images, frames and script requests in the page, and names that only resolve to a private address at lookup time, all fail to reach these addresses. A blocked `open` or `navigate` returns `ADDRESS_BLOCKED` (for a navigation, `navigation_failed` with `code:"ADDRESS_BLOCKED"`), and the task stays usable.
 
-确需打开本机页面（例如自己的开发服务器）时，由本人在启动服务时明确放行，默认关闭：
+When you really need a local page (for example your own dev server), allow it explicitly when starting the service; it is off by default:
 
 ```bash
 BCA_WEB_ALLOW_LOCAL=127.0.0.1:3000,localhost:5173 bca web serve --endpoint ws://127.0.0.1:9339/pw
 bca web serve --endpoint ws://127.0.0.1:9339/pw --allow-local 127.0.0.1:3000
 ```
 
-每项是 `主机:端口` 或只写 `主机`（任意端口），逗号分隔；`*` 放行全部本机与内网地址，只在完全信任任务内容时使用。
+Each entry is `host:port`, or just `host` (any port), comma-separated; `*` allows every local and private address. Use it only when you fully trust the task content.
 
-## 能同时开几个
+## How many at once
 
-取当前可用内存的四分之一，按每个任务 256 MiB 折算，再不超过 CPU 核数，至少 1 个。例如 32 GB、10 核、约七成内存空闲时为 10 个。`bca web status` 的 `capacity` 显示上限、依据、已用和排队数；`BCA_WEB_MAX_TASKS`（1 到 32）可固定上限。
+A quarter of currently available memory at 256 MiB per task, capped at the number of CPU cores, minimum 1. For example, 32 GB, 10 cores and about 70% memory free gives 10. `capacity` in `bca web status` shows the limit, its basis, how many are in use and how many are queued; `BCA_WEB_MAX_TASKS` (1 to 32) fixes the limit.
 
-满额时 `open` 最多排队 30 秒，有任务释放或内存回升就继续，仍满返回 `CAPACITY_REACHED`；加 `"wait":false` 不排队。
+When full, `open` queues for up to 30 seconds and continues as soon as a task is released or memory frees up; if still full it returns `CAPACITY_REACHED`. Add `"wait":false` to skip the queue.
 
-## 一个 Agent 的查资料流程
+## One agent's research flow
 
-每条请求是一行 JSON，经 stdin 传入：`printf '%s\n' '<JSON>' | bca web request`。
+Each request is one line of JSON on stdin: `printf '%s\n' '<JSON>' | bca web request`.
 
-1. `{"method":"open","task":"t1","url":"https://..."}`：建本任务自己的独立页面。
-2. `{"method":"join","task":"t1","label":"A"}` 得到 `actorId`；`{"method":"claim","task":"t1","actorId":"..."}` 得到 `lease`。
-3. 读：`{"method":"find",...,"queries":["关键词"],"scope":{"role":"main","name":""}}` 只返回关键词附近的正文片段与来源网址；`observe` 返回页面结构（ARIA）。
-4. 换页：`{"method":"act",...,"requestId":"nav-1","sequence":1,"operation":{"type":"navigate","url":"..."}}`。
-5. 查完：`{"method":"close","task":"t1","actorId":"...","lease":{...},"discard":true}` 自行释放，排队的任务随即继续。
+1. `{"method":"open","task":"t1","url":"https://..."}`: creates this task's own isolated page.
+2. `{"method":"join","task":"t1","label":"A"}` returns an `actorId`; `{"method":"claim","task":"t1","actorId":"..."}` returns a `lease`.
+3. Read: `{"method":"find",...,"queries":["keyword"],"scope":{"role":"main","name":""}}` returns only body text snippets near the keywords, with source URLs; `observe` returns the page structure (ARIA).
+4. Navigate: `{"method":"act",...,"requestId":"nav-1","sequence":1,"operation":{"type":"navigate","url":"..."}}`.
+5. Done: `{"method":"close","task":"t1","actorId":"...","lease":{...},"discard":true}` releases the page, and queued tasks continue right away.
 
-页面响应开始就算打开成功，最多再等 5 秒加载；`loaded:false` 表示仍在加载，已到正文可读。页面头部资源迟迟不到、正文区域建不起来时，`find` 改读已收到的 HTML 正文（返回 `source:"html"`），不执行脚本；`observe` 返回 `PAGE_NOT_READY`。跳转失败返回 `navigation_failed`，读取超时返回 `READ_FAILED`，都不影响任务继续使用。
+A page counts as opened once its response starts, with up to 5 more seconds for loading; `loaded:false` means it is still loading but the body is readable. If the page's head resources never arrive and the body area cannot be built, `find` reads the HTML body received so far instead (returns `source:"html"`) without running scripts, and `observe` returns `PAGE_NOT_READY`. A failed navigation returns `navigation_failed` and a read timeout returns `READ_FAILED`; neither stops the task from being used.
 
-## 填写、点击与本人控制
+## Filling, clicking and your control
 
-`fill_form`（textbox）和 `click` 需要当前观察里唯一出现的 role/name，并绑定到观察当时的控件。观察和动作回执带有 `pageId` 与 `documentId`。页面重载或旧控件被替换时，派发前拦下的动作返回 `phase:"not_dispatched"`，可重新观察，再用新的 `requestId` 和下一个 `sequence` 操作。
+`fill_form` (textbox) and `click` need a role/name that appears exactly once in the current observation, and bind to the control as it was when observed. Observations and action receipts carry `pageId` and `documentId`. If the page reloaded or the old control was replaced, an action stopped before dispatch returns `phase:"not_dispatched"`; observe again, then act with a new `requestId` and the next `sequence`.
 
-动作开始后结果不明会返回 `phase:"outcome_unknown"`，任务暂停，旧动作不自动重发。由本人用 `bca web request --control` 核对后 `resume` 或 `close`。同一任务可由多个执行者排队交接（`wait`、`yield`），旧执行者交出后不能再写。
+If an action's outcome is unknown after it started, it returns `phase:"outcome_unknown"` and the task pauses; the old action is never resent automatically. You check with `bca web request --control`, then `resume` or `close`. Several actors can queue and hand over the same task (`wait`, `yield`); an actor that handed over can no longer write.
 
-页面卡在脚本里不响应时，读取和派发前检查最多等 5 秒，返回 `PAGE_UNRESPONSIVE`（`not_dispatched`），任务不会一直处于在途。仍有调用在途时，本人可用 `close` 加 `"force":true` 强制释放。任务和排队者很多时 `status` 会分页并标 `truncated:true`，用返回的 `nextCursor` 以 `{"method":"status","cursor":N}` 取下一页；加 `"task":"t1"` 查看单个任务的完整状态。正文、观察和未建成主体时的 HTML 超过上限时在传回前就拒绝（观察按页面内估算的快照大小，HTML 等接收完按最终大小）。打开超时后迟到的页面在浏览器确认关闭前仍占额度，`status` 的 `cleanup` 列出它们；本人可用 `{"method":"cleanup"}`（`--control`）重试关闭。
+When a page is stuck in a script, reads and pre-dispatch checks wait at most 5 seconds and return `PAGE_UNRESPONSIVE` (`not_dispatched`), so a task never stays in flight forever. While calls are still in flight, you can force a release with `close` plus `"force":true`. With many tasks and queued actors, `status` pages its output and marks `truncated:true`; fetch the next page with the returned `nextCursor` as `{"method":"status","cursor":N}`, and add `"task":"t1"` for one task's full status. Body text, observations and the fallback HTML are rejected before being sent back when over the size limit (observations by the snapshot size estimated in the page, HTML by its final size once received). Pages that arrive late after an open timeout still count against capacity until the browser confirms they closed; `cleanup` in `status` lists them, and you can retry closing them with `{"method":"cleanup"}` (`--control`).
 
-本工具只记录任务和页面编号及执行阶段，不保存页面正文、填写内容、Cookie 或截图。运行目录在启动时收紧为 `0700`，`control.json` 和 socket 为 `0600`，`control.json` 整份写入。它不是多用户安全沙箱：同一系统用户的程序都能访问本机控制入口。
+This tool records only task and page IDs and execution phases; it never stores page text, filled-in content, cookies or screenshots. The run directory is tightened to `0700` at startup, `control.json` and the socket to `0600`, and `control.json` is written atomically. It is not a multi-user security sandbox: any program running as the same system user can reach the local control endpoint.

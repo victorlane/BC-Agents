@@ -1,2 +1,1 @@
-- 全屏时菜单栏和标题栏那条横带不再盖住侧栏顶部和标签栏，红绿灯按钮（关闭、最小化、退出全屏）也不会再消失。
 - In full screen the menu bar and title bar strip no longer cover the sidebar head and tab bars, and the close, minimize and full-screen buttons no longer disappear.

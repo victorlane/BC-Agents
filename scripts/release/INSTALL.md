@@ -6,7 +6,7 @@ Later upgrades: from this version on BC Agents updates itself (BC Agents → Che
 
 1. Run `shasum -a 256 -c SHA256SUMS` next to the downloaded archive; unzip and run it again inside this directory.
 2. Use Finder to copy `BC Agents.app` into `~/Applications`; create that folder for a first installation.
-3. Optional: to use the `bca` command in your own terminal, install the matching CLI from this directory. The app carries the same CLI inside (`BC Agents.app/Contents/Resources/bin/bca`), so conversation status, notifications and the project manager (项目经理) work without this step:
+3. Optional: to use the `bca` command in your own terminal, install the matching CLI from this directory. The app carries the same CLI inside (`BC Agents.app/Contents/Resources/bin/bca`), so conversation status, notifications and the project manager work without this step:
 
    ```sh
    mkdir -p "$HOME/.cargo/bin"

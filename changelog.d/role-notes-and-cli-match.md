@@ -1,6 +1,3 @@
-- 项目经理和每日分析的职责说明（`~/.bca/app/pm`、`~/.bca/app/daily` 里的 CLAUDE.md、AGENTS.md）改了就不会再被 BC Agents 覆盖：没动过的继续跟着新版本更新，删掉文件下次启动恢复默认。升级前就已存在、内容和当前默认不同的文件一律当成你自己的，保持原样。
-- `bca` 命令行和 App 不是同一版源码构建时，侧栏底部会一直提示，装上配套的命令行并重开 App 后消失。新增 `bca version`，输出源码指纹。
 - Duties of the project manager and daily analysis roles (CLAUDE.md and AGENTS.md under `~/.bca/app/pm` and `~/.bca/app/daily`) are no longer overwritten once edited: untouched files keep following new versions, and deleting a file restores the default at the next start. A file that already existed before this version and differs from the current default is treated as yours and left as it is.
 - When the `bca` CLI and the app were built from different source, the sidebar keeps a notice at the bottom until the matching CLI is installed and the app reopened. New `bca version` prints the source fingerprint.
-- 桌面程序的 `--source-version` 会在打开窗口前输出共享源码指纹，可直接和 `bca version` 核对。
 - The desktop executable accepts `--source-version` for checking its shared source fingerprint against `bca version` before opening a window.

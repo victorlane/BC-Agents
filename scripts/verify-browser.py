@@ -88,14 +88,14 @@ def main():
     try:
         opened.add('fixture')
         call(['open', url, '--persistent', '--headless'])
-        call(['fill', ref('textbox', 'Message'), '--text-stdin'], text='中文消息\nsecond line')
-        assert evaluate("() => document.querySelector('#message').value") == '中文消息\nsecond line'
+        call(['fill', ref('textbox', 'Message'), '--text-stdin'], text='Grüße, café\nsecond line')
+        assert evaluate("() => document.querySelector('#message').value") == 'Grüße, café\nsecond line'
         report['checks']['unicode_stdin_fill'] = True
         call(['fill', ref('textbox', 'Message'), '--text-stdin'], text='--session=literal-text')
         assert evaluate("() => document.querySelector('#message').value") == '--session=literal-text'
         call(['fill', ref('textbox', 'Message'), '--config=literal-text'])
         assert evaluate("() => document.querySelector('#message').value") == '--config=literal-text'
-        call(['fill', ref('textbox', 'Message'), '--text-stdin'], text='中文消息\nsecond line')
+        call(['fill', ref('textbox', 'Message'), '--text-stdin'], text='Grüße, café\nsecond line')
         report['checks']['literal_text_is_not_a_provider_flag'] = True
 
         call(['click', ref('button', 'Increment')])

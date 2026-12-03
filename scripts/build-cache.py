@@ -71,7 +71,7 @@ def metadata(path, common):
                  and cache_key(data['source'], data['gitdir'], data['kind']) == path.name
                  and (path / 'CACHEDIR.TAG').read_text().startswith(TAG.splitlines()[0]))
     except (KeyError, TypeError) as error:
-        raise ValueError(f'缓存归属标记不完整：{path}') from error
+        raise ValueError(f'incomplete cache ownership marker: {path}') from error
     if not valid:
         raise ValueError('cache ownership does not match')
     return data
@@ -163,12 +163,12 @@ def prune(base, common, budget, idle_days, apply=False, protected=()):
                     row.update(action='keep', reason=reason)
                     continue
                 # Only this exact, freshly verified, tool-owned compiler directory is removed.
-                print(f'回收新入口的闲置编译缓存：{path} ({row["reason"]})', file=sys.stderr)
+                print(f'reclaiming idle build cache: {path} ({row["reason"]})', file=sys.stderr)
                 shutil.rmtree(path)
                 report['removed'].append(str(path))
             except (OSError, ValueError, KeyError, TypeError) as error:
                 row.update(action='keep', reason='cleanup-failed', error=str(error))
-                print(f'缓存未能回收，已保留：{path}：{error}', file=sys.stderr)
+                print(f'could not reclaim cache, kept: {path}: {error}', file=sys.stderr)
     remaining = sum(row['bytes'] for row in report['entries'] if row['path'] not in report['removed'])
     report['over_budget_bytes'] = max(0, remaining - budget)
     if base.exists():
@@ -192,9 +192,9 @@ def run(args, ctx):
     path = base / key
     command = args.command[1:] if args.command[:1] == ['--'] else args.command
     if not command:
-        raise ValueError('run 后需用 -- 给出构建命令')
+        raise ValueError('run needs the build command after --')
     if any(arg == '--target-dir' or arg.startswith('--target-dir=') for arg in command):
-        raise ValueError('本入口统一管理 CARGO_TARGET_DIR，请移除额外的 --target-dir')
+        raise ValueError('this tool manages CARGO_TARGET_DIR; remove the extra --target-dir')
     with lock(base, key, blocking=True):
         if path.exists():
             data = metadata(path, common)
@@ -208,7 +208,7 @@ def run(args, ctx):
         env = dict(os.environ, CARGO_TARGET_DIR=str(path),
                    BCA_REMOTE_BUILD_DIR=str(path / 'remote'), BCA_CRYPTO_BUILD_DIR=str(path / 'crypto'),
                    BCA_REMOTE_TOOLS_DIR=str(path / 'tools'), BCA_BUILD_STAGE_ROOT=str(path / 'staging'))
-        print(f'复用编译目录：{path}', file=sys.stderr)
+        print(f'reusing build directory: {path}', file=sys.stderr)
         child = None
         result = 1
         # Builds often run from an agent inside the BC Agents the user is typing in; on all ten cores at normal
@@ -221,7 +221,7 @@ def run(args, ctx):
             result = child.wait(timeout=args.timeout_seconds)
         except subprocess.TimeoutExpired:
             result = 124
-            print('构建超时，停止本次构建进程；缓存保留，可修正后续跑。', file=sys.stderr)
+            print('build timed out; stopped the build processes. The cache is kept, so fix and rerun.', file=sys.stderr)
         except KeyboardInterrupt:
             result = 130
         finally:
@@ -233,14 +233,14 @@ def run(args, ctx):
         # worktree caches escape the same budget indefinitely.
         report = prune(base, common, args.budget_bytes, args.idle_days, apply=True, protected=(key,))
         if report['over_budget_bytes']:
-            print('缓存超过预算，但正在使用或无法核实的内容已保留；用 plan 查看原因。', file=sys.stderr)
+            print('cache is over budget, but entries in use or that cannot be verified were kept; run plan to see why.', file=sys.stderr)
     return result
 
 
 def number(value):
     parsed = float(value)
     if not math.isfinite(parsed) or parsed < 0:
-        raise argparse.ArgumentTypeError('请输入有限的非负数')
+        raise argparse.ArgumentTypeError('enter a finite non-negative number')
     return parsed
 
 
@@ -249,7 +249,7 @@ def interrupted(_signal, _frame):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='同一工作区复用编译缓存；仅回收本入口创建的缓存。历史target不纳管。')
+    parser = argparse.ArgumentParser(description='Reuse build caches per workspace; reclaims only caches this tool created. Existing target directories are left alone.')
     commands = parser.add_subparsers(dest='action', required=True)
     for action in ['path', 'run', 'plan', 'prune']:
         command = commands.add_parser(action)
@@ -262,7 +262,7 @@ def main():
             command.add_argument('--timeout-seconds', type=number, default=1200)
             command.add_argument('command', nargs=argparse.REMAINDER)
         if action == 'prune':
-            command.add_argument('--apply', action='store_true', help='执行清理；不带此项只预览')
+            command.add_argument('--apply', action='store_true', help='perform the cleanup; without it, only preview')
     args = parser.parse_args()
     ctx = context()
     source, common, gitdir, base = ctx
@@ -272,7 +272,7 @@ def main():
     args.budget_bytes = int(args.budget_gib * 1024 ** 3)
     if args.action == 'run':
         if args.timeout_seconds == 0:
-            raise ValueError('构建超时须大于0秒')
+            raise ValueError('build timeout must be greater than 0 seconds')
         previous = signal.signal(signal.SIGTERM, interrupted)
         try:
             return run(args, ctx)

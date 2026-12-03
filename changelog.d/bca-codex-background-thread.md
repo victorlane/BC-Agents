@@ -1,2 +1,1 @@
-- Codex 在后台整理记忆时，BC Agents 不再把对话误标成「已退出」，对话里的 Word 等文件链接也能照常点开，不会落到 Codex 自带的文本查看器里报 UTF-8 错误。
 - While Codex consolidates memories in the background, BC Agents no longer marks the conversation exited, and file links such as Word documents keep opening from BC Agents instead of falling through to Codex's text viewer and its UTF-8 error.

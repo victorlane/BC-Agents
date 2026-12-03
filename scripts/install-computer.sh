@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 repo_dir=$(cd "$(dirname "$0")/.." && pwd)
-if [ "$(uname -s)" != Darwin ]; then echo 'Computer Use 辅助程序目前只支持 macOS。' >&2; exit 1; fi
+if [ "$(uname -s)" != Darwin ]; then echo 'The Computer Use helper supports macOS only.' >&2; exit 1; fi
 bash "$repo_dir/native/computer-use-macos/build-app.sh"
 source_app="$repo_dir/target/computer-use.noindex/BC Agents Computer Use.app"
 install_dir="$HOME/Applications"
@@ -21,9 +21,9 @@ if [ -d "$target_app" ]; then
     mv "$backup/BC Agents Computer Use.app" "$target_app"
     exit 1
   fi
-  echo "上一版：$backup"
+  echo "Previous version: $backup"
 else
   mv "$stage/BC Agents Computer Use.app" "$target_app"
 fi
-echo "已安装：$target_app"
-echo '下一步：bca computer doctor；需要授权时运行 bca computer permissions，由本人操作系统设置。'
+echo "Installed: $target_app"
+echo 'Next: bca computer doctor. If permissions are needed, run bca computer permissions and grant them yourself in System Settings.'

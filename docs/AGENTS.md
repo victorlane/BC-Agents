@@ -1,110 +1,110 @@
-# Agent 描述表：以后加一个 Agent 主要是加一行数据
+# Agent table: adding an agent is mostly adding one row
 
-[回到 BC Agents](../README.zh-CN.md)
+[Back to BC Agents](../README.md)
 
-**目标：** 每个编程 Agent 命令行在 BC Agents 里只用一行数据描述：叫什么、怎么找、怎么启动、怎么恢复、怎么回报状态。以前这些散在 `agent.rs`、`launch.rs`、`clis.rs` 的各个 `match` 里，加一个 Agent 要改五六处。这一轮引入描述表，并通过它加入 opencode 和 Pi。
+**Goal:** each coding-agent CLI is described in BC Agents by a single row of data: its name, how to find it, how to launch it, how to resume it, and how it reports status. These used to be scattered across `match` arms in `agent.rs`, `launch.rs` and `clis.rs`, so adding an agent meant changing five or six places. This round introduces the table and uses it to add opencode and Pi.
 
-## 表在哪里、有哪些列
+## Where the table is and its columns
 
-`src/agents_spec.rs` 里的 `AGENTS`，用 Rust 常量写成，编译时就做类型检查，不需要额外读文件。顺序就是新建对话下拉菜单的顺序；第一个装了的 Agent 是新用户的默认。
+`AGENTS` in `src/agents_spec.rs`, written as Rust constants so it is type-checked at compile time with no extra file to read. Its order is the order of the new-conversation dropdown; the first installed agent is the default for new users.
 
-| 列 | 意思 | 例子 |
+| Column | Meaning | Example |
 |---|---|---|
-| `id` | 记录里的 kind 名，`bca hook <id> <事件>` 和 App 都用它 | `opencode` |
-| `kind` | 对应的 `Kind`；`Kind::Other` 表示普通命令（没有状态 hook） | `Kind::Pi` |
-| `commands` | 选中这个 Agent 的命令名，第一个是实际启动的程序 | `["kimi", "kimi-cli"]` |
-| `detect` | 在 PATH 里找哪些程序来判断装没装（只看文件，不运行） | `["agy", "antigravity"]` |
-| `label`、`install_url` | 显示名，「未安装」里的安装说明链接 | |
-| `install_command`、`login_command` | 启动后马上退出时面板里给的安装、登录命令（没有就只给链接，见 `launch_failure.rs`） | `Some("codex login")` |
-| `bypass_args` / `own_args` | 权限开关是「免确认」/「按 Agent 自己的设置」时加的参数 | `["--yolo"]` |
-| `bypass_env` | 免确认要靠环境变量而不是参数时用 | 目前没有 Agent 用到；留给只认环境变量的 Agent |
-| `model_args` / `effort_args` | 模型、思考档位的参数模板，`{model}`、`{effort}` 会被替换 | `["-m", "{model}"]` |
-| `resume_by_id` / `resume_latest` | 按保存的会话 id 恢复；没有 id 时怎么恢复（空 = 重新开） | `["--session", "{id}"]` / `["--continue"]` |
-| `extra` | `true`：只在找到时出现，不列进「未安装」（表里额外的普通 Agent） | `Aider` 这类 |
-| `hooks` | 状态怎么回报：`ClaudeSettings`、`Codex`、`KimiConfig`、`AntigravityHooksJson`、`PiExtension`、`OpencodePlugin`、`None` | |
-| `launch` | `Direct`（`程序 [hook 参数] [权限参数] [模型] [恢复]`）、`BC Agents`（经 `bca stepfun` / `bca qwen` 启动）、`Bespoke`（自己的代码） | |
+| `id` | The kind name in records, used by `bca hook <id> <event>` and the app | `opencode` |
+| `kind` | The matching `Kind`; `Kind::Other` means a plain command (no status hooks) | `Kind::Pi` |
+| `commands` | Command names that select this agent; the first is the program actually launched | `["kimi", "kimi-cli"]` |
+| `detect` | Programs to look for in PATH to decide whether it is installed (file check only, never run) | `["agy", "antigravity"]` |
+| `label`, `install_url` | Display name, and the install-instructions link under "Not installed" | |
+| `install_command`, `login_command` | Install and login commands shown in the panel when the agent exits right after launch (link only when absent; see `launch_failure.rs`) | `Some("codex login")` |
+| `bypass_args` / `own_args` | Flags added when the permission switch is "skip approvals" / "use the agent's own settings" | `["--yolo"]` |
+| `bypass_env` | For when skipping approvals needs an environment variable instead of a flag | No agent uses it yet; reserved for agents that only read an env var |
+| `model_args` / `effort_args` | Flag templates for model and reasoning effort; `{model}` and `{effort}` are substituted | `["-m", "{model}"]` |
+| `resume_by_id` / `resume_latest` | Resume by saved session id; how to resume without an id (empty = start fresh) | `["--session", "{id}"]` / `["--continue"]` |
+| `extra` | `true`: only shown when found, not listed under "Not installed" (extra plain agents in the table) | Agents like `Aider` |
+| `hooks` | How status is reported: `ClaudeSettings`, `Codex`, `KimiConfig`, `AntigravityHooksJson`, `PiExtension`, `OpencodePlugin`, `None` | |
+| `launch` | `Direct` (`program [hook flags] [permission flags] [model] [resume]`), `BC Agents` (launched via `bca stepfun` / `bca qwen`), `Bespoke` (its own code) | |
 
-读这张表的地方：
+Code that reads the table:
 
-- `Kind::of_command`：命令名对应哪个 kind。
-- `clis::detect`：哪些 Agent 装了（StepFun 另查 Pi 运行时，Qwen 另认 `BCA_QWEN_BIN`），后面接 agents.json 里用户自己的。
-- `launch::model_flags`、`agent_command`、`resume_command`：启动、恢复的命令行。
+- `Kind::of_command`: which kind a command name maps to.
+- `clis::detect`: which agents are installed (StepFun also checks the Pi runtime, Qwen also honors `BCA_QWEN_BIN`), followed by the user's own entries from agents.json.
+- `launch::model_flags`, `agent_command`, `resume_command`: launch and resume command lines.
 
-每一种现有 Agent 的启动、恢复命令都有逐字比对的单元测试，迁到表上之后输出一个字都没变。
+Every existing agent's launch and resume commands have verbatim unit tests; moving them onto the table did not change a single character of output.
 
-## 还有哪些是自己的代码（以后可以继续迁）
+## What is still custom code (can be migrated later)
 
-- **Codex 的恢复**：用 `codex resume <覆盖> <免确认> <模型> <id|--last>` 子命令，参数顺序和 hooks 信任记录有关，留在 `launch.rs`。表里的 Codex 一行只记录了这些值，有测试保证两边一致。
-- **各家写 hook 配置**：`commands::write_claude_hooks` 仍按 kind 分支（Claude/CodeBuddy 的 settings 文件、Kimi 和 Antigravity 改用户自己的配置文件、opencode/Pi 写到 `BCA_HOME`）。可以改成按 `hooks` 列分支。
-- **hook 守卫**：`hook::foreign_caller` 的名单（antigravity、stepfun、qwen、opencode、pi）可以变成表里的一列。
-- **状态显示的特例**：`Agent::effective_status`、`initial_tab_status` 里 Antigravity、Codex 的特殊处理。
-- **App 一侧**：`app/src/models.ts` 的 `AGENTS`、`vendoricons.ts` 的标记、`sidebar.ts` 的 `KIND_NAMES`/`MARKED` 仍是手写列表；可以改为由 `clis_detect` 的结果提供名字和顺序。模型列表探测在 `app/src-tauri/src/models.rs`。
-- **额度、用量、自动驾驶、对话转写搜索、指南注入**：只做了 Claude/Codex/Kimi 等几家，与表无关。
+- **Codex resume**: uses the `codex resume <overrides> <skip approvals> <model> <id|--last>` subcommand; the argument order matters for the hooks trust record, so it stays in `launch.rs`. The Codex row only records these values, and a test keeps both sides consistent.
+- **Writing each agent's hook config**: `commands::write_claude_hooks` still branches on kind (Claude/CodeBuddy settings files, Kimi and Antigravity edit the user's own config, opencode/Pi write into `BCA_HOME`). It could branch on the `hooks` column instead.
+- **Hook guard**: the `hook::foreign_caller` list (antigravity, stepfun, qwen, opencode, pi) could become a table column.
+- **Status display special cases**: Antigravity and Codex handling in `Agent::effective_status` and `initial_tab_status`.
+- **App side**: `AGENTS` in `app/src/models.ts`, the marks in `vendoricons.ts`, and `KIND_NAMES`/`MARKED` in `sidebar.ts` are still hand-written lists; they could take names and order from `clis_detect`. Model list probing is in `app/src-tauri/src/models.rs`.
+- **Limits, usage, autopilot, transcript search, guide injection**: only implemented for a few agents such as Claude/Codex/Kimi; unrelated to the table.
 
-## opencode（`opencode-ai`，按 1.19.6 验证）
+## opencode (`opencode-ai`, verified on 1.19.6)
 
-- **状态：** BC Agents 把状态插件写到 `BCA_HOME/opencode/bca-status.js`（每次启动重写，里面带当前 `bca` 的路径），再在启动命令前加 `OPENCODE_CONFIG_CONTENT='{"plugin":["<那个文件>"]}'`。读了已安装包里的源码：opencode 依次加载全局配置、`OPENCODE_CONFIG`、项目配置、`.opencode` 目录，最后加载 `OPENCODE_CONFIG_CONTENT` 并合并进去，`plugin` 列表是追加的。所以你的 provider、模型、插件都照常生效，`~/.config/opencode` 和项目的 `.opencode/` 都不会被 BC Agents 改。
-- **事件对应：** 插件初始化 → `SessionStart`（空闲）；新建主会话 `session.created` → `SessionStart`（记下会话 id）；`session.status` 变忙 → `UserPromptSubmit`（运行中）；`session.idle` → `Stop`，带最后一条助手回复（回复以问句结尾时显示为「在问你」）；`permission.asked` → `PermissionRequest`（等你批准，显示权限名和命令）；`permission.replied` → `PermissionResult`；`question.asked` / `question.replied` → 提问工具；`session.error` 为中止时发 `Interrupt`，其他错误在 `Stop` 里带 `Error: …`。子代理会话（有 `parentID`）的事件不算。
-- **恢复：** 有会话 id 用 `--session <id>`，没有用 `--continue`。**模型：** `-m provider/model`；App 用 `opencode models` 列出可选模型。
-- **权限：** 「免确认」加 `--auto`：自动批准所有没被你明确 `deny` 的权限，你写的 `deny` 仍然有效。「按 Agent 自己的设置」什么都不加。opencode 默认本来就不问 bash，想要批准要在自己的配置里写 `"permission": {"bash": "ask"}`。
-- **注意：** 如果你自己也设置了 `OPENCODE_CONFIG_CONTENT`，BC Agents 启动的会话里它会被 BC Agents 的这份替换。opencode 自己会往 `~/.config/opencode` 装 `@opencode-ai/plugin`（`node_modules`、`package.json`）；不经 BC Agents 直接开 opencode 也一样，不是 BC Agents 写的。`--pure` 会关掉外部插件，状态也就没了。
+- **Status:** BC Agents writes a status plugin to `BCA_HOME/opencode/bca-status.js` (rewritten on every launch, containing the current `bca` path), then prefixes the launch command with `OPENCODE_CONFIG_CONTENT='{"plugin":["<that file>"]}'`. From the installed package's source: opencode loads the global config, `OPENCODE_CONFIG`, the project config and the `.opencode` directory in order, then loads `OPENCODE_CONFIG_CONTENT` and merges it in, appending to the `plugin` list. So your providers, models and plugins all still apply, and BC Agents never changes `~/.config/opencode` or the project's `.opencode/`.
+- **Event mapping:** plugin init -> `SessionStart` (idle); a new main session `session.created` -> `SessionStart` (records the session id); `session.status` turning busy -> `UserPromptSubmit` (running); `session.idle` -> `Stop` with the last assistant reply (shown as "Needs reply" when the reply ends with a question); `permission.asked` -> `PermissionRequest` (needs your approval, showing the permission name and command); `permission.replied` -> `PermissionResult`; `question.asked` / `question.replied` -> the question tool; `session.error` sends `Interrupt` when aborted, other errors carry `Error: …` in `Stop`. Events from sub-agent sessions (with a `parentID`) are ignored.
+- **Resume:** `--session <id>` when there is a session id, otherwise `--continue`. **Model:** `-m provider/model`; the app lists choices with `opencode models`.
+- **Permissions:** "Skip approvals" adds `--auto`: automatically approves every permission you have not explicitly set to `deny`; your `deny` rules still apply. "Use the agent's own settings" adds nothing. opencode does not ask for bash by default; to require approval, set `"permission": {"bash": "ask"}` in your own config.
+- **Note:** if you set `OPENCODE_CONFIG_CONTENT` yourself, BC Agents' value replaces it in sessions BC Agents launches. opencode installs `@opencode-ai/plugin` (`node_modules`, `package.json`) into `~/.config/opencode` by itself; it does the same when you run opencode without BC Agents, so BC Agents did not write it. `--pure` disables external plugins, and with them status.
 
-## Pi（`@mariozechner/pi-coding-agent`，命令 `pi`，按 0.73.1 验证）
+## Pi (`@mariozechner/pi-coding-agent`, command `pi`, verified on 0.73.1)
 
-- 用你自己装的 `pi`、自己的 provider、扩展和设置。BC Agents 不设 `PI_CODING_AGENT_DIR`，不加 `--no-extensions`，只加一个 `--extension BCA_HOME/pi/bca-status.mjs`。
-- **状态：** 和 StepFun 的扩展同一套：`session_start` → `SessionStart`，`agent_start` → `UserPromptSubmit`，`agent_end` → `Stop`（带最后的回复，出错时带错误），只有真正退出（`reason: quit`）才发 `SessionEnd`，`/new`、`/resume` 换会话时跟着新的会话文件走。
-- **恢复：** 扩展报告的会话 id 就是会话文件路径，恢复用 `--session <文件>`；没有时用 `--continue`。**模型：** `--model provider/model`，思考档位 `--thinking`；App 用 `pi --offline --list-models` 列出有密钥的模型。
-- **权限：** Pi 没有批准提示，权限开关对它不起作用（两种设置启动命令完全一样）。
+- Uses your own `pi`, providers, extensions and settings. BC Agents does not set `PI_CODING_AGENT_DIR` or add `--no-extensions`; it only adds `--extension BCA_HOME/pi/bca-status.mjs`.
+- **Status:** same scheme as the StepFun extension: `session_start` -> `SessionStart`, `agent_start` -> `UserPromptSubmit`, `agent_end` -> `Stop` (with the last reply, or the error on failure); `SessionEnd` is sent only on a real exit (`reason: quit`), and `/new` or `/resume` follow the new session file.
+- **Resume:** the session id the extension reports is the session file path, so resume uses `--session <file>`; without one, `--continue`. **Model:** `--model provider/model`, reasoning effort `--thinking`; the app lists models that have keys with `pi --offline --list-models`.
+- **Permissions:** Pi has no approval prompts, so the permission switch does nothing (both settings produce the same launch command).
 
-## 两边共同的保护
+## Protections shared by both
 
-- 插件和扩展只在 `BCA_ID` 存在时回报；在 BC Agents 外面用同一个 opencode/Pi 不受影响（它们本来也不会加载这些文件）。
-- Agent 在自己的 shell 工具里再开一个 opencode/pi/StepFun 时，子进程会继承 `BCA_ID`。插件第一次加载时设 `BCA_STATUS_OWNER=<自己的 pid>`，子进程看到别人的 pid 就不回报，不会把父会话的 id 换掉。
-- `bca hook opencode|pi …` 只改同类的记录（`hook::foreign_caller`），比如 Claude 里跑的 opencode 不会改 Claude 对话的状态。
+- The plugin and extension report only when `BCA_ID` is set; using the same opencode/Pi outside BC Agents is unaffected (they would not load these files anyway).
+- When an agent starts another opencode/pi/StepFun from its own shell tool, the child inherits `BCA_ID`. On first load the plugin sets `BCA_STATUS_OWNER=<its own pid>`; a child that sees someone else's pid does not report, so it never replaces the parent session's id.
+- `bca hook opencode|pi …` only changes records of the same kind (`hook::foreign_caller`); for example, opencode running inside Claude does not change the Claude conversation's status.
 
-## 普通 Agent：表里的和用户自己加的（hooks: none）
+## Plain agents: from the table and user-added (hooks: none)
 
-普通 Agent（`kind: Other`、`hooks: None`）能被找到、出现在列表、按命令启动；没有状态 hook，侧栏在它的窗格活着时显示运行中，退出后「恢复」就是把同一条命令再跑一次（没有会话 id，也不加 `--continue`）。权限开关、模型和思考档位对它们不起作用：没有一家的免确认参数在真实安装上核对过，所以一个都不加。
+Plain agents (`kind: Other`, `hooks: None`) can be detected, appear in lists and launch by command. They have no status hooks: the sidebar shows them as running while their pane is alive, and after exit "Resume" just runs the same command again (no session id, no `--continue`). The permission switch, model and reasoning effort do nothing for them: none of their skip-approval flags has been checked against a real install, so none is added.
 
-**表里的（`extra: true`，只在找到时出现）：** 不放进「未安装」和准备情况清单，免得清单越拉越长；装了就出现在新建任务的下拉、「+」菜单和引导的默认 Agent 里。2026-11-27 按 npm、PyPI、Homebrew 和各家安装页核对了命令名：
+**From the table (`extra: true`, only shown when found):** kept out of "Not installed" and the readiness checklist so those lists do not keep growing; once installed they appear in the new-task dropdown, the "+" menu and the onboarding default agent. Command names were checked against npm, PyPI, Homebrew and each vendor's install page on 2026-11-27:
 
-| 显示名 | 命令 | 核对来源 |
+| Display name | Command | Source |
 |---|---|---|
-| Aider | `aider` | PyPI `aider-chat` 0.86.2；aider.chat/docs/install.html |
-| Goose | `goose` | Homebrew `block-goose-cli` 1.61.1；goose-docs.ai。数据库迁移工具 `goose` 也叫这个名字，装了它也会显示成 Goose |
-| Amp | `amp` | npm `@sourcegraph/amp`；ampcode.com/docs |
-| Cursor CLI | `cursor-agent` | cursor.com/install 同时装 `agent` 和 `cursor-agent`，Homebrew cask `cursor-cli` 只装 `cursor-agent`；`agent` 太常见，不拿来认 |
-| Factory Droid | `droid` | npm `@factory/cli` 1.23.0；docs.factory.com/droid-cli/quickstart |
-| GitHub Copilot CLI | `copilot` | npm `@github/copilot` 1.0.117；docs.github.com 的 Copilot CLI 安装页 |
-| Crush | `crush` | npm `@charmland/crush` 0.104.0；github.com/charmbracelet/crush |
+| Aider | `aider` | PyPI `aider-chat` 0.86.2; aider.chat/docs/install.html |
+| Goose | `goose` | Homebrew `block-goose-cli` 1.61.1; goose-docs.ai. The database migration tool `goose` has the same name and will also show as Goose if installed |
+| Amp | `amp` | npm `@sourcegraph/amp`; ampcode.com/docs |
+| Cursor CLI | `cursor-agent` | cursor.com/install installs both `agent` and `cursor-agent`; the Homebrew cask `cursor-cli` only installs `cursor-agent`; `agent` is too generic to detect on |
+| Factory Droid | `droid` | npm `@factory/cli` 1.23.0; docs.factory.com/droid-cli/quickstart |
+| GitHub Copilot CLI | `copilot` | npm `@github/copilot` 1.0.117; the Copilot CLI install page on docs.github.com |
+| Crush | `crush` | npm `@charmland/crush` 0.104.0; github.com/charmbracelet/crush |
 
-Gemini CLI 也是普通 Agent，但属于核心列表（`extra: false`），没装时仍列在「未安装」。
+Gemini CLI is also a plain agent but belongs to the core list (`extra: false`), so it is still listed under "Not installed" when missing.
 
-**用户自己加的：`<BCA_HOME>/agents.json`**（桌面应用是 `~/.bca/app/agents.json`，终端版 `~/.bca/agents.json`），见 `src/user_agents.rs`：
+**User-added: `<BCA_HOME>/agents.json`** (`~/.bca/app/agents.json` for the desktop app, `~/.bca/agents.json` for the terminal version); see `src/user_agents.rs`:
 
 ```json
 [{"id": "mybot", "label": "My Bot", "command": "mybot", "args": ["--foo"], "install_url": "https://example.com/mybot"}]
 ```
 
-- `id`、`command` 必填；`label` 默认等于 `id`；`args`、`install_url` 可省。
-- `id` 只能用字母、数字和 `. _ + -`，不能和内置 Agent 的 id 或命令名重名（也不能叫 `terminal`、`other`、`bca`），文件里重复的只认第一个。
-- `command` 是程序名（在 PATH 里找）或绝对路径，不能是 shell 命令；参数写进 `args`。启动时每个词都加 shell 引号。`install_url` 要以 `https://` 或 `http://` 开头。
-- 写错的条目被跳过，其余照常；文件读不了或不是 JSON 也不影响别的。原因由 `bca agents` 打出来，App 写进自己的日志。
-- 每次检测和启动都重新读这个文件，改了对下一次启动生效。记录里存的是 `id`（`kind: other`、`command: mybot`），恢复时按文件里当时的 `command` 和 `args` 再跑；条目删了就按 `mybot` 这个命令名跑，找不到时启动失败面板会说明。
-- 启动失败面板（`launch_failure.rs`）用它的 `label` 和 `install_url`；没有安装命令。
+- `id` and `command` are required; `label` defaults to `id`; `args` and `install_url` are optional.
+- `id` may only use letters, digits and `. _ + -`, and must not clash with a built-in agent's id or command name (nor be `terminal`, `other` or `bca`); for duplicates in the file only the first counts.
+- `command` is a program name (looked up in PATH) or an absolute path, not a shell command; put arguments in `args`. Each word is shell-quoted at launch. `install_url` must start with `https://` or `http://`.
+- Invalid entries are skipped and the rest still work; an unreadable or non-JSON file does not affect anything else. `bca agents` prints the reasons, and the app writes them to its log.
+- The file is re-read on every detection and launch, so edits apply to the next launch. Records store the `id` (`kind: other`, `command: mybot`); resume runs the `command` and `args` from the file at that time. If the entry was deleted it runs the command name `mybot`, and the launch-failure panel explains when it cannot be found.
+- The launch-failure panel (`launch_failure.rs`) uses its `label` and `install_url`; there is no install command.
 
 ## `bca agents [--json]`
 
-一行一个 Agent：显示名、找到的路径或 `not installed`、是否已登录（`yes` / `no` / `unknown`，只对 Claude、Codex、Gemini CLI 能判断）、状态怎么回报（hook 类型，或 `none`）、来源（`built-in` 有 hook、`plain` 表里的普通 Agent、`agents.json` 用户自己的）。最后一行说读的是哪个 agents.json，写错的条目打在 stderr。找 PATH 的办法和 App 一样：当场问登录 shell（10 秒超时，问不到用 App 上次存的 `shell-path`），再加当前 PATH 和常见安装目录；只看文件，不运行它们。没设 `BCA_HOME` 时看桌面应用的 `~/.bca/app`。`--json` 输出 `{agents, agents_json, warnings}`，`agents` 的每项和 App 的 `clis_detect` 一样。
+One line per agent: display name, the path found or `not installed`, whether logged in (`yes` / `no` / `unknown`; only determinable for Claude, Codex and Gemini CLI), how status is reported (hook type, or `none`), and source (`built-in` with hooks, `plain` for plain agents in the table, `agents.json` for user-added). The last line says which agents.json was read; invalid entries go to stderr. PATH lookup works like the app's: ask the login shell on the spot (10-second timeout; on failure use the `shell-path` the app last saved), plus the current PATH and common install directories; files are only checked, never run. Without `BCA_HOME` it looks at the desktop app's `~/.bca/app`. `--json` prints `{agents, agents_json, warnings}`, where each item in `agents` matches the app's `clis_detect`.
 
-## 暂缓：zcode
+## Deferred: zcode
 
-zcode 先不加：还不知道它有没有能挂状态的 hook / 插件机制，也不知道怎么按 id 恢复会话。等这两点有了文档或源码可查，再按上面的列补一行；在那之前，可以写进 agents.json 作为普通 Agent 使用。
+zcode is not added yet: it is unknown whether it has a hook/plugin mechanism for status, or how to resume a session by id. Once both are documented or visible in source, add a row with the columns above; until then, it can be used as a plain agent via agents.json.
 
-## 测试记录（2026-11-23）
+## Test log (2026-11-23)
 
-在隔离的 `HOME`、`XDG_*`、`BCA_HOME` 和独立 tmux socket 里，用本地模拟的 OpenAI 兼容接口（127.0.0.1，流式回复；一条回复会调用 bash）跑真实的 opencode 1.19.6 和 Pi 0.73.1：
+Real opencode 1.19.6 and Pi 0.73.1 were run in an isolated `HOME`, `XDG_*`, `BCA_HOME` and a separate tmux socket, against a local mock OpenAI-compatible endpoint (127.0.0.1, streaming replies; one reply calls bash):
 
-- opencode：启动 → 空闲；发消息 → 运行中 → 回复完成（带最后一句）；以问句结尾 → 在问你；「用自己的设置」+ 用户配置 `bash: ask` → 等你批准（`bash：echo bca-mock`）→ 批准后完成；退出后 `bca resume` 用同一个会话 id 恢复，模拟接口收到之前的全部对话；「免确认」下同样的 bash 不再询问；嵌套的 `opencode run` 不改父会话。
-- Pi：用户自己的扩展照常加载；启动 → 空闲（记下会话文件）→ 运行中 → 完成 → 在问你；`/quit` → 已退出；`bca resume` 用 `--session <文件>` 恢复原对话。
-- 真实的 `~/.config/opencode`、`~/.local/share/opencode`、`~/.pi`、`~/.bca` 没有新写入。
+- opencode: launch -> idle; send a message -> running -> reply done (with the last line); ending with a question -> needs reply; "use its own settings" + user config `bash: ask` -> needs your approval (`bash: echo bca-mock`) -> done after approval; after exit, `bca resume` restored the same session id and the mock endpoint received the whole prior conversation; with "skip approvals" the same bash no longer asked; a nested `opencode run` did not change the parent session.
+- Pi: the user's own extensions loaded as usual; launch -> idle (session file recorded) -> running -> done -> needs reply; `/quit` -> exited; `bca resume` restored the original conversation with `--session <file>`.
+- Nothing new was written to the real `~/.config/opencode`, `~/.local/share/opencode`, `~/.pi` or `~/.bca`.

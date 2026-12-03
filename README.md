@@ -55,7 +55,7 @@ The app checks `https://github.com/victorlane/BC-Agents/releases/download/update
 | Click a file path in a terminal | Opens it in BC Agents, the default app or Finder; URI-encoded names, Markdown and terminal file labels, quoted names with spaces or brackets and wrapped paths all work |
 | Quit BC Agents and reopen it | Finds the agents still running and restores tasks and split layouts |
 
-The CLI works on its own too: `bca` opens the workbench, `bca new claude ~/proj` starts an agent, `bca ls` lists sessions and `bca jump` goes to the one that is waiting. Design notes in [Architecture](docs/ARCHITECTURE.md) (Chinese).
+The CLI works on its own too: `bca` opens the workbench, `bca new claude ~/proj` starts an agent, `bca ls` lists sessions and `bca jump` goes to the one that is waiting. Design notes in [Architecture](docs/ARCHITECTURE.md).
 
 <details>
 <summary><strong>Shortcuts</strong></summary>
@@ -101,28 +101,26 @@ Conversation search, quotas and process usage live in the same window. The rest 
 | Let several agents research the web at once | [`bca web`](docs/WEB-POOL.md): headless pages sized to free memory, queued when full, released by the agent when done |
 | Keep long tasks running | [The cup menu](docs/STEAMCUP.md), with display modes, timers and closed-lid operation |
 | See the overall state or relay a message | The project manager in the sidebar; relaying still requires your explicit instruction |
-| View daily analysis | Daily Analysis in the sidebar, with your own data sources; [scheduling and missed-report catch-up](docs/DAILY-ANALYSIS.md#english) |
-| Follow up on existing Codex sessions while away | [Bounded background follow-up](docs/AUTOPILOT.md#english), a script requiring reviewed goals, authorization and a deadline; also included in the preview package |
+| View daily analysis | Daily Analysis in the sidebar, with your own data sources; [scheduling and missed-report catch-up](docs/DAILY-ANALYSIS.md) |
+| Follow up on existing Codex sessions while away | [Bounded background follow-up](docs/AUTOPILOT.md), a script requiring reviewed goals, authorization and a deadline; also included in the preview package |
 | Add input to a working conversation and track actual batch outcomes | A durable input queue and receipt-based task progress, with stalled outcomes reported to the original controller. [Setup and limits](docs/AUTOPILOT.md#queued-input-and-outcome-progress-037-preview); needs the matching app and CLI |
 | Record Git worktree handoffs or restore an exited session | [`workspace` / `resume`](docs/WORKSPACES.md) |
-| Use Bailian Token Plan with Qwen Code | [Qwen setup](docs/QWEN.md#english), requiring your own Qwen CLI and key |
-| Use a Step Plan subscription with StepFun | [StepFun setup](docs/STEPFUN.md#english), with Node/Pi and your own key |
+| Use Bailian Token Plan with Qwen Code | [Qwen setup](docs/QWEN.md), requiring your own Qwen CLI and key |
+| Use a Step Plan subscription with StepFun | [StepFun setup](docs/STEPFUN.md), with Node/Pi and your own key |
 | Add an animal companion | Click “＋” next to My Bots in the sidebar. Choose a companion, or use Random Animal before deciding whether to add it |
 
 </details>
 
 ## Docs
 
-Guides marked (Chinese) are written in Chinese only.
-
 | Topic | Guides |
 |---|---|
 | Install and update | [Install guide](docs/INSTALL.md) · [Updates](docs/UPDATES.md) · [macOS permissions across updates](docs/MACOS-PERMISSIONS.md) |
-| Other Macs and your phone | [Remote setup and pairing](docs/REMOTE-RELAY.md) · [Phone access](docs/REMOTE.md) (Chinese) |
-| Agents | [Agent table and your own CLIs](docs/AGENTS.md) (Chinese) · [Qwen Code](docs/QWEN.md#english) · [StepFun](docs/STEPFUN.md#english) |
-| Browser and Computer Use | [`bca computer`](docs/COMPUTER-USE.md) (Chinese) · [`bca browser`](docs/BROWSER-USE.md) (Chinese) · [Chrome bridge](docs/CHROME-BRIDGE.md#english) · [`bca web`](docs/WEB-POOL.md) (Chinese) |
-| Long-running work | [Cup menu](docs/STEAMCUP.md) (Chinese) · [Background follow-up](docs/AUTOPILOT.md#english) · [Workspaces and session recovery](docs/WORKSPACES.md) · [Daily analysis](docs/DAILY-ANALYSIS.md#english) · [Progress page](docs/PROGRESS.md#english) |
-| Development | [Contributing](CONTRIBUTING.md) · [Architecture](docs/ARCHITECTURE.md) (Chinese) · [First-run design notes](docs/ONBOARDING.md) (Chinese) · [Releasing](docs/RELEASING.md) · [Build caches](docs/BUILD-CACHE.md) · [Changelog](CHANGELOG.md) |
+| Other Macs and your phone | [Remote setup and pairing](docs/REMOTE-RELAY.md) · [Phone access](docs/REMOTE.md) |
+| Agents | [Agent table and your own CLIs](docs/AGENTS.md) · [Qwen Code](docs/QWEN.md) · [StepFun](docs/STEPFUN.md) |
+| Browser and Computer Use | [`bca computer`](docs/COMPUTER-USE.md) · [`bca browser`](docs/BROWSER-USE.md) · [Chrome bridge](docs/CHROME-BRIDGE.md) · [`bca web`](docs/WEB-POOL.md) |
+| Long-running work | [Cup menu](docs/STEAMCUP.md) · [Background follow-up](docs/AUTOPILOT.md) · [Workspaces and session recovery](docs/WORKSPACES.md) · [Daily analysis](docs/DAILY-ANALYSIS.md) · [Progress page](docs/PROGRESS.md) |
+| Development | [Contributing](CONTRIBUTING.md) · [Architecture](docs/ARCHITECTURE.md) · [First-run design notes](docs/ONBOARDING.md) · [Releasing](docs/RELEASING.md) · [Build caches](docs/BUILD-CACHE.md) · [Changelog](CHANGELOG.md) |
 
 ## Privacy
 
@@ -133,12 +131,12 @@ BC Agents provides no public hosted account and collects no telemetry. State, ta
 
 - Hooks for Claude Code, Codex and CodeBuddy are passed as launch arguments to the processes BC Agents starts. BC Agents does **not** change your `~/.claude/settings.json` or `~/.codex/config.toml`.
 - **Kimi**: Kimi only reads its own config file, so BC Agents writes hooks into `~/.kimi-code/config.toml`. Your own hooks stay, and the file is backed up to `config.toml.before-bca` before the first write. Kimi sessions started outside BC Agents call these hooks too, but they do nothing when the session was not started by BC Agents.
-- **Qwen Code**: configuration and sessions use an isolated `BCA_HOME/qwen` directory. Credentials come from the environment, an optional user-managed local file or a compatible vault; key values are not written into generated settings. [Setup](docs/QWEN.md#english).
+- **Qwen Code**: configuration and sessions use an isolated `BCA_HOME/qwen` directory. Credentials come from the environment, an optional user-managed local file or a compatible vault; key values are not written into generated settings. [Setup](docs/QWEN.md).
 - **opencode**: the status plugin lives in `BCA_HOME/opencode` and is loaded through `OPENCODE_CONFIG_CONTENT`, merged with your config; `~/.config/opencode` and a project's `.opencode/` are not edited. **Pi**: your own `pi`, extensions and models, plus one `--extension` (BC Agents' status extension in `BCA_HOME/pi`).
 - **Antigravity**: writes a `bca-status` group in `~/.gemini/config/hooks.json`, keeping other groups. An existing file is backed up to `hooks.json.before-bca` before its first update. Its tool hook approves calls only for an Antigravity that BC Agents started in no-confirmation mode; elsewhere, including Antigravity run outside BC Agents, it stays neutral and Antigravity asks as usual.
 - Quotas: Claude's come from the data Claude hands to its statusLine (your own statusLine still shows as before); Codex's and CodeBuddy's are read from local session logs. Kimi's are queried using Kimi Code's current local login token without storing a separate copy. Antigravity usage comes from the signed-in `agy` CLI.
 - The local phone gateway listens on `127.0.0.1`; the new remote module can use your own HTTPS relay, with terminal data and requests in an end-to-end encrypted channel. Use a relay whose web client you trust. [Connection guide](docs/REMOTE-RELAY.md).
-- Optional background follow-up sends necessary conversation and artifact content to the current Codex model. State, dispatched messages and receipts remain in the private run directory. See [operation and stopping boundaries](docs/AUTOPILOT.md#english).
+- Optional background follow-up sends necessary conversation and artifact content to the current Codex model. State, dispatched messages and receipts remain in the private run directory. See [operation and stopping boundaries](docs/AUTOPILOT.md).
 
 </details>
 

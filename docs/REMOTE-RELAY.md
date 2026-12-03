@@ -1,12 +1,12 @@
 # Connect to another Mac from local BC Agents
 
-[Back to BC Agents](../README.md) · [中文](REMOTE-RELAY.zh-CN.md)
+[Back to BC Agents](../README.md)
 
 Your local Mac is the controller; the other Mac runs projects and agents. Both connect outward to the same HTTPS relay. The remote Mac needs no public inbound port or Tailscale installation. This provides agent terminal control, not a full remote desktop or file transfer.
 
 ## Download and first installation
 
-Open [remote-v0.3.5-preview.1](https://github.com/victorlane/BC-Agents/releases/tag/remote-v0.3.5-preview.1) and download `BCAgents-remote-v0.3.5-apple-silicon.zip`. This preview is for Apple Silicon Macs. It contains `BC Agents.app`, the matching `bin/bca`, an optional Computer Use helper, the follow-up script, bilingual setup instructions and file checksums. The app includes the remote gateway, web client and encryption component. Rust is not needed for ordinary sessions. [StepFun](STEPFUN.md) additionally needs Node/Pi and subscription-key setup; follow-up requires a reviewed [AUTOPILOT.md](AUTOPILOT.md) configuration and does not start on installation.
+Open [remote-v0.3.5-preview.1](https://github.com/victorlane/BC-Agents/releases/tag/remote-v0.3.5-preview.1) and download `BCAgents-remote-v0.3.5-apple-silicon.zip`. This preview is for Apple Silicon Macs. It contains `BC Agents.app`, the matching `bin/bca`, an optional Computer Use helper, the follow-up script, setup instructions and file checksums. The app includes the remote gateway, web client and encryption component. Rust is not needed for ordinary sessions. [StepFun](STEPFUN.md) additionally needs Node/Pi and subscription-key setup; follow-up requires a reviewed [AUTOPILOT.md](AUTOPILOT.md) configuration and does not start on installation.
 
 Install Homebrew tmux and your chosen Claude Code or Codex separately, and sign into the agent on the remote Mac. No agents, accounts, projects, sessions, machine identities or relay credentials are included.
 
@@ -40,25 +40,25 @@ docker compose -f remote/compose.yaml up -d --build
 
 These commands assume a dedicated server, your own domain and DNS, and available ports 80/443. With an existing HTTPS service, use the [shared-server instructions](../remote/deploy/README.md) instead of taking its ports. The Docker relay creates its credential at `/data/join-key` in its persistent volume. Transfer it to the remote Mac through your existing secure administration route; never put it in a URL, repository or public screenshot. Use a relay whose web client you trust.
 
-1. **Remote Mac:** in BC Agents' bottom bar, select “远程连接 → 允许其他设备访问本机…”. Enter your relay HTTPS URL and join credential, enable it and wait for “中继已连接”. Login startup is optional.
-2. **Remote Mac:** select “配对设备” shortly before connecting. The pairing URL expires after ten minutes; share it only with your own controller.
-3. **Local Mac:** select “远程连接”, enter a name and pairing URL, then “连接远程 Mac”. A controller does not need to enable inbound access to itself.
-4. **Remote Mac:** review and approve “BC Agents 控制端”. The local Mac can then select a remote session.
+1. **Remote Mac:** in BC Agents' bottom bar, select “Remote Connection → Allow Other Devices to Access This Mac…”. Enter your relay HTTPS URL and join credential, enable it and wait for “Relay connected”. Login startup is optional.
+2. **Remote Mac:** select “Pair Device” shortly before connecting. The pairing URL expires after ten minutes; share it only with your own controller.
+3. **Local Mac:** select “Remote Connection”, enter a name and pairing URL, then “Connect to Remote Mac”. A controller does not need to enable inbound access to itself.
+4. **Remote Mac:** review and approve “BC Agents Controller”. The local Mac can then select a remote session.
 
-Each Mac generates its own identity; do not copy another machine's `~/.bca` directory. “忘记” removes locally saved connection details; “撤销” on the remote host revokes that device. Keep your existing remote desktop connection for maintenance.
+Each Mac generates its own identity; do not copy another machine's `~/.bca` directory. “Forget” removes locally saved connection details; “Revoke” on the remote host revokes that device. Keep your existing remote desktop connection for maintenance.
 
 ## Daily use
 
-With this version on both Macs, connect locally and choose “新建会话”, select a registered remote project and installed Claude/Codex, then “创建并进入”. Register a project in remote BC Agents first; install and sign into any missing agent. Model and thinking options use that remote CLI's defaults.
+With this version on both Macs, connect locally and choose “New Conversation”, select a registered remote project and installed Claude/Codex, then “Create and Open”. Register a project in remote BC Agents first; install and sign into any missing agent. Model and thinking options use that remote CLI's defaults.
 
-“断开并返回本机” closes the current connection. Tasks keep running while the remote Mac, tmux and agent remain running. Reconnection does not automatically resend input or repeat session creation. If an input or creation result is uncertain, inspect the terminal or refresh the session list first. A reboot, power loss or system sleep differs from a network disconnection and may end or suspend the process.
+“Disconnect” closes the current connection. Tasks keep running while the remote Mac, tmux and agent remain running. Reconnection does not automatically resend input or repeat session creation. If an input or creation result is uncertain, inspect the terminal or refresh the session list first. A reboot, power loss or system sleep differs from a network disconnection and may end or suspend the process.
 
 Keep the remote Mac running and online. The cup menu can keep it awake; closed-lid operation and unlocking, login and service recovery after reboot need separate confirmation on that machine.
 
 ## Preview limits
 
 - Apple Silicon only; no Intel package or Apple notarization.
-- Remote logic has been exercised in isolation with test agents. Native first installation of the release package, real Claude/Codex TUIs, cross-country networking and native Chinese input still need confirmation on the target machines.
+- Remote logic has been exercised in isolation with test agents. Native first installation of the release package, real Claude/Codex TUIs, cross-country networking and native IME input still need confirmation on the target machines.
 - iPhone/Safari and cellular network switching have not been tested. The older [local phone gateway](REMOTE.md) is still separate and does not establish completion of this phone workflow.
 - Downloading and installing does not configure your relay, sign into agents or approve pairing automatically.
 - This package targets remote agent coding. Prepare the independent computer-use helper separately using the [computer-use guide](COMPUTER-USE.md).

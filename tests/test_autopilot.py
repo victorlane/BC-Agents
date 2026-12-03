@@ -33,7 +33,7 @@ if pathlib.Path(sys.argv[0]).name == "bca":
         append("statuses.jsonl", {"at":time.monotonic()})
         if control.get("pause_lead_after_judge") and (root / "judges.jsonl").exists() and not (root / "lead-pause-injected").exists():
             with (root / "transcripts/rollout-session-lead.jsonl").open("a") as f:
-                f.write(json.dumps({"type":"response_item", "payload":{"type":"message", "role":"user", "content":[{"type":"input_text", "text":"暂停，不要继续。"}]}}) + "\n")
+                f.write(json.dumps({"type":"response_item", "payload":{"type":"message", "role":"user", "content":[{"type":"input_text", "text":"Pause, do not continue."}]}}) + "\n")
             (root / "lead-pause-injected").touch()
         rows = []
         for path in (root / "home/agents").glob("*.json"):
@@ -46,7 +46,7 @@ if pathlib.Path(sys.argv[0]).name == "bca":
         if "--queue" in sys.argv:
             record = json.loads((root / "home/agents" / (sys.argv[2] + ".json")).read_text())
             ident=sys.argv[sys.argv.index("--id")+1]
-            text="（%s转来）%s" % (sys.argv[sys.argv.index("--from")+1],sys.argv[-1])
+            text="(from %s) %s" % (sys.argv[sys.argv.index("--from")+1],sys.argv[-1])
             path=root / "home/inbox" / sys.argv[2] / (ident+".json");path.parent.mkdir(parents=True,exist_ok=True)
             phase=control.get("queue_phase","queued")
             path.write_text(json.dumps({"id":ident,"agent":sys.argv[2],"phase":phase,"session_id":record["session_id"],"cwd":record["cwd"],"text":text}))
@@ -56,7 +56,7 @@ if pathlib.Path(sys.argv[0]).name == "bca":
             print(json.dumps({"id":ident,"agent":sys.argv[2],"phase":phase}));sys.exit(0)
         if control.get("tell_echo"):
             record = json.loads((root / "home/agents" / (sys.argv[2] + ".json")).read_text())
-            text = "（%s转来）%s" % (sys.argv[sys.argv.index("--from") + 1], sys.argv[-1])
+            text = "(from %s) %s" % (sys.argv[sys.argv.index("--from") + 1], sys.argv[-1])
             with (root / "transcripts" / ("rollout-" + record["session_id"] + ".jsonl")).open("a") as f:
                 f.write(json.dumps({"type":"response_item", "payload":{"type":"message", "role":"user", "content":[{"type":"input_text", "text":text}]}}) + "\n")
                 if control.get("tell_final") and len((root / "sends.jsonl").read_text().splitlines()) == 1:
@@ -68,7 +68,7 @@ if pathlib.Path(sys.argv[0]).name == "bca":
             print("submission outcome unavailable", file=sys.stderr); sys.exit(7)
         if control.get("tell_no_ack"):
             print("command returned without a target receipt"); sys.exit(0)
-        print("已发给「fixture」[" + sys.argv[2] + "]")
+        print("Sent to \"fixture\" [" + sys.argv[2] + "]")
     else: sys.exit(9)
 else:
     if "mcp" in sys.argv and sys.argv[sys.argv.index("mcp"):sys.argv.index("mcp")+3] == ["mcp", "list", "--json"]:
@@ -93,7 +93,7 @@ else:
             with (root / "transcripts/rollout-session-a.jsonl").open("a") as f:
                 f.write(json.dumps({"type":"response_item", "payload":{"type":"message", "role":"user", "content":[{"type":"input_text", "text":"already has another task"}]}}) + "\n")
                 if control.get("judge_user_final"):
-                    f.write(json.dumps({"type":"response_item", "payload":{"type":"message", "role":"assistant", "phase":"final_answer", "content":[{"type":"output_text", "text":"好的，已暂停。"}]}}) + "\n")
+                    f.write(json.dumps({"type":"response_item", "payload":{"type":"message", "role":"assistant", "phase":"final_answer", "content":[{"type":"output_text", "text":"OK, paused."}]}}) + "\n")
         action = control.get("action", "follow_up")
         decision = {"action":action, "reason":"The full reply and actual delivery leave one scoped check.", "next_step":"Check the delivered behavior using the existing focused test.", "evidence":[context["messages"][-1]["source_id"], context["artifacts"][0]["source_id"]], "target_paths":[str(root / "project/test.txt")] if action == "follow_up" else []}
         if control.get("outside_path"): decision["target_paths"] = [str(root / "outside.txt")]
@@ -122,7 +122,7 @@ class AutopilotTests(unittest.TestCase):
         self.save_control()
         self.record = {"name":"a", "kind":"codex", "session_id":"session-a", "cwd":str(self.root / "project"), "status":"needs_reply", "status_since":12, "created_at":1, "pane_id":"%1"}
         self.save_record()
-        self.body = "完整回复。" * 400 + "TAIL_AFTER_300: remains unverified; do not install the formal app."
+        self.body = "Full reply. " * 400 + "TAIL_AFTER_300: remains unverified; do not install the formal app."
         self.transcript = self.root / "transcripts/rollout-session-a.jsonl"
         self.transcript.write_text("")
         self.append({"type":"session_meta", "payload":{"id":"session-a"}})
@@ -211,7 +211,7 @@ class AutopilotTests(unittest.TestCase):
     def test_linked_screenshot_is_metadata_not_utf8_or_visual_evidence(self):
         image = self.root / "project/screenshot.png"
         image.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 100000)
-        self.append_message("assistant", "已有截图：[画面](%s)。" % image, "final_answer")
+        self.append_message("assistant", "Screenshot available: [screen](%s)." % image, "final_answer")
         self.run_tick("--dry-run")
         context = self.rows("judges.jsonl")[0]["context"]
         artifact = next(a for a in context["artifacts"] if a["path"] == str(image))
@@ -229,7 +229,7 @@ class AutopilotTests(unittest.TestCase):
         delivery = self.root / "outside.txt"
         delivery.write_text("Candidate receipt outside the source worktree.")
         self.raw["agents"][0]["read_paths"] = [str(delivery)]
-        self.append_message("assistant", "候选回执：[文件](%s)。" % delivery, "final_answer")
+        self.append_message("assistant", "Candidate receipt: [file](%s)." % delivery, "final_answer")
         self.run_tick("--dry-run")
         context = self.rows("judges.jsonl")[0]["context"]
         self.assertEqual(context["artifacts"][-1]["text"], delivery.read_text())
@@ -283,7 +283,7 @@ class AutopilotTests(unittest.TestCase):
         self.control["action"] = "needs_user"; self.save_control()
         self.run_tick()
         with path.open("a") as stream:
-            stream.write(json.dumps({"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "暂停，不要继续。"}]}}) + "\n")
+            stream.write(json.dumps({"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Pause, do not continue."}]}}) + "\n")
         self.run_tick()
         self.assertFalse(self.rows("sends.jsonl"))
         state = json.loads((self.root / "run/state.json").read_text())
@@ -305,7 +305,7 @@ class AutopilotTests(unittest.TestCase):
         self.run_control("--start")
         self.wait_for(lambda: (self.root / "judge-a.pid").exists())
         with path.open("a") as stream:
-            stream.write(json.dumps({"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "暂停。"}]}}) + "\n")
+            stream.write(json.dumps({"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Pause."}]}}) + "\n")
         self.wait_for(lambda: self.run_control("--status")["status"] == "stopped")
         self.assertFalse(self.rows("sends.jsonl"))
         with self.assertRaises(ProcessLookupError):
@@ -335,7 +335,7 @@ class AutopilotTests(unittest.TestCase):
         self.run_control("--start")
         self.wait_for(lambda: len(self.rows("sends.jsonl")) == 1)
         with lead.open("a") as f:
-            f.write(json.dumps({"type":"response_item", "payload":{"type":"message", "role":"user", "content":[{"type":"input_text", "text":"暂停。"}]}}) + "\n")
+            f.write(json.dumps({"type":"response_item", "payload":{"type":"message", "role":"user", "content":[{"type":"input_text", "text":"Pause."}]}}) + "\n")
         self.wait_for(lambda: self.run_control("--status")["status"] == "stopped")
         state = json.loads((self.root / "run/state.json").read_text())
         pending = state["agents"]["a"]["uncertain_send"]
@@ -391,7 +391,7 @@ class AutopilotTests(unittest.TestCase):
                 if not injected and agent.get("uncertain_send"):
                     injected = True
                     with lead.open("a") as stream:
-                        stream.write(json.dumps({"type":"response_item", "payload":{"type":"message", "role":"user", "content":[{"type":"input_text", "text":"暂停，不要发送。"}]}}) + "\n")
+                        stream.write(json.dumps({"type":"response_item", "payload":{"type":"message", "role":"user", "content":[{"type":"input_text", "text":"Pause, do not send."}]}}) + "\n")
 
             controller.save = save_then_pause
             controller.run(once=True)
@@ -413,7 +413,7 @@ class AutopilotTests(unittest.TestCase):
         self.assertFalse(state["supervisor"]["user_guard"]["stopped"])
         self.assertLess(state["supervisor"]["user_guard"]["cursor"], lead.stat().st_size)
         with lead.open("a") as stream:
-            stream.write(json.dumps({"type":"response_item", "payload":{"type":"message", "role":"user", "content":[{"type":"input_text", "text":"暂停。"}]}}) + "\n")
+            stream.write(json.dumps({"type":"response_item", "payload":{"type":"message", "role":"user", "content":[{"type":"input_text", "text":"Pause."}]}}) + "\n")
         self.wait_for(lambda: self.run_control("--status")["status"] == "stopped")
         state = json.loads((self.root / "run/state.json").read_text())
         supervisor = state["supervisor"]
@@ -582,8 +582,8 @@ class AutopilotTests(unittest.TestCase):
         self.control.update(judge_sleep_by_agent={"a": 5}, action="done"); self.save_control()
         self.run_control("--start")
         self.wait_for(lambda: (self.root / "judge-a.pid").exists())
-        self.append_message("user", "暂停，我来接手。")
-        self.append_message("assistant", "已暂停。", "final_answer")
+        self.append_message("user", "Pause, I will take over.")
+        self.append_message("assistant", "Paused.", "final_answer")
         self.wait_for(lambda: self.background_event("a").get("send_state") == "human_stopped")
         self.wait_for(lambda: self.background_event("b").get("action") == "done")
         def child_gone():
@@ -920,7 +920,7 @@ class AutopilotTests(unittest.TestCase):
     def test_local_delivery_link_is_read_but_outside_link_is_not(self):
         linked = self.root / "project/linked.md"; linked.write_text("linked delivery must be read completely")
         outside = self.root / "outside.md"; outside.write_text("outside material must not enter context")
-        self.append_message("assistant", "交付 [本线文件](<%s:12>)，另有[范围外文件](%s)。" % (linked, outside), "final_answer")
+        self.append_message("assistant", "Delivered [in-scope file](<%s:12>), plus [out-of-scope file](%s)." % (linked, outside), "final_answer")
         self.run_tick("--dry-run")
         artifacts = self.rows("judges.jsonl")[0]["context"]["artifacts"]
         self.assertEqual([a["path"] for a in artifacts], [str(self.artifact), str(linked)])
@@ -1066,8 +1066,8 @@ class AutopilotTests(unittest.TestCase):
         self.assertNotEqual(first["reply_id"], second["reply_id"])
 
     def test_pause_with_final_ack_before_first_tick_cannot_rebind_authorization(self):
-        self.append_message("user", "暂停，不要继续开发。")
-        self.append_message("assistant", "好的，已暂停。", "final_answer")
+        self.append_message("user", "Pause, stop developing.")
+        self.append_message("assistant", "OK, paused.", "final_answer")
         _, events = self.run_tick()
         self.assertEqual(events[-1]["send_state"], "human_stopped")
         self.assertFalse(self.rows("judges.jsonl"))
@@ -1076,10 +1076,10 @@ class AutopilotTests(unittest.TestCase):
     def test_human_pause_with_final_ack_stays_stopped_across_restarts(self):
         self.control["action"] = "wait"; self.save_control()
         self.run_tick()
-        self.append_message("user", "暂停，不要继续开发。")
-        self.append_message("assistant", "好的，已暂停。", "final_answer")
+        self.append_message("user", "Pause, stop developing.")
+        self.append_message("assistant", "OK, paused.", "final_answer")
         _, first = self.run_tick()
-        self.append_message("assistant", "另一个任务也已完成。", "final_answer")
+        self.append_message("assistant", "The other task is done too.", "final_answer")
         _, second = self.run_tick()
         self.assertEqual(first[-1]["send_state"], "human_stopped")
         self.assertEqual(second[-1]["observed_user"], first[-1]["observed_user"])
@@ -1100,8 +1100,8 @@ class AutopilotTests(unittest.TestCase):
     def test_takeover_while_agent_running_is_latched_before_status_gate(self):
         self.record["status"] = "running"; self.save_record()
         self.run_tick()
-        self.append_message("user", "改做另一项任务。")
-        self.append_message("assistant", "新任务已经完成。", "final_answer")
+        self.append_message("user", "Switch to another task.")
+        self.append_message("assistant", "The new task is done.", "final_answer")
         _, events = self.run_tick()
         self.assertEqual(events[-1]["send_state"], "human_stopped")
         self.record["status"] = "needs_reply"; self.save_record()
@@ -1118,7 +1118,7 @@ class AutopilotTests(unittest.TestCase):
         self.assertEqual(len(self.rows("judges.jsonl")), 2)
         self.assertEqual(len(self.rows("sends.jsonl")), 2)
         first = self.rows("sends.jsonl")[0]
-        self.append_message("user", "（test-run转来）" + first["argv"][-1])
+        self.append_message("user", "(from test-run) " + first["argv"][-1])
         self.append_message("assistant", "A human pasted the same old message.", "final_answer")
         _, events = self.run_tick()
         self.assertEqual(events[-1]["send_state"], "human_stopped")
@@ -1126,7 +1126,7 @@ class AutopilotTests(unittest.TestCase):
 
     def test_dry_run_message_is_not_a_confirmed_own_send(self):
         _, events = self.run_tick("--dry-run")
-        self.append_message("user", "（test-run转来）" + events[-1]["message"])
+        self.append_message("user", "(from test-run) " + events[-1]["message"])
         self.append_message("assistant", "This was never a real controller dispatch.", "final_answer")
         _, events = self.run_tick("--dry-run")
         self.assertEqual(events[-1]["send_state"], "human_stopped")
@@ -1136,8 +1136,8 @@ class AutopilotTests(unittest.TestCase):
         self.raw["agents"].append(dict(self.raw["agents"][0], name="b", session_id="session-b"))
         (self.root / "home/agents/b.json").write_text(json.dumps(dict(self.record, name="b", session_id="session-b", pane_id="%2")))
         (self.root / "transcripts/rollout-session-b.jsonl").write_text(self.transcript.read_text().replace("session-a", "session-b"))
-        self.append_message("user", "我接手 a，先不要再派发。")
-        self.append_message("assistant", "好的。", "final_answer")
+        self.append_message("user", "I am taking over a; do not dispatch anything more for now.")
+        self.append_message("assistant", "OK.", "final_answer")
         _, events = self.run_tick()
         self.assertEqual([e["send_state"] for e in events], ["human_stopped", "sent"])
         self.assertEqual([s["name"] for s in self.rows("sends.jsonl")], ["b"])
@@ -1146,10 +1146,10 @@ class AutopilotTests(unittest.TestCase):
         self.raw["max_transcript_bytes"] = 8192
         self.control["action"] = "wait"; self.save_control()
         self.run_tick()
-        self.append_message("user", "暂停，接下来由我处理。")
+        self.append_message("user", "Pause, I will handle it from here.")
         for _ in range(40):
             self.append({"type":"response_item", "payload":{"type":"function_call_output", "output":"x" * 512}})
-        self.append_message("assistant", "好的，已暂停。", "final_answer")
+        self.append_message("assistant", "OK, paused.", "final_answer")
         _, events = self.run_tick()
         self.assertEqual(events[-1]["send_state"], "human_stopped")
         self.assertEqual(len(self.rows("judges.jsonl")), 1)
@@ -1184,7 +1184,7 @@ class AutopilotTests(unittest.TestCase):
         self.progress_path.write_text(self.progress_path.read_text())
         with patch.object(autopilot.time, "time", return_value=1011): controller.observe_progress(scope)
         self.assertEqual((state["phase"],state["last_progress_at"]), ("stalled",1000))
-        self.assertIn("调整",controller.progress_notices()["a"]["next_step"])
+        self.assertIn("reorder tasks",controller.progress_notices()["a"]["next_step"])
         self.progress_path.write_text(json.dumps({"batch":"first","results":[self.result],"completed":99}))
         controller.observe_progress(scope)
         self.assertEqual(state["phase"],"invalid")

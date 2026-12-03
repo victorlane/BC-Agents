@@ -11,7 +11,7 @@ case "${1:-name}" in
   name)
     if /usr/bin/security find-identity -p codesigning 2>/dev/null | grep -q "\"$NAME\""; then echo "$NAME"; else echo "-"; fi ;;
   create)
-    if /usr/bin/security find-identity -p codesigning 2>/dev/null | grep -q "\"$NAME\""; then echo "已经有 $NAME"; exit 0; fi
+    if /usr/bin/security find-identity -p codesigning 2>/dev/null | grep -q "\"$NAME\""; then echo "$NAME already exists"; exit 0; fi
     dir=$(mktemp -d); trap 'rm -rf "$dir"' EXIT
     cat > "$dir/cert.cnf" <<CNF
 [req]
@@ -29,6 +29,6 @@ CNF
     pass=$(openssl rand -hex 16)
     openssl pkcs12 -export -legacy -inkey "$dir/key.pem" -in "$dir/cert.pem" -name "$NAME" -out "$dir/id.p12" -passout "pass:$pass"
     /usr/bin/security import "$dir/id.p12" -k "$HOME/Library/Keychains/login.keychain-db" -P "$pass" -T /usr/bin/codesign
-    echo "已建好 $NAME。重新构建 BC Agents 和 BC Agents Computer Use 后，在系统设置里再授权一次，之后重建不会再丢权限。" ;;
-  *) echo "用法：bash scripts/local-signing.sh [name|create]" >&2; exit 2 ;;
+    echo "Created $NAME. Rebuild BC Agents and BC Agents Computer Use, then grant permission once more in System Settings; later rebuilds keep it." ;;
+  *) echo "usage: bash scripts/local-signing.sh [name|create]" >&2; exit 2 ;;
 esac

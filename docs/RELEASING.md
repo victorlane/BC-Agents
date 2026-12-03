@@ -7,9 +7,8 @@ when something fails. The scripts are the source of truth: `.github/workflows/re
 ## The flow
 
 1. Prepare the release commit on `main`: bump the version files, point `RELEASE` in `site/tools/build.py` and the
-   download links in `README.md`, `README.zh-CN.md`, `docs/INSTALL.md` and `docs/INSTALL.zh-CN.md` at the new tag,
-   rebuild the site (`python3 site/tools/build.py`), fold `changelog.d/*.md` into `docs/UPDATES.md` (each note's
-   English line in the English half at the top, its Chinese line under `## 中文`).
+   download links in `README.md` and `docs/INSTALL.md` at the new tag, rebuild the site
+   (`python3 site/tools/build.py`), fold `changelog.d/*.md` into `docs/UPDATES.md` under a new version heading.
    `python3 scripts/release/check-docs.py --tag <tag>` must print `ok`.
 2. Push a tag `remote-v<version>-preview.<n>`. The `release` workflow (macOS runner) then:
    - imports the signing certificate into a temporary keychain (see [Signing modes](#signing-modes)); the decoded
@@ -21,8 +20,7 @@ when something fails. The scripts are the source of truth: `.github/workflows/re
    - checks the package (checksums, signatures, hardened runtime, timestamps, stapled tickets, Gatekeeper, the
      bundled tmux, the CLI) and that the update package is the same app as the zip's;
    - creates a **draft** pre-release with the zip, `SHA256SUMS`, the update package, its `.sig` and `latest.json`.
-3. Edit the draft's notes (Chinese, a line with `---`, then English: the app's update card shows the half in the
-   menu language) and publish it. `update-feed.yml` then copies its `latest.json` onto the fixed
+3. Edit the draft's notes (in English; the app's update card shows them as written) and publish it. `update-feed.yml` then copies its `latest.json` onto the fixed
    `update-feed-preview` release, which is where installed apps look for updates.
 
 Nothing is public until the draft is published. A broken draft can simply be deleted together with its tag.
