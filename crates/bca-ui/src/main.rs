@@ -5,6 +5,7 @@
 mod assets;
 mod attention;
 mod bots;
+mod instance;
 mod memory;
 mod model;
 mod newtask;
@@ -27,6 +28,15 @@ fn main() {
     bca::platform::ensure_home();
     bca::platform::scrub_launcher_env();
     let core = std::sync::Arc::new(bca_app_core::AppCore::init());
+    // Before anything starts: a second app would run every watcher twice.
+    let show_requests = match instance::claim(&core.cfg.home) {
+        Ok(instance::Instance::First(requests)) => Some(requests),
+        Ok(instance::Instance::Other) => return,
+        Err(e) => {
+            eprintln!("bc-agents: cannot check for a running BC Agents: {e}");
+            None
+        }
+    };
     let events = core.subscribe();
     core.start();
 
@@ -77,5 +87,20 @@ fn main() {
         })
         .unwrap();
         cx.activate(true);
+        if let Some(requests) = show_requests {
+            // Another start asked for the window: bring this app and its windows to the front.
+            cx.spawn(async move |cx| loop {
+                while requests.try_recv().is_ok() {
+                    let _ = cx.update(|cx| {
+                        cx.activate(true);
+                        for window in cx.windows() {
+                            let _ = window.update(cx, |_, window, _| window.activate_window());
+                        }
+                    });
+                }
+                cx.background_executor().timer(std::time::Duration::from_millis(250)).await;
+            })
+            .detach();
+        }
     });
 }
