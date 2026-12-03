@@ -726,14 +726,16 @@ impl io::Read for NonBlocking {
     }
 }
 
-/// One process in a [`process_table`]: its id, its parent's, its executable's file name and its memory in bytes
-/// (Windows: working set; `None` when it cannot be read).
+/// One process in a [`process_table`]: its id, its parent's, its executable's file name, its memory in bytes
+/// (Windows: private bytes, which like macOS's footprint keeps counting what was paged out and leaves shared pages
+/// to their owner) and the CPU time it has used (kernel and user, in 100 ns ticks); `None` when not ours to read.
 #[derive(Clone, Debug)]
 pub struct ProcInfo {
     pub pid: u32,
     pub ppid: u32,
     pub name: String,
     pub memory: Option<u64>,
+    pub cpu_time: Option<u64>,
 }
 
 /// Every process on the machine, from one Toolhelp snapshot (Windows). Other platforms read `ps` where they need it,
@@ -781,6 +783,8 @@ mod win_procs {
         quota_nonpaged: usize,
         pagefile: usize,
         peak_pagefile: usize,
+        /// PROCESS_MEMORY_COUNTERS_EX's private bytes.
+        private: usize,
     }
 
     #[link(name = "kernel32")]
@@ -791,23 +795,27 @@ mod win_procs {
         fn CloseHandle(h: *mut c_void) -> i32;
         fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
         fn K32GetProcessMemoryInfo(process: *mut c_void, counters: *mut ProcessMemoryCounters, size: u32) -> i32;
+        fn GetProcessTimes(process: *mut c_void, created: *mut u64, exited: *mut u64, kernel: *mut u64, user: *mut u64) -> i32;
     }
 
     const TH32CS_SNAPPROCESS: u32 = 0x2;
     const INVALID: isize = -1;
     const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
 
-    fn memory(pid: u32) -> Option<u64> {
-        // SAFETY: the handle is checked and closed; the counters struct is ours with its size set.
+    /// Private bytes and CPU time (100 ns ticks), each `None` when it cannot be read.
+    fn usage(pid: u32) -> (Option<u64>, Option<u64>) {
+        // SAFETY: the handle is checked and closed; the counters and FILETIMEs (read as u64) are ours.
         unsafe {
             let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
             if h.is_null() {
-                return None;
+                return (None, None);
             }
             let mut c = ProcessMemoryCounters { size: std::mem::size_of::<ProcessMemoryCounters>() as u32, ..Default::default() };
-            let ok = K32GetProcessMemoryInfo(h, &mut c, c.size) != 0;
+            let memory = (K32GetProcessMemoryInfo(h, &mut c, c.size) != 0).then_some(c.private as u64);
+            let (mut created, mut exited, mut kernel, mut user) = (0u64, 0u64, 0u64, 0u64);
+            let cpu = (GetProcessTimes(h, &mut created, &mut exited, &mut kernel, &mut user) != 0).then(|| kernel + user);
             CloseHandle(h);
-            ok.then_some(c.working_set as u64)
+            (memory, cpu)
         }
     }
 
@@ -824,13 +832,13 @@ mod win_procs {
             let mut more = Process32FirstW(snap, &mut e) != 0;
             while more {
                 let len = e.exe.iter().position(|&c| c == 0).unwrap_or(e.exe.len());
-                out.push(ProcInfo { pid: e.pid, ppid: e.ppid, name: String::from_utf16_lossy(&e.exe[..len]), memory: None });
+                out.push(ProcInfo { pid: e.pid, ppid: e.ppid, name: String::from_utf16_lossy(&e.exe[..len]), memory: None, cpu_time: None });
                 more = Process32NextW(snap, &mut e) != 0;
             }
             CloseHandle(snap);
         }
         for p in &mut out {
-            p.memory = memory(p.pid);
+            (p.memory, p.cpu_time) = usage(p.pid);
         }
         out
     }
