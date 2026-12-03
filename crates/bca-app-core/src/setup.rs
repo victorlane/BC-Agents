@@ -49,6 +49,10 @@ pub fn setup_run(cfg: &Config, tasks: &Tasks, kind: &str, action: &str, task: Op
         (None, "login") if found.iter().any(|a| a.kind == kind && a.path.is_some()) => kind,
         _ => return Err(format!("nothing to run for {kind} {action}")),
     };
+    // Clicked again while that step's tab is still open: go back to it rather than start the step a second time.
+    if let Some(open) = open_step(cfg, tasks, label) {
+        return Ok(open);
+    }
     let pick = Pick { model: None, effort: None };
     let existing = task.filter(|id| tasks.load(cfg).is_ok_and(|f| f.tasks.iter().any(|t| &t.id == id)));
     let changed = match existing {
@@ -59,6 +63,27 @@ pub fn setup_run(cfg: &Config, tasks: &Tasks, kind: &str, action: &str, task: Op
         type_line(name, &command, label)?;
     }
     Ok(changed)
+}
+
+/// The tab a setup step named `label` already runs in (a task of that name in the home folder with a live
+/// terminal), so a second click opens it instead of starting the step again.
+fn open_step(cfg: &Config, tasks: &Tasks, label: &str) -> Option<Changed> {
+    let file = tasks.load(cfg).ok()?;
+    let home = user_home();
+    let agent = file
+        .tasks
+        .iter()
+        .filter(|t| t.name == label && t.project.trim_end_matches('/') == home.trim_end_matches('/'))
+        .flat_map(|t| t.agents.iter())
+        .find(|name| bca::agent::is_safe_name(name) && bca::agent::load(name).ok().flatten().is_some_and(|r| r.pane_id.is_some()))?
+        .clone();
+    Some(Changed { file, agent: Some(agent) })
+}
+
+/// Whether the browser runtime is installed: `bca browser doctor`, which neither starts a browser nor reads logins,
+/// so it is cheap enough to ask every few seconds.
+pub fn browser_ready(cfg: &Config) -> bool {
+    cli_json(&cfg.bca_bin, &["browser", "doctor", "--json"]).is_some_and(|v| v["result"]["installed"] == true)
 }
 
 /// Names the tab and types `command` into its shell, with Return.
@@ -115,8 +140,7 @@ fn cli_json(bin: &str, args: &[&str]) -> Option<serde_json::Value> {
 /// the helper in the background for a moment to read its permissions, so this is asked only while the checklist is
 /// open.
 pub fn setup_extras(cfg: &Config) -> Extras {
-    let browser = cli_json(&cfg.bca_bin, &["browser", "doctor", "--json"]).is_some_and(|v| v["result"]["installed"] == true);
-    Extras { browser, computer: computer_status(cfg).into() }
+    Extras { browser: browser_ready(cfg), computer: computer_status(cfg).into() }
 }
 
 /// How far Computer Use is set up (`bca computer doctor`): `ready`, `permissions`, `install` or `missing` (see

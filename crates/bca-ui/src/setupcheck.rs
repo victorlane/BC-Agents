@@ -410,8 +410,8 @@ pub fn rows<T: 'static>(
 }
 
 /// The checklist page. Detection runs again every three seconds while it is open, so an install or sign-in that
-/// finishes in its terminal tab shows here by itself; browser and Computer Use are asked at open and on Check Again
-/// (their doctors start helpers).
+/// finishes in its terminal tab shows here by itself, the browser runtime's install too; Computer Use is asked at
+/// open and on Check Again (its doctor starts the helper).
 pub struct ChecklistPage {
     core: Arc<AppCore>,
     report: Option<Report>,
@@ -426,11 +426,23 @@ impl ChecklistPage {
         let detect = core.clone();
         cx.spawn(async move |this, cx| {
             loop {
-                let core = detect.clone();
-                let report = cx.background_executor().spawn(async move { core.clis_report() }).await;
                 let Some(page) = this.upgrade() else { return };
+                // The browser runtime is asked again only while it is not set up (its install may be running in a
+                // tab); its doctor is cheap, unlike Computer Use's.
+                let browser_pending = page.read_with(cx, |p, _| p.extras.as_ref().is_some_and(|e| !e.browser));
+                let core = detect.clone();
+                let (report, browser) = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let browser = browser_pending.then(|| bca_app_core::setup::browser_ready(&core.cfg));
+                        (core.clis_report(), browser)
+                    })
+                    .await;
                 page.update(cx, |p, cx| {
                     p.report = Some(report);
+                    if let (Some(extras), Some(true)) = (p.extras.as_mut(), browser) {
+                        extras.browser = true;
+                    }
                     cx.notify();
                 });
                 cx.background_executor().timer(Duration::from_secs(3)).await;
