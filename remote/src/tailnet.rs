@@ -6,9 +6,12 @@
 //!   adds the visitor's Tailscale login to each request; the gateway admits only the logins in `owners` (the account
 //!   that turned it on, unless more are added), and lets them in without the access code. The loopback port stays
 //!   bound to 127.0.0.1 and never trusts Tailscale's headers: a local program could set them there, not on the socket.
+//!   On Windows, Serve cannot proxy to a Unix socket, so the gateway opens a second listener on 127.0.0.1 (its port
+//!   saved here as `proxy_port`) and Serve proxies to `http://127.0.0.1:<proxy_port>/<proxy_secret>`. That listener
+//!   trusts Tailscale's headers only on requests whose path starts with the secret, which lives in this owner-only
+//!   file: a local program can reach the port but cannot know the path, as it cannot open the socket on a Mac.
 //! - **Local network:** the port is bound to every interface and the access code is needed, as before.
 //! - **Off:** loopback only.
-#![cfg_attr(windows, allow(dead_code))] // Windows serves no tailnet socket (server::serve_tailnet).
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -36,6 +39,12 @@ pub struct Exposure {
     /// This machine's tailnet name (`macbook-pro.tail549be4.ts.net`), saved when the mode was turned on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dns_name: Option<String>,
+    /// Windows: the loopback port Serve proxies to (see the module docs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy_port: Option<u16>,
+    /// Windows: the path prefix only Serve knows (see the module docs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy_secret: Option<String>,
 }
 
 impl Exposure {
@@ -75,18 +84,46 @@ fn save(home: &Path, exposure: &Exposure) -> crate::Result<()> {
     crate::private_write(&path(home), &serde_json::to_vec_pretty(exposure).map_err(|e| e.to_string())?)
 }
 
-/// The `tailscale` command: on the PATH, else where the macOS app and the usual packages put it.
+/// The `tailscale` command: on the PATH, else where the macOS app, the usual packages and the Windows installer put it.
 pub fn tailscale() -> Option<PathBuf> {
-    let on_path = std::env::var_os("PATH")
-        .map(|p| std::env::split_paths(&p).map(|d| d.join("tailscale")).collect::<Vec<_>>())
-        .unwrap_or_default();
+    let exe = format!("tailscale{}", std::env::consts::EXE_SUFFIX);
+    let on_path = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).map(|d| d.join(&exe)).collect::<Vec<_>>()).unwrap_or_default();
+    let program_files = ["ProgramFiles", "ProgramW6432"]
+        .iter()
+        .filter_map(std::env::var_os)
+        .map(|d| PathBuf::from(d).join("Tailscale").join("tailscale.exe"))
+        .collect::<Vec<_>>();
     on_path
         .into_iter()
         .chain(
             ["/opt/homebrew/bin/tailscale", "/usr/local/bin/tailscale", "/usr/bin/tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"]
                 .map(PathBuf::from),
         )
+        .chain(program_files)
         .find(|p| p.is_file())
+}
+
+/// What Serve proxies to: the Unix socket, or on Windows the loopback port with its secret path.
+pub fn target(exposure: &Exposure, socket: &Path) -> String {
+    match (exposure.proxy_port, exposure.proxy_secret.as_deref()) {
+        (Some(port), Some(secret)) => format!("http://127.0.0.1:{port}/{secret}"),
+        _ => format!("unix:{}", socket.display()),
+    }
+}
+
+/// Windows: a free loopback port and a fresh secret for Serve's target, kept while the mode stays on.
+fn proxy_for(old: &Exposure) -> crate::Result<(Option<u16>, Option<String>)> {
+    if !cfg!(windows) {
+        return Ok((None, None));
+    }
+    if old.mode == Mode::Tailnet && old.proxy_port.is_some() && old.proxy_secret.is_some() {
+        return Ok((old.proxy_port, old.proxy_secret.clone()));
+    }
+    let port = std::net::TcpListener::bind(("127.0.0.1", 0)).and_then(|l| l.local_addr()).map_err(|e| format!("No free local port: {e}"))?.port();
+    let mut bytes = [0u8; 24];
+    bca::platform::random_bytes(&mut bytes).map_err(|e| e.to_string())?;
+    let secret: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    Ok((Some(port), Some(secret)))
 }
 
 fn run(tailscale: &Path, args: &[&str]) -> crate::Result<String> {
@@ -123,13 +160,12 @@ pub fn parse_status(json: &str) -> crate::Result<Me> {
 }
 
 /// The HTTPS port to publish on: 443 unless Serve already uses it for something that is not this gateway.
-pub fn pick_port(serve_status: &str, socket: &Path) -> u16 {
+pub fn pick_port(serve_status: &str, ours: &str) -> u16 {
     let v: serde_json::Value = serde_json::from_str(serve_status).unwrap_or_default();
-    let ours = format!("unix:{}", socket.display());
     let taken = |port: u16| {
         v["Web"].as_object().is_some_and(|web| {
             web.iter().any(|(host, handlers)| {
-                host.ends_with(&format!(":{port}")) && !handlers.to_string().contains(&ours)
+                host.ends_with(&format!(":{port}")) && !handlers.to_string().contains(ours)
             })
         }) || v["TCP"].get(port.to_string()).is_some()
     };
@@ -145,26 +181,26 @@ pub fn set(home: &Path, mode: Mode) -> crate::Result<Exposure> {
         withdraw(&old, &socket)?;
     }
     let exposure = match mode {
-        Mode::Tailnet if cfg!(windows) => {
-            return Err("Tailnet exposure is not available on Windows: Tailscale Serve proxies to a Unix socket. Use bca remote expose lan, or the relay.".into());
-        }
         Mode::Tailnet => {
             let tailscale = tailscale().ok_or("The tailscale command was not found: install Tailscale first.")?;
             let me = parse_status(&run(&tailscale, &["status", "--json"])?)?;
             if !me.https {
                 return Err("HTTPS certificates are off for this tailnet: turn on HTTPS Certificates on the DNS page of the Tailscale admin console.".into());
             }
+            let (proxy_port, proxy_secret) = proxy_for(&old)?;
+            let draft = Exposure { proxy_port, proxy_secret: proxy_secret.clone(), ..Exposure::default() };
+            let to = target(&draft, &socket);
             let port = old.https_port.filter(|_| old.mode == Mode::Tailnet).unwrap_or_else(|| {
-                pick_port(&run(&tailscale, &["serve", "status", "--json"]).unwrap_or_default(), &socket)
+                pick_port(&run(&tailscale, &["serve", "status", "--json"]).unwrap_or_default(), &to)
             });
-            run(&tailscale, &["serve", "--bg", &format!("--https={port}"), &format!("unix:{}", socket.display())])?;
+            run(&tailscale, &["serve", "--bg", &format!("--https={port}"), &to])?;
             let mut owners = old.owners.clone();
             if !owners.iter().any(|o| o.eq_ignore_ascii_case(&me.login)) {
                 owners.push(me.login);
             }
-            Exposure { mode, https_port: Some(port), owners, dns_name: Some(me.dns_name) }
+            Exposure { mode, https_port: Some(port), owners, dns_name: Some(me.dns_name), proxy_port, proxy_secret }
         }
-        Mode::Lan | Mode::Off => Exposure { mode, https_port: None, ..old },
+        Mode::Lan | Mode::Off => Exposure { mode, https_port: None, proxy_port: None, proxy_secret: None, ..old },
     };
     save(home, &exposure)?;
     Ok(exposure)
@@ -175,12 +211,24 @@ fn withdraw(old: &Exposure, socket: &Path) -> crate::Result<()> {
     let tailscale = tailscale().ok_or("The tailscale command was not found.")?;
     let port = old.https_port.unwrap_or(443);
     // `off` names the same target, so another service Serve publishes is left alone.
-    run(&tailscale, &["serve", &format!("--https={port}"), &format!("unix:{}", socket.display()), "off"]).map(|_| ())
+    run(&tailscale, &["serve", &format!("--https={port}"), &target(old, socket), "off"]).map(|_| ())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn serve_targets_the_socket_or_the_loopback_port_with_its_secret() {
+        let socket = Path::new("/h/tailnet.sock");
+        assert_eq!(target(&Exposure::default(), socket), "unix:/h/tailnet.sock");
+        let windows = Exposure { proxy_port: Some(51234), proxy_secret: Some("abc".into()), ..Exposure::default() };
+        assert_eq!(target(&windows, socket), "http://127.0.0.1:51234/abc");
+        let theirs = r#"{"Web":{"pc.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:3000"}}}}}"#;
+        assert_eq!(pick_port(theirs, "http://127.0.0.1:51234/abc"), 8443);
+        let ours = r#"{"Web":{"pc.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:51234/abc"}}}}}"#;
+        assert_eq!(pick_port(ours, "http://127.0.0.1:51234/abc"), 443);
+    }
 
     #[test]
     fn reads_name_login_and_certificates() {
@@ -194,7 +242,7 @@ mod tests {
 
     #[test]
     fn publishes_on_443_unless_something_else_has_it() {
-        let socket = Path::new("/h/tailnet.sock");
+        let socket = "unix:/h/tailnet.sock";
         assert_eq!(pick_port("{}", socket), 443);
         let other = r#"{"Web":{"mac.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:3000"}}}}}"#;
         assert_eq!(pick_port(other, socket), 8443);
@@ -205,7 +253,7 @@ mod tests {
 
     #[test]
     fn only_owners_over_the_tailnet_get_in() {
-        let mut e = Exposure { mode: Mode::Tailnet, owners: vec!["Me@Example.com".into()], dns_name: Some("mac.ts.net".into()), https_port: Some(8443) };
+        let mut e = Exposure { mode: Mode::Tailnet, owners: vec!["Me@Example.com".into()], dns_name: Some("mac.ts.net".into()), https_port: Some(8443), ..Exposure::default() };
         assert!(e.admits("me@example.com"));
         assert!(!e.admits("someone@else.com"));
         assert!(!e.admits(""));

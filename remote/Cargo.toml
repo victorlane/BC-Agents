@@ -7,6 +7,7 @@ edition = "2024"
 [dependencies]
 bca = { path = ".." }
 axum = { version = "0.8", features = ["ws"] }
+tower = { version = "0.5", default-features = false }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "signal", "fs", "time", "io-std", "io-util"] }
 libc = "0.2"
 sha2 = "0.10"

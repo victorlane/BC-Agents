@@ -1,5 +1,3 @@
-// Windows serves no tailnet socket (see server::serve_tailnet), so the tailnet-only parts go unused there.
-#![cfg_attr(windows, allow(dead_code))]
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use std::{
