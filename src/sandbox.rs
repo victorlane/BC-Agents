@@ -724,9 +724,19 @@ fn lines(stream: Option<impl std::io::Read>, tx: std::sync::mpsc::Sender<String>
     }
 }
 
-/// Ends `agent`'s container if one is there (`docker rm -f`, quietly; nothing when Docker is not running).
+/// Ends `agent`'s container if one is there (`docker rm -f`, quietly; nothing when Docker is not running). Blocking.
 pub fn stop_container(agent: &str) {
     let _ = docker(&["rm", "-f", &container_name(agent)], Duration::from_secs(20));
+}
+
+/// [`stop_container`] without waiting for it: when a conversation's pane ends, its docker client goes but the
+/// container would carry on. The removal runs on as a process of its own.
+pub fn stop_container_later(agent: &str) {
+    let mut cmd = crate::platform::command(docker_program());
+    cmd.args(["rm", "-f", &container_name(agent)]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    if let Ok(mut child) = cmd.spawn() {
+        std::thread::spawn(move || child.wait());
+    }
 }
 
 /// What one container run needs besides the placement.
@@ -811,9 +821,11 @@ pub fn launch_line(run: &Run) -> Res<String> {
     Ok(format!("{docker} rm -f {} >/dev/null 2>&1; exec {docker} {}", crate::launch::sh_quote(&run.placement.container()), words.join(" ")))
 }
 
-/// Whether the engine runs Linux containers on this host's own kernel (no VM): Linux without Docker Desktop.
+/// Whether the engine runs Linux containers on this host's own kernel (no VM): Linux without Docker Desktop. Asked
+/// once per process (only on Linux), since a launch can run where Docker should not be waited for.
 pub fn linux_engine() -> bool {
-    cfg!(target_os = "linux") && !docker_state().vm
+    static ANSWER: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    cfg!(target_os = "linux") && *ANSWER.get_or_init(|| !docker_state().vm)
 }
 
 /// The MCP servers an isolated agent gets: HTTP servers without headers (headers may carry credentials, which stay
@@ -1075,6 +1087,9 @@ usage:
   bca sandbox image build [--build-arg K=V]...
                                      build it with docker build (from this checkout, else from the release source)
   bca sandbox shell <conversation>   a shell as dev in the conversation's running container (or a new one beside it)
+  bca sandbox env <conversation> [NAME... | --none]
+                                     pass these environment variables (an API key) into its container from its
+                                     next start; only the names are kept, the values come from the app's environment
   bca sandbox login <project folder> [claude|codex]
                                      sign the agent in, inside a container with the project's home volume
   bca sandbox ingest [--watch]       apply spooled hook events now (the app does this by itself)
@@ -1112,6 +1127,7 @@ pub fn run_cli(args: &[String]) -> Res<()> {
             Ok(())
         }
         ["shell", name] => shell(name),
+        ["env", name, names @ ..] => set_env(name, names),
         ["login", dir, rest @ ..] => login(Path::new(dir), rest.first().copied().unwrap_or("claude")),
         ["ingest"] => {
             println!("{} event(s) applied.", ingest(&agent::bca_home()));
@@ -1144,6 +1160,25 @@ fn status_cli(json: bool) -> Res<()> {
     if agents.is_empty() {
         println!("No isolated conversations.");
     }
+    Ok(())
+}
+
+/// Chooses the environment variables passed into `name`'s container from its next start (none: shows them). Only
+/// names are stored and passed; Docker takes each value from the environment the app runs in.
+fn set_env(name: &str, names: &[&str]) -> Res<()> {
+    agent::check_name(name)?;
+    let home = agent::bca_home();
+    let mut p = load(&home, name).ok_or_else(|| format!("{name} is not an isolated conversation"))?;
+    if names.is_empty() {
+        println!("{}", if p.env.is_empty() { "No variables are passed in.".to_string() } else { p.env.join(" ") });
+        return Ok(());
+    }
+    if let Some(bad) = names.iter().find(|n| !is_env_name(n) && **n != "--none") {
+        return Err(format!("{bad:?} is not a variable name BC Agents passes in"));
+    }
+    p.env = names.iter().filter(|n| **n != "--none").map(|n| n.to_string()).collect();
+    save(&home, &p)?;
+    println!("{name} gets {} from its next start.", if p.env.is_empty() { "no variables".to_string() } else { p.env.join(", ") });
     Ok(())
 }
 

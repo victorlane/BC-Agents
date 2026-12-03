@@ -821,12 +821,9 @@ fn restart_agent(cfg: &Config, name: &str, retry: bool) -> Res<()> {
     if !abandoned && record.effective_status(&panes) != Status::Exited {
         return Err(format!("{name} is still running"));
     }
+    // Docker is not asked here (opening a conversation resumes it, on the window's thread): if it is not running,
+    // the pane shows docker's own error and the launch-failure panel offers a retry.
     let isolated = crate::sandbox::load(&cfg.home, name);
-    if isolated.is_some() {
-        if let Some(problem) = crate::sandbox::docker_state().problem {
-            return Err(problem);
-        }
-    }
     let settings = if isolated.is_some() { crate::sandbox::HOOKS_MOUNT.to_string() } else { write_settings(cfg, record.kind)? };
     let (memory, perms) = launch_choices(&cfg.home, &record);
     // Decided and written on the record as it is now, under the lock every hook takes: a hook that finished while
@@ -1113,7 +1110,7 @@ fn end_agent(name: &str, ending: &Ending) -> Res<bool> {
     }
     // The docker client ended; its container would carry on without it.
     if crate::sandbox::is_isolated(name) {
-        crate::sandbox::stop_container(name);
+        crate::sandbox::stop_container_later(name);
     }
     // tmux marks the pane dead once it has reaped the process; until then a saved Exited would read as running.
     let end = std::time::Instant::now() + std::time::Duration::from_secs(2);
@@ -1144,7 +1141,7 @@ fn end_conversation_pane(tmux: &Tmux, record: &Agent, pane: &str) -> Res<()> {
     let holds = format!("#{{==:#{{session_name}},{own}}}");
     let ended = tmux.run(["if-shell", "-F", "-t", pane, &holds, &format!("kill-session -t ={own}"), ""]);
     if crate::sandbox::is_isolated(name) {
-        crate::sandbox::stop_container(name);
+        crate::sandbox::stop_container_later(name);
     }
     match ended {
         _ if !tmux.known_panes()?.contains_key(pane) => Ok(()),
