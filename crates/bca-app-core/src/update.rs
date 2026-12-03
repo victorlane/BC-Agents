@@ -171,6 +171,13 @@ fn verify_with(pubkey: &str, data: &[u8], signature: &str) -> Result<(), String>
 }
 
 /// Download and verify the package into the temp folder (blocking); returns its path.
+/// The download folder for `version`. A dev build's version reads "0.4.16 (build 2026-12-03 18:00)", and Windows
+/// refuses `:` in a folder name, so only letters, digits, `.` and `-` are kept.
+fn download_dir_name(version: &str) -> String {
+    let safe: String = version.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' { c } else { '-' }).collect();
+    format!("bc-agents-update-{}", safe.trim_matches('-'))
+}
+
 pub fn download(available: &Available) -> Result<PathBuf, String> {
     let url = &available.package.url;
     if !allowed(url) {
@@ -187,7 +194,7 @@ pub fn download(available: &Available) -> Result<PathBuf, String> {
         .map_err(|e| format!("download: {e}"))?;
     verify(&data, &available.package.signature)?;
     let name = url.rsplit('/').next().filter(|n| !n.is_empty()).unwrap_or("bc-agents-update");
-    let dir = std::env::temp_dir().join(format!("bc-agents-update-{}", available.version));
+    let dir = std::env::temp_dir().join(download_dir_name(&available.version));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join(name);
     std::fs::write(&path, &data).map_err(|e| e.to_string())?;
@@ -572,6 +579,17 @@ mod tests {
         assert_eq!((got.version.as_str(), got.package.url.as_str()), ("0.5.0", "https://x/a.exe"));
         assert!(pick(&manifest, "darwin-aarch64", "0.4.15", 0).is_none());
         assert!(pick(&manifest, "windows-x86_64", "0.5.0", 0).is_none());
+    }
+
+    #[test]
+    fn a_dev_build_downloads_into_a_folder_windows_accepts() {
+        assert_eq!(download_dir_name("0.4.17"), "bc-agents-update-0.4.17");
+        let dev = download_dir_name("0.4.16 (build 2026-12-03 18:00)");
+        assert_eq!(dev, "bc-agents-update-0.4.16--build-2026-12-03-18-00");
+        assert!(!dev.contains([':', ' ', '(', ')']));
+        let dir = std::env::temp_dir().join(&dev);
+        std::fs::create_dir_all(&dir).unwrap();
+        let _ = std::fs::remove_dir(&dir);
     }
 
     #[test]
