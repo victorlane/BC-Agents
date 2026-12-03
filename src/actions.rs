@@ -245,7 +245,7 @@ fn resume(tmux: &Tmux, bca: &str, agent: &Agent) -> Res<()> {
         return Err(format!("{} is still running", agent.name));
     }
     let settings = write_claude_hooks(agent.kind, bca)?;
-    let memory = crate::hindsight::for_dir(&agent.cwd);
+    let memory = crate::mcp::for_dir(&agent.cwd);
     // Decided and written on the record as it is now, under the lock every hook takes: a hook that finished while
     // tmux was asked (a prompt, the id of its conversation) is part of the decision and is kept.
     let (launch, before, written) = {

@@ -219,7 +219,7 @@ fn queue(cfg: &Config, agent: &Agent, task_id: &str, text: &str) -> Res<()> {
 }
 
 /// How a message gets to a conversation right now.
-enum Way {
+pub(crate) enum Way {
     /// Through the queued-input inbox: delivered once the conversation is free.
     Queue,
     /// Straight into this pane. Only for a Codex conversation nobody has typed in yet: Codex starts its session on
@@ -227,7 +227,7 @@ enum Way {
     Paste(String),
 }
 
-fn way(agent: &Agent, tmux: &Tmux) -> Option<Way> {
+pub(crate) fn way(agent: &Agent, tmux: &Tmux) -> Option<Way> {
     if can_queue(agent) {
         return Some(Way::Queue);
     }
@@ -253,7 +253,7 @@ pub struct Told { pub notifications: Vec<Notification> }
 #[derive(Serialize, Debug, PartialEq)]
 pub struct Assigned { pub goal: TaskGoal, pub notifications: Vec<Notification> }
 
-fn deliver(cfg: &Config, agent: &Agent, task_id: &str, text: &str, way: &Way, tmux: &Tmux, ptys: &crate::input::InputGates) -> Res<DeliveryState> {
+pub(crate) fn deliver(cfg: &Config, agent: &Agent, task_id: &str, text: &str, way: &Way, tmux: &Tmux, ptys: &crate::input::InputGates) -> Res<DeliveryState> {
     match way {
         Way::Queue => queue(cfg, agent, task_id, text).map(|_| DeliveryState::Queued),
         Way::Paste(pane) => ptys.serialize_input(pane, || {

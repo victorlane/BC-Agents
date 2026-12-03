@@ -12,6 +12,7 @@ mod freememory;
 mod instance;
 mod keepawake;
 mod machines;
+mod mcppage;
 mod memory;
 mod menu;
 mod model;
@@ -23,6 +24,7 @@ mod progress;
 mod remote;
 mod scanlist;
 mod settings;
+mod sourcespage;
 mod setupcheck;
 mod statusbar;
 mod syntax;
@@ -158,7 +160,7 @@ fn main() {
                     .detach();
             }
             // Development: open a screen at start for visual checks
-            // (`BCA_UI_DEMO=new-task|switcher|progress|bots|remote|memory|welcome|checklist|find-projects|file:<path>`).
+            // (`BCA_UI_DEMO=new-task|switcher|progress|bots|remote|memory|mcp|sources|welcome|checklist|find-projects|file:<path>`).
             let demo = std::env::var("BCA_UI_DEMO").unwrap_or_default();
             match demo.as_str() {
                 "new-task" => window.dispatch_action(Box::new(workspace::NewTask), cx),
@@ -167,6 +169,8 @@ fn main() {
                 "bots" => ws.update(cx, |ws, cx| ws.open_page(workspace::PageKind::Bots, window, cx)),
                 "remote" => ws.update(cx, |ws, cx| ws.open_page(workspace::PageKind::Remote, window, cx)),
                 "memory" => ws.update(cx, |ws, cx| ws.open_page(workspace::PageKind::Memory, window, cx)),
+                "mcp" => ws.update(cx, |ws, cx| ws.open_page(workspace::PageKind::Mcp, window, cx)),
+                "sources" => ws.update(cx, |ws, cx| ws.open_page(workspace::PageKind::Sources, window, cx)),
                 "welcome" => ws.update(cx, |ws, cx| ws.open_page(workspace::PageKind::Welcome, window, cx)),
                 "checklist" => ws.update(cx, |ws, cx| ws.open_page(workspace::PageKind::Checklist, window, cx)),
                 "find-projects" => ws.update(cx, |ws, cx| ws.open_page(workspace::PageKind::FindProjects, window, cx)),

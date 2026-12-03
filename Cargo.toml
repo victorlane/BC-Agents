@@ -12,6 +12,8 @@ serde_json = "1.0.154"
 # Already in the tree (through ratatui); checks the SHA-256 of the Node.js BC Agents downloads (node_runtime.rs).
 sha2 = "0.10"
 toml = "1.2"
+# MCP servers over streamable HTTP (mcp_client.rs); already in the tree through the native app.
+ureq = { version = "3", features = ["json"] }
 
 # Windows Hello for master sign-offs (platform::confirm_device_owner); already in the tree through the native app.
 [target.'cfg(windows)'.dependencies]

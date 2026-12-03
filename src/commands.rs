@@ -271,7 +271,7 @@ pub fn cmd_new(args: &[String]) -> Res<()> {
         }
     };
     let name = record.name.clone();
-    let memory = crate::hindsight::for_dir(&record.cwd);
+    let memory = crate::mcp::for_dir(&record.cwd);
     let launch = agent_command_with(kind, &parsed.agent, &bca_str, &settings_path, &parsed.extra, perms, Some(&users), memory.as_ref());
     // After the name's `Launch` (lock order in `agent::Launch`), from the look at the server through the new
     // pane's record or its rollback; see `Tmux::start_lock`.

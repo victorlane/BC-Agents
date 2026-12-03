@@ -151,7 +151,7 @@ fn run(program: &str, cwd: &Path, args: &[&str], timeout: Duration) -> Res<Ran> 
 }
 
 /// [`run`] that must succeed: its trimmed output, or the command's own error text.
-fn must(program: &str, cwd: &Path, args: &[&str], timeout: Duration) -> Res<String> {
+pub(crate) fn must(program: &str, cwd: &Path, args: &[&str], timeout: Duration) -> Res<String> {
     let ran = run(program, cwd, args, timeout)?;
     if ran.ok {
         Ok(ran.stdout)
