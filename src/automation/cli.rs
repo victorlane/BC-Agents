@@ -4,6 +4,8 @@ use super::{Action, Automation, Event, Outcome, When};
 use crate::agent::Res;
 use crate::bot::{self, Bot};
 use crate::launch::Permissions;
+use std::fmt::Write as _;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 pub const USAGE: &str = "usage: bca automation <command>
@@ -154,8 +156,13 @@ fn canonical(dir: &str) -> Res<String> {
 }
 
 fn print_json(value: &impl serde::Serialize) -> Res<()> {
-    println!("{}", serde_json::to_string_pretty(value).map_err(|e| e.to_string())?);
-    Ok(())
+    let text = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
+    crate::commands::write_report(|out| writeln!(out, "{text}"))
+}
+
+/// Prints a read-only report; a filter that stops reading early (`head`) is not an error.
+fn print_report(text: &str) -> Res<()> {
+    crate::commands::write_report(|out| write!(out, "{text}"))
 }
 
 fn print_run(run: &super::Run) {
@@ -228,28 +235,29 @@ fn list(home: &Path, defs: Vec<Automation>, json: bool) -> Res<()> {
             .collect();
         return print_json(&rows);
     }
+    let mut text = String::new();
     if summaries.is_empty() {
-        println!("No automations (bca automation add).");
+        let _ = writeln!(text, "No automations (bca automation add).");
     }
     for s in &summaries {
         let state = if s.def.enabled { "on" } else { "off" };
-        println!("{}  {}  [{state}]{}", s.def.id, s.def.name, if s.def.builtin { "  built in" } else { "" });
+        let _ = writeln!(text, "{}  {}  [{state}]{}", s.def.id, s.def.name, if s.def.builtin { "  built in" } else { "" });
         let when: Vec<String> = s.def.when.iter().map(When::describe).collect();
-        println!("    when: {}", if when.is_empty() { "only when run by hand".to_string() } else { when.join("; ") });
-        println!("    does: {}{}", s.def.action.describe(), s.def.machine.as_ref().map(|m| format!(" on {m}")).unwrap_or_default());
+        let _ = writeln!(text, "    when: {}", if when.is_empty() { "only when run by hand".to_string() } else { when.join("; ") });
+        let _ = writeln!(text, "    does: {}{}", s.def.action.describe(), s.def.machine.as_ref().map(|m| format!(" on {m}")).unwrap_or_default());
         if let Some(next) = s.next {
-            println!("    next: {}", super::format_time(next));
+            let _ = writeln!(text, "    next: {}", super::format_time(next));
         }
         if let Some(last) = &s.last {
-            println!("    last: {}", super::result_line(last, s.last_state));
+            let _ = writeln!(text, "    last: {}", super::result_line(last, s.last_state));
         }
         for w in &s.def.when {
             if let When::Webhook { token } = w {
-                println!("    webhook: {}", super::webhook::url(home, token).unwrap_or_else(|| format!("http://127.0.0.1:<port>/hook/{token} (the port is chosen when the app first starts)")));
+                let _ = writeln!(text, "    webhook: {}", super::webhook::url(home, token).unwrap_or_else(|| format!("http://127.0.0.1:<port>/hook/{token} (the port is chosen when the app first starts)")));
             }
         }
     }
-    Ok(())
+    print_report(&text)
 }
 
 fn history(home: &Path, id: &str, args: &Args) -> Res<()> {
@@ -258,15 +266,16 @@ fn history(home: &Path, id: &str, args: &Args) -> Res<()> {
     if args.has("--json") {
         return print_json(&runs);
     }
+    let mut text = String::new();
     if runs.is_empty() {
-        println!("No runs yet.");
+        let _ = writeln!(text, "No runs yet.");
     }
     let records = super::live_records();
     for run in &runs {
         let state = run.outcome.agent().and_then(|a| records.iter().find(|r| r.name == a)).map(|r| r.status);
-        println!("{}  ({})", super::result_line(run, state), run.why);
+        let _ = writeln!(text, "{}  ({})", super::result_line(run, state), run.why);
     }
-    Ok(())
+    print_report(&text)
 }
 
 /// Runs `def` now, from the terminal: here, or through the app for a joined machine.
@@ -419,10 +428,9 @@ pub fn run_bot_cli(args: &[String]) -> Res<()> {
             if rest.has("--json") {
                 return print_json(&bots);
             }
-            println!("Built in: Project Manager, Daily Analysis (bca automation list), the companion bots: open them on the Bots page.");
+            print_report("Built in: Project Manager, Daily Analysis (bca automation list), the companion bots: open them on the Bots page.\n")?;
             if bots.is_empty() {
-                println!("No custom bots (bca bot add).");
-                return Ok(());
+                return print_report("No custom bots (bca bot add).\n");
             }
             list(&home, bots.iter().map(Bot::automation).collect(), false)
         }
