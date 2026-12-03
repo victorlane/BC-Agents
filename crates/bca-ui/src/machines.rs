@@ -6,7 +6,7 @@
 
 use crate::page::{self, Look, PageEvent};
 use bca_app_core::AppCore;
-use bca_app_core::fleet::{self, JoinOutcome, JoinRequest, Peer};
+use bca_app_core::fleet::{self, JoinOutcome, JoinRequest, Peer, Resumable};
 use bca_app_core::remote::RemoteMac;
 use gpui::{AnyElement, Context, EventEmitter, IntoElement, ParentElement, Render, SharedString, Styled, Window, div, prelude::*, px};
 use gpui_component::{ActiveTheme, h_flex, v_flex};
@@ -34,6 +34,10 @@ pub struct MachinesPage {
     searching: bool,
     joining: Option<(JoinRequest, JoinOutcome)>,
     exposure: Option<String>,
+    /// Conversations from other machines that can continue here.
+    resumable: Vec<Resumable>,
+    /// A resume that found no checkout of its repository: offered a folder to choose.
+    needs_folder: Option<Resumable>,
     busy: bool,
     error: Option<SharedString>,
 }
@@ -69,20 +73,34 @@ impl MachinesPage {
                                 (mac.host.clone(), seen)
                             })
                             .collect();
-                        (seen, fleet::exposure(&home, &remote).ok())
+                        (seen, fleet::exposure(&home, &remote).ok(), fleet::resumable(&home))
                     })
                     .await;
                 let Some(page) = this.upgrade() else { return };
                 page.update(cx, |p, cx| {
                     p.seen = read.0;
                     p.exposure = read.1;
+                    p.resumable = read.2;
                     cx.notify();
                 });
                 cx.background_executor().timer(Duration::from_secs(10)).await;
             }
         })
         .detach();
-        MachinesPage { core, remote, macs, seen: HashMap::new(), peers: None, searching: false, joining: None, exposure: None, busy: false, error: None }
+        MachinesPage {
+            core,
+            remote,
+            macs,
+            seen: HashMap::new(),
+            peers: None,
+            searching: false,
+            joining: None,
+            exposure: None,
+            resumable: Vec::new(),
+            needs_folder: None,
+            busy: false,
+            error: None,
+        }
     }
 
     fn search(&mut self, cx: &mut Context<Self>) {
@@ -200,6 +218,89 @@ impl MachinesPage {
             });
         })
         .detach();
+    }
+
+    /// Continues `from` here, in `checkout` or a checkout BC Agents finds; opens the new conversation.
+    fn continue_here(&mut self, from: Resumable, checkout: Option<PathBuf>, cx: &mut Context<Self>) {
+        self.busy = true;
+        self.error = None;
+        self.needs_folder = None;
+        cx.notify();
+        let core = self.core.clone();
+        cx.spawn(async move |this, cx| {
+            let wanted = from.clone();
+            let done = cx.background_executor().spawn(async move { core.fleet_resume_here(&wanted, checkout.as_deref()) }).await;
+            let Some(this) = this.upgrade() else { return };
+            this.update(cx, |p, cx| {
+                p.busy = false;
+                match done {
+                    Ok(changed) => {
+                        cx.emit(PageEvent::Refresh);
+                        if let Some(agent) = changed.agent {
+                            cx.emit(PageEvent::OpenAgent(agent));
+                        }
+                    }
+                    Err(e) if e.starts_with("No checkout") => {
+                        p.needs_folder = Some(from);
+                        p.error = Some(e.into());
+                    }
+                    Err(e) => p.error = Some(e.into()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Asks for the folder of a checkout of the repository `from` came from, then continues there.
+    fn choose_checkout(&mut self, from: Resumable, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(gpui::PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some("Use This Checkout".into()) });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = picked.await else { return };
+            let Some(path) = paths.into_iter().next() else { return };
+            let Some(this) = this.upgrade() else { return };
+            this.update(cx, |p, cx| p.continue_here(from, Some(path), cx));
+        })
+        .detach();
+    }
+
+    fn resume_card(&self, cx: &mut Context<Self>) -> AnyElement {
+        let mut card = page::card(cx);
+        if self.resumable.is_empty() {
+            return card.child(page::note("None yet. Conversations on your machines appear here once a turn ends there.", cx)).into_any_element();
+        }
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        for r in &self.resumable {
+            let online = self.seen.get(&r.host).and_then(|s| s.online) == Some(true);
+            let age = now.saturating_sub(r.meta.created) / 60;
+            let detail = format!(
+                "{} · {} · checkpoint {} min ago{}",
+                r.machine,
+                r.meta.branch.clone().unwrap_or_else(|| "detached".into()),
+                age,
+                if online { " · still running there: this starts a second copy here" } else { "" }
+            );
+            let (go, choose) = (r.clone(), r.clone());
+            let wants_folder = self.needs_folder.as_ref().is_some_and(|n| n.host == r.host && n.meta.agent == r.meta.agent);
+            card = card.child(
+                h_flex()
+                    .gap(px(10.))
+                    .child(v_flex().flex_1().min_w_0().child(div().font_weight(gpui::FontWeight::MEDIUM).child(r.meta.agent.clone())).child(page::note(detail, cx)))
+                    .when(wants_folder, |row| {
+                        row.child(page::button(SharedString::from(format!("choose-{}-{}", r.host, r.meta.agent)), "Choose Folder…", Look::Plain, !self.busy, cx, cx.listener(move |p, _, _, cx| {
+                            p.choose_checkout(choose.clone(), cx)
+                        })))
+                    })
+                    .child(page::button(SharedString::from(format!("continue-{}-{}", r.host, r.meta.agent)), "Continue Here", if online { Look::Plain } else { Look::Primary }, !self.busy, cx, cx.listener(move |p, _, _, cx| {
+                        p.continue_here(go.clone(), None, cx)
+                    }))),
+            );
+        }
+        card.child(page::note(
+            "Continuing restores the files as they were at the checkpoint in a new worktree (branch bca/resumed/…) and reopens the conversation. Work after the checkpoint stays on the other machine.",
+            cx,
+        ))
+        .into_any_element()
     }
 
     fn set_exposure(&mut self, mode: &'static str, cx: &mut Context<Self>) {
@@ -346,6 +447,8 @@ impl Render for MachinesPage {
         }
         body.child(page::section("Your Machines", cx))
             .child(self.machines_card(cx))
+            .child(page::section("Continue Here", cx))
+            .child(self.resume_card(cx))
             .child(page::section("Add a Machine", cx))
             .child(self.add_card(cx))
             .child(page::section("This Computer", cx))
