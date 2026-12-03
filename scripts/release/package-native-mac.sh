@@ -16,10 +16,13 @@ identity=${BCA_RELEASE_IDENTITY:--}
 
 cargo build --locked --release --manifest-path "$root/Cargo.toml" -p bca-ui --bin bc-agents
 cargo build --locked --release --manifest-path "$root/Cargo.toml" --bin bca
+# The gateway and controller (bca-remote): other machines, tailnet access, remote terminals (Machines page).
+cargo build --locked --release --manifest-path "$root/remote/Cargo.toml" --target-dir "$root/remote/target"
 
 rm -rf "$app"; mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/bin"
 cp "$target/release/bc-agents" "$app/Contents/MacOS/bc-agents"
 cp "$target/release/bca" "$app/Contents/Resources/bin/bca"
+cp "$root/remote/target/release/bca-remote" "$app/Contents/Resources/bin/bca-remote"
 cp "$root/app/src-tauri/icons/icon.icns" "$app/Contents/Resources/icon.icns"
 # The same self-contained tmux the Tauri app ships (bca finds it at Resources/bin/tmux), on Apple Silicon.
 if [ "$arch" = aarch64 ]; then
