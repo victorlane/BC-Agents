@@ -35,6 +35,7 @@ enum TabView {
 pub enum PageKind {
     Progress,
     Bots,
+    Automations,
     Remote,
     Machines,
     Memory,
@@ -52,6 +53,7 @@ impl PageKind {
         match self {
             PageKind::Progress => "page:progress",
             PageKind::Bots => "page:bots",
+            PageKind::Automations => "page:automations",
             PageKind::Remote => "page:remote",
             PageKind::Memory => "page:memory",
             PageKind::Machines => "page:machines",
@@ -68,7 +70,8 @@ impl PageKind {
     fn title(self) -> &'static str {
         match self {
             PageKind::Progress => "Progress",
-            PageKind::Bots => "Bots and Roles",
+            PageKind::Bots => "Bots",
+            PageKind::Automations => "Automations",
             PageKind::Remote => "Remote Access",
             PageKind::Memory => "Memory",
             PageKind::Machines => "Machines",
@@ -86,6 +89,7 @@ impl PageKind {
         match self {
             PageKind::Progress => "list-checks",
             PageKind::Bots => "bot",
+            PageKind::Automations => "calendar-clock",
             PageKind::Remote => "monitor-smartphone",
             PageKind::Memory => "brain",
             PageKind::Machines => "server",
@@ -110,12 +114,13 @@ enum SwitcherCommand {
 }
 
 /// The switcher's Commands group: label, icon, what it does.
-const SWITCHER_COMMANDS: [(&str, &str, SwitcherCommand); 13] = [
+const SWITCHER_COMMANDS: [(&str, &str, SwitcherCommand); 14] = [
     ("New Task…", "plus", SwitcherCommand::NewTask),
     ("Preview File…", "file-search", SwitcherCommand::PreviewFile),
     ("Progress", "list-checks", SwitcherCommand::Page(PageKind::Progress)),
     ("Project Manager and Bots", "bot", SwitcherCommand::Page(PageKind::Bots)),
     ("Daily Analysis", "calendar-check", SwitcherCommand::Page(PageKind::Bots)),
+    ("Automations", "calendar-clock", SwitcherCommand::Page(PageKind::Automations)),
     ("Remote Access", "monitor-smartphone", SwitcherCommand::Page(PageKind::Remote)),
     ("Memory", "brain", SwitcherCommand::Page(PageKind::Memory)),
     ("Machines", "server", SwitcherCommand::Page(PageKind::Machines)),
@@ -258,7 +263,12 @@ impl Workspace {
                     }
                     if let Some(agent) = jump {
                         window.activate_window();
-                        ws.open_agent(&agent, window, cx);
+                        // An automation's or a custom bot's notification opens its page.
+                        match agent.strip_prefix("automation:") {
+                            Some(id) if id.starts_with("bot:") => ws.open_page(PageKind::Bots, window, cx),
+                            Some(_) => ws.open_page(PageKind::Automations, window, cx),
+                            None => ws.open_agent(&agent, window, cx),
+                        }
                     }
                     cx.notify();
                 });
@@ -630,6 +640,7 @@ impl Workspace {
                     self.close_tab(i, cx);
                 }
             }
+            PageEvent::OpenAutomations => self.open_page(PageKind::Automations, window, cx),
         }
     }
 
@@ -646,7 +657,14 @@ impl Workspace {
                 page.into()
             }
             PageKind::Bots => {
-                let page = cx.new(|cx| crate::bots::BotsPage::new(core, agents, window, cx));
+                let known = self.all_projects().map(|p| p.path.clone()).collect();
+                let page = cx.new(|cx| crate::bots::BotsPage::new(core, agents, known, window, cx));
+                cx.subscribe_in(&page, window, |ws, _, e, window, cx| ws.on_page_event(e, window, cx)).detach();
+                page.into()
+            }
+            PageKind::Automations => {
+                let known = self.all_projects().map(|p| p.path.clone()).collect();
+                let page = cx.new(|cx| crate::automations::AutomationsPage::new(core, known, cx));
                 cx.subscribe_in(&page, window, |ws, _, e, window, cx| ws.on_page_event(e, window, cx)).detach();
                 page.into()
             }
@@ -1240,7 +1258,7 @@ impl Workspace {
         let theme = cx.theme().clone();
         let current = self.active.and_then(|a| self.tabs.get(a)).map(|t| t.agent.clone());
         let mut col = v_flex().px(px(8.)).pb(px(4.)).gap(px(1.));
-        for kind in [PageKind::Progress, PageKind::Bots, PageKind::Remote, PageKind::Machines, PageKind::Memory, PageKind::Mcp, PageKind::Sources] {
+        for kind in [PageKind::Progress, PageKind::Bots, PageKind::Automations, PageKind::Remote, PageKind::Machines, PageKind::Memory, PageKind::Mcp, PageKind::Sources] {
             let on = current.as_deref() == Some(kind.key());
             col = col.child(
                 h_flex()

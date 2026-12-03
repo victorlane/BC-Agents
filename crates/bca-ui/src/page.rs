@@ -19,6 +19,8 @@ pub enum PageEvent {
     Error(String),
     /// Close the page with this key (it is done: the first-run guide after Start or Skip).
     Close(&'static str),
+    /// Show the Automations page (a built-in bot's schedule is edited there).
+    OpenAutomations,
 }
 
 pub const WARNING: u32 = 0xc2410c;

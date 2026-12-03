@@ -813,7 +813,8 @@ fn now_secs() -> i64 {
     agent::now_secs() as i64
 }
 
-fn run_id(now: i64) -> String {
+/// A new run's id.
+pub fn run_id(now: i64) -> String {
     use std::sync::atomic::{AtomicU32, Ordering};
     static NEXT: AtomicU32 = AtomicU32::new(0);
     format!("r-{now}-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))

@@ -102,8 +102,7 @@ impl Bot {
             preamble = format!("{preamble}\n\n{}", self.instructions.trim());
         }
         if !self.commands.is_empty() {
-            let bca = crate::app_session::cli_config().bca_bin;
-            let list: Vec<String> = self.commands.iter().map(|c| format!("`{} {c}`", crate::launch::sh_word(&bca))).collect();
+            let list: Vec<String> = self.commands.iter().map(|c| format!("`bca {c}`")).collect();
             preamble = format!("{preamble}\n\nOf BC Agents' commands you may run only: {}. Do not run other bca commands.", list.join(", "));
         }
         Automation {
