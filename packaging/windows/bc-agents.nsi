@@ -97,15 +97,24 @@ Section "Install"
   ; The remote gateway (Machines, phone access): <install dir>\remote\bca-remote.exe and its web pages beside it,
   ; where bca_app_core::remote::runtime and `bca remote` look. The old pages go, so none outlive their gateway.
   SetOutPath "$INSTDIR\remote"
-  ; A running gateway would keep serving the old build after its file is replaced: stop it, and the app starts the
-  ; new one (bca_app_core::fleet::spawn_mutual). Sessions keep running.
-  IfFileExists "$INSTDIR\remote\bca-remote.exe" 0 +2
-    nsExec::Exec '"$INSTDIR\remote\bca-remote.exe" stop'
+  ; A running gateway would keep serving the old build after its file is replaced: stop it here and start the new
+  ; one below, so tailnet access stays up even while the app is closed. Sessions keep running.
+  StrCpy $R9 0
+  IfFileExists "$INSTDIR\remote\bca-remote.exe" 0 +6
+    nsExec::Exec '"$INSTDIR\remote\bca-remote.exe" status'
+    Pop $0
+    StrCmp $0 0 0 +3
+      StrCpy $R9 1
+      nsExec::Exec '"$INSTDIR\remote\bca-remote.exe" stop'
   !insertmacro ReplaceFrom "${SRC}\remote" "bca-remote.exe"
   RMDir /r "$INSTDIR\remote\web"
   SetOutPath "$INSTDIR\remote\web"
   File /r "${SRC}\remote\web\*.*"
   SetOutPath "$INSTDIR"
+  ${If} $R9 == 1
+    nsExec::Exec '"$INSTDIR\remote\bca-remote.exe" start --web-root "$INSTDIR\remote\web"'
+    Pop $0
+  ${EndIf}
 
   WriteUninstaller "$INSTDIR\uninstall.exe"
   CreateShortcut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\icon.ico" 0 SW_SHOWNORMAL "" "BC Agents"
