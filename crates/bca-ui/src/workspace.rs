@@ -18,6 +18,8 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
+mod branches;
+
 actions!(bca, [ToggleSwitcher, NewTask, JumpWaiting, PreviewFile]);
 
 /// What a tab shows: a conversation's terminal, or one of the app's own pages.
@@ -152,6 +154,10 @@ pub struct Workspace {
     tabs: Vec<OpenTab>,
     active: Option<usize>,
     error: Option<SharedString>,
+    /// What the last branch action did (or is doing), shown where errors are.
+    notice: Option<SharedString>,
+    /// Each conversation's branch and pull request, read in the background (`branches`).
+    git: bca_app_core::gitflow::Snapshot,
     /// The quick switcher (Ctrl+Shift+P / ⌘P) while it is open.
     switcher: Option<Entity<CommandState>>,
     /// A notification was clicked: open this conversation on the next render (it needs the window).
@@ -316,6 +322,7 @@ impl Workspace {
             }
         })
         .detach();
+        Self::watch_branches(core.clone(), cx);
         let agents = core.agents_list();
         let (limits, power) = (core.limits_get(), core.power_get().ok());
         Workspace {
@@ -325,6 +332,8 @@ impl Workspace {
             tabs: Vec::new(),
             active: None,
             error: None,
+            notice: None,
+            git: Default::default(),
             switcher: None,
             pending_jump: None,
             agents,
@@ -497,6 +506,8 @@ impl Workspace {
             title: agent.to_string(),
             kind: String::new(),
             status: Status::Starting,
+            task: String::new(),
+            auto_feedback: false,
         });
         self.open(&conv, window, cx);
     }
@@ -1067,11 +1078,15 @@ impl Workspace {
         for (ci, conv) in p.conversations.iter().enumerate() {
             let conv = conv.clone();
             let active = open_agent.as_deref() == Some(conv.agent.as_str());
+            let (branch, ci_dot) = self.branch_line(&conv.agent, active, cx);
+            let (this, menu_conv) = (cx.entity().downgrade(), conv.clone());
+            let (git, gh_problem) = (self.git.agents.get(&conv.agent).cloned(), self.git.gh_problem.clone());
             col = col.child(
                 h_flex()
                     .id(SharedString::from(format!("conv-{key}-{ci}")))
                     .ml(px(24.))
-                    .h(px(28.))
+                    .min_h(px(28.))
+                    .py(px(3.))
                     .px(px(8.))
                     .gap(px(8.))
                     .rounded(px(7.))
@@ -1081,9 +1096,13 @@ impl Workspace {
                         move |s| if active { s } else { s.bg(hover_bg(&theme)) }
                     })
                     .child(div().size(px(7.)).rounded_full().bg(Self::status_color(conv.status)))
-                    .child(div().flex_1().truncate().child(conv.title.clone()))
+                    .child(v_flex().flex_1().min_w_0().child(div().truncate().child(conv.title.clone())).children(branch))
+                    .children(ci_dot)
                     .child(div().text_size(px(11.)).text_color(theme.muted_foreground).child(conv.kind.clone()))
-                    .on_click(cx.listener(move |ws, _, window, cx| ws.open(&conv, window, cx))),
+                    .on_click(cx.listener(move |ws, _, window, cx| ws.open(&conv, window, cx)))
+                    .context_menu(move |menu, _window, _cx| {
+                        branches::menu(menu, this.clone(), &menu_conv, git.as_ref(), gh_problem.as_deref())
+                    }),
             );
         }
         col.into_any_element()
@@ -1413,6 +1432,20 @@ impl Workspace {
             .bg(theme.background)
             .child(tabs)
             .when_some(self.error.clone(), |c, e| c.child(div().px(px(16.)).py(px(8.)).text_color(rgb(0xc2410c)).child(e)))
+            .when_some(self.notice.clone().filter(|_| self.error.is_none()), |c, n| {
+                c.child(
+                    div()
+                        .id("notice")
+                        .px(px(16.))
+                        .py(px(8.))
+                        .text_color(theme.muted_foreground)
+                        .child(n)
+                        .on_click(cx.listener(|ws, _, _, cx| {
+                            ws.notice = None;
+                            cx.notify();
+                        })),
+                )
+            })
             .child(body)
             .child(self.status_bar(cx))
     }

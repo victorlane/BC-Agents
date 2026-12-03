@@ -6,12 +6,13 @@ use crate::config::{Config, write_atomic};
 use crate::{layout, session};
 use serde::{Deserialize, Serialize};
 use bca::agent::{self, Res};
+use bca::branch::Place;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Task {
     pub id: String,
     /// Absolute project folder; every agent of the task starts there.
@@ -25,6 +26,13 @@ pub struct Task {
     pub created_at: u64,
     #[serde(default)]
     pub agents: Vec<String>,
+    /// Its agents work in worktrees of their own (`bca::branch::place`) when the project is a Git repository. Off
+    /// for tasks from before the choice existed, whose agents shared the project folder.
+    #[serde(default)]
+    pub worktree: bool,
+    /// A pull request's new failing checks and review comments go to the agent without a click.
+    #[serde(default)]
+    pub auto_feedback: bool,
 }
 
 fn yes() -> bool {
@@ -70,6 +78,28 @@ pub struct AgentRef {
     pub created_at: u64,
 }
 
+/// Where a task's new agent works.
+fn place_for(worktree: bool, task_name: &str) -> Place {
+    if worktree { Place::Worktree { task: Some(task_name.to_string()) } } else { Place::Here }
+}
+
+/// The project an agent's folder belongs to: for an own worktree `<parent>/<repo>-wt/<name>[/sub]` (`branch::place`)
+/// the checkout `<parent>/<repo>[/sub]` when it exists, else the folder itself. So an agent that belongs to no task
+/// (started with `bca new` in the app) joins its project's task, not a task of its worktree.
+pub fn project_of(cwd: &str) -> String {
+    let path = Path::new(cwd);
+    let Some(wt) = path.ancestors().skip(1).find(|d| d.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with("-wt"))) else {
+        return cwd.to_string();
+    };
+    let repo = wt.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix("-wt")).unwrap_or_default();
+    let sub: std::path::PathBuf = path.components().skip(wt.components().count() + 1).collect();
+    let project = wt.parent().map(|parent| parent.join(repo)).map(|p| if sub.as_os_str().is_empty() { p } else { p.join(sub) });
+    match project {
+        Some(project) if !repo.is_empty() && project.is_dir() => project.to_string_lossy().into_owned(),
+        _ => cwd.to_string(),
+    }
+}
+
 fn dir_name(path: &str) -> String {
     Path::new(path).file_name().and_then(|n| n.to_str()).unwrap_or(path).to_string()
 }
@@ -109,6 +139,7 @@ pub fn adopt_orphans(mut file: TaskFile, agents: &[AgentRef], now_ms: u64) -> Ta
                     auto_name: true,
                     created_at: a.created_at,
                     agents: vec![a.name.clone()],
+                    ..Task::default()
                 });
             }
         }
@@ -210,7 +241,7 @@ pub fn new_task_with_agent(mut file: TaskFile, project: &str, agent: &str, now_m
         None => (default_name(&file, project), true),
     };
     let id = unique_id(&file.tasks, now_ms);
-    file.tasks.push(Task { id, project: project.to_string(), name, auto_name, created_at: now_secs, agents: vec![agent.to_string()] });
+    file.tasks.push(Task { id, project: project.to_string(), name, auto_name, created_at: now_secs, agents: vec![agent.to_string()], ..Task::default() });
     file
 }
 
@@ -330,7 +361,7 @@ impl Tasks {
         let file = Self::current_file(cfg)?;
         let (agents, _) = agent::list();
         let refs: Vec<AgentRef> =
-            agents.into_iter().map(|a| AgentRef { name: a.name, cwd: a.cwd, created_at: a.created_at }).collect();
+            agents.into_iter().map(|a| AgentRef { name: a.name, cwd: project_of(&a.cwd), created_at: a.created_at }).collect();
         // A record that cannot be read is not gone: only a missing file drops its name.
         let repaired = repair_names(file.clone(), &refs, |name| !agent::is_safe_name(name) || matches!(agent::load(name), Ok(None)));
         // An agent being launched has a record but is not in the file until its launch finishes: not an orphan.
@@ -341,32 +372,35 @@ impl Tasks {
         Ok(adopted)
     }
 
-    /// New task in `project` with its first agent; becomes the current task.
-    pub fn create(&self, cfg: &Config, project: &str, name: &str, kind: &str, pick: Pick) -> Res<Changed> {
-        self.create_via(cfg, project, name, |project| session::create_offered_agent(cfg, kind, project, pick.model, pick.effort))
+    /// New task in `project` with its first agent; becomes the current task. `worktree`: its agents get worktrees of
+    /// their own (in a Git project), now and when added later.
+    pub fn create(&self, cfg: &Config, project: &str, name: &str, kind: &str, pick: Pick, worktree: bool) -> Res<Changed> {
+        self.create_via(cfg, project, name, worktree, |project, place| session::create_offered_agent_placed(cfg, kind, project, pick.model, pick.effort, place))
     }
 
     /// A new task in `project` whose agent is started as `command` with `extra` after its flags: a conversation
     /// resumed on this machine from another one's checkpoint (`fleet::resume_here`).
     pub fn create_resumed(&self, cfg: &Config, project: &str, name: &str, command: &str, pick: Pick, extra: &[String]) -> Res<Changed> {
-        self.create_via(cfg, project, name, |project| session::create_agent_with(cfg, command, project, pick.model, pick.effort, extra))
+        self.create_via(cfg, project, name, false, |project, _| session::create_agent_with(cfg, command, project, pick.model, pick.effort, extra))
     }
 
-    fn create_via(&self, cfg: &Config, project: &str, name: &str, launch: impl FnOnce(&str) -> Res<String>) -> Res<Changed> {
+    fn create_via(&self, cfg: &Config, project: &str, name: &str, worktree: bool, launch: impl FnOnce(&str, &Place) -> Res<String>) -> Res<Changed> {
         let project = canonical_dir(project)?;
+        // Named before the launch, which names the agent's worktree and branch after it.
+        let (name, auto_name) = match name.trim() {
+            "" => (default_name(&{ let _held = self.guard(); Self::current_file(cfg)? }, &project), true),
+            n => (n.to_string(), false),
+        };
+        let place = place_for(worktree, &name);
         // The file lock is taken before the launch stops counting, so no `load` sees the new agent as an orphan.
         let (agent, _held) = {
             let _launching = Launching::start(&self.launching);
-            let agent = launch(&project)?;
+            let agent = launch(&project, &place)?;
             (agent, self.guard())
         };
         let mut file = Self::current_file(cfg)?;
-        let (name, auto_name) = match name.trim() {
-            "" => (default_name(&file, &project), true),
-            n => (n.to_string(), false),
-        };
         let id = unique_id(&file.tasks, now_ms());
-        file.tasks.push(Task { id: id.clone(), project, name, auto_name, created_at: agent::now_secs(), agents: vec![agent.clone()] });
+        file.tasks.push(Task { id: id.clone(), project, name, auto_name, created_at: agent::now_secs(), agents: vec![agent.clone()], worktree, auto_feedback: false });
         file.current = Some(id);
         write(cfg, &file)?;
         Ok(Changed { file, agent: Some(agent) })
@@ -388,20 +422,21 @@ impl Tasks {
     }
 
     pub fn add_agent(&self, cfg: &Config, task_id: &str, kind: &str, pick: Pick) -> Res<Changed> {
-        self.add_agent_via(cfg, task_id, |project| session::create_offered_agent(cfg, kind, project, pick.model, pick.effort))
+        self.add_agent_via(cfg, task_id, |project, place| session::create_offered_agent_placed(cfg, kind, project, pick.model, pick.effort, place))
     }
 
     /// A task deleted while its new agent was starting leaves that agent without a task: the next `load` adopts it
     /// into a task of its folder, as any orphan.
-    fn add_agent_via(&self, cfg: &Config, task_id: &str, launch: impl FnOnce(&str) -> Res<String>) -> Res<Changed> {
-        let project = {
+    fn add_agent_via(&self, cfg: &Config, task_id: &str, launch: impl FnOnce(&str, &Place) -> Res<String>) -> Res<Changed> {
+        let (project, place) = {
             let _held = self.guard();
             let file = Self::current_file(cfg)?;
-            file.tasks.iter().find(|t| t.id == task_id).ok_or_else(|| format!("no task {task_id}"))?.project.clone()
+            let task = file.tasks.iter().find(|t| t.id == task_id).ok_or_else(|| format!("no task {task_id}"))?;
+            (task.project.clone(), place_for(task.worktree, &task.name))
         };
         let (agent, _held) = {
             let _launching = Launching::start(&self.launching);
-            let agent = launch(&project)?;
+            let agent = launch(&project, &place)?;
             (agent, self.guard())
         };
         let mut file = Self::current_file(cfg)?;
@@ -414,10 +449,10 @@ impl Tasks {
     /// A pinned role's task (the one whose project is `dir`): created the first time, given an agent again after it
     /// was ended, left alone while it has one. Two opens at once give one task.
     pub fn open_pinned(&self, cfg: &Config, dir: &str, name: &str, kind: &str, pick: Pick) -> Res<Changed> {
-        self.open_pinned_via(cfg, dir, name, |project| session::create_offered_agent(cfg, kind, project, pick.model, pick.effort))
+        self.open_pinned_via(cfg, dir, name, |project, _| session::create_offered_agent(cfg, kind, project, pick.model, pick.effort))
     }
 
-    fn open_pinned_via(&self, cfg: &Config, dir: &str, name: &str, launch: impl FnOnce(&str) -> Res<String>) -> Res<Changed> {
+    fn open_pinned_via(&self, cfg: &Config, dir: &str, name: &str, launch: impl FnOnce(&str, &Place) -> Res<String>) -> Res<Changed> {
         let _pinned = self.pinned.lock().unwrap_or_else(|e| e.into_inner());
         let file = self.load(cfg)?;
         match file.tasks.iter().find(|t| t.project == dir) {
@@ -427,8 +462,17 @@ impl Tasks {
                 self.add_agent_via(cfg, &id, launch)
             }
             Some(_) => Ok(Changed { file, agent: None }),
-            None => self.create_via(cfg, dir, name, launch),
+            None => self.create_via(cfg, dir, name, false, launch),
         }
+    }
+
+    /// Turns the task's automatic sending of pull request feedback on or off.
+    pub fn set_auto_feedback(&self, cfg: &Config, task_id: &str, on: bool) -> Res<TaskFile> {
+        let _held = self.guard();
+        let mut file = Self::current_file(cfg)?;
+        file.tasks.iter_mut().find(|t| t.id == task_id).ok_or_else(|| format!("no task {task_id}"))?.auto_feedback = on;
+        write(cfg, &file)?;
+        Ok(file)
     }
 
     pub fn rename(&self, cfg: &Config, task_id: &str, name: &str) -> Res<TaskFile> {
@@ -538,7 +582,22 @@ mod tests {
             auto_name: true,
             created_at,
             agents: agents.iter().map(|s| s.to_string()).collect(),
+            ..Task::default()
         }
+    }
+
+    #[test]
+    fn an_own_worktree_belongs_to_its_project() {
+        let root = std::env::temp_dir().join(format!("bca-project-of-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("proj/sub")).unwrap();
+        std::fs::create_dir_all(root.join("proj-wt/t-claude-proj/sub")).unwrap();
+        std::fs::create_dir_all(root.join("gone-wt/x")).unwrap();
+        let at = |p: &str| root.join(p).to_string_lossy().into_owned();
+        assert_eq!(project_of(&at("proj-wt/t-claude-proj")), at("proj"));
+        assert_eq!(project_of(&at("proj-wt/t-claude-proj/sub")), at("proj/sub"));
+        assert_eq!(project_of(&at("gone-wt/x")), at("gone-wt/x"), "no such checkout: the folder itself");
+        assert_eq!(project_of(&at("proj")), at("proj"));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -785,7 +844,8 @@ mod tests {
         let (started, starts) = std::sync::mpsc::channel::<()>();
         std::thread::scope(|threads| {
             let (tasks, cfg, project) = (&tasks, &cfg, &project);
-            let launch = threads.spawn(move || tasks.create_via(cfg, project, "slow", move |_| {
+            let launch = threads.spawn(move || tasks.create_via(cfg, project, "slow", true, move |_, place| {
+                assert_eq!(place, &Place::Worktree { task: Some("slow".into()) });
                 started.send(()).unwrap();
                 held.recv().ok();
                 Ok("bca-test-slow-launch".to_string())
@@ -804,6 +864,7 @@ mod tests {
             let file = read(cfg).unwrap().unwrap();
             assert_eq!(file.tasks.len(), 1);
             assert_eq!(file.tasks[0].agents, ["bca-test-slow-launch"]);
+            assert!(file.tasks[0].worktree, "the choice is kept for agents added later");
         });
         let _ = std::fs::remove_dir_all(&cfg.home);
     }
@@ -813,7 +874,8 @@ mod tests {
         let (cfg, project) = scratch("pinned");
         let tasks = Tasks::default();
         let launches = std::sync::atomic::AtomicUsize::new(0);
-        let launch = |_: &str| {
+        let launch = |_: &str, place: &Place| {
+            assert_eq!(place, &Place::Here, "pinned roles keep their folder");
             let n = launches.fetch_add(1, Ordering::SeqCst);
             std::thread::sleep(std::time::Duration::from_millis(150));
             Ok(format!("bca-test-pinned-{n}"))

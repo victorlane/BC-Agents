@@ -3,6 +3,7 @@
 use crate::platform::Canonical;
 use crate::app_statusline as statusline;
 use crate::agent::{self, Agent, Kind, LaunchIntent, Res, now_secs};
+pub use crate::branch::Place;
 use crate::commands::write_claude_hooks;
 use crate::hindsight::Memory;
 use crate::launch::{agent_command_with, model_flags, resume_command};
@@ -543,15 +544,55 @@ pub fn create_agent(cfg: &Config, command: &str, cwd: &str, model: Option<&str>,
 /// `create_agent` for the app's pickers: only an agent the app offers (`agents_spec::offered_with`), resolved from the
 /// same read of agents.json it was checked against, so it runs the chosen entry or reports that the entry is gone.
 pub fn create_offered_agent(cfg: &Config, kind: &str, cwd: &str, model: Option<&str>, effort: Option<&str>) -> Res<String> {
+    create_offered_agent_placed(cfg, kind, cwd, model, effort, &Place::Here)
+}
+
+/// `create_offered_agent` working where `place` says: in `cwd`, or in a worktree of its own (`branch::place`).
+pub fn create_offered_agent_placed(cfg: &Config, kind: &str, cwd: &str, model: Option<&str>, effort: Option<&str>, place: &Place) -> Res<String> {
     let users = crate::agents_spec::offered_snapshot(kind)?;
-    create_agent_in(cfg, kind, cwd, model, effort, &[], Some(&users))
+    create_agent_in(cfg, kind, cwd, model, effort, &[], Some(&users), place)
 }
 
 /// `create_agent`, with `extra` words passed on to the agent after the model flags (`bca new … -- <extra>`).
 pub fn create_agent_with(cfg: &Config, command: &str, cwd: &str, model: Option<&str>, effort: Option<&str>, extra: &[String]) -> Res<String> {
-    create_agent_in(cfg, command, cwd, model, effort, extra, None)
+    create_agent_placed(cfg, command, cwd, model, effort, extra, &Place::Here)
 }
 
+/// `create_agent_with` working where `place` says.
+#[allow(clippy::too_many_arguments)]
+pub fn create_agent_placed(cfg: &Config, command: &str, cwd: &str, model: Option<&str>, effort: Option<&str>, extra: &[String], place: &Place) -> Res<String> {
+    create_agent_in(cfg, command, cwd, model, effort, extra, None, place)
+}
+
+/// Moves a just reserved `record` into its own worktree when `place` asks for one and its folder is in a Git
+/// repository; the record is saved with the new folder. On an error the reservation is released.
+pub fn place_record(record: &mut Agent, place: &Place) -> Res<Option<crate::branch::Placed>> {
+    let Place::Worktree { task } = place else { return Ok(None) };
+    let placed = crate::branch::place(Path::new(&record.cwd), task.as_deref(), &record.name).and_then(|placed| {
+        let Some(placed) = placed else { return Ok(None) };
+        let moved = Agent { cwd: placed.cwd.to_string_lossy().into_owned(), ..record.clone() };
+        match agent::save(&moved) {
+            Ok(()) => Ok(Some((placed, moved))),
+            Err(e) => {
+                crate::branch::unplace(&placed);
+                Err(e)
+            }
+        }
+    });
+    match placed {
+        Ok(Some((placed, moved))) => {
+            *record = moved;
+            Ok(Some(placed))
+        }
+        Ok(None) => Ok(None),
+        Err(e) => {
+            agent::release(record)?;
+            Err(e)
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn create_agent_in(
     cfg: &Config,
     command: &str,
@@ -560,6 +601,7 @@ fn create_agent_in(
     effort: Option<&str>,
     extra: &[String],
     users: Option<&[crate::user_agents::UserAgent]>,
+    place: &Place,
 ) -> Res<String> {
     check_pick("model", model)?;
     check_pick("effort", effort)?;
@@ -570,7 +612,7 @@ fn create_agent_in(
     let kind = Kind::of_command(command);
     let now = now_secs();
     // A task may still list an agent whose record is gone; reusing that name would put the new agent in two tasks.
-    let (record, _launch) = agent::reserve(&names_in_tasks(&cfg.home), command, &dir, |name| Agent {
+    let (mut record, _launch) = agent::reserve(&names_in_tasks(&cfg.home), command, &dir, |name| Agent {
         name,
         kind,
         command: command.to_string(),
@@ -586,6 +628,7 @@ fn create_agent_in(
         effort: effort.map(str::to_string),
         label: (command == "terminal").then(|| "Terminal".to_string()), prompted: Some(false), turn_done: false, rev: 0,
     })?;
+    let placed = place_record(&mut record, place)?;
     let name = record.name.clone();
     let started = write_settings(cfg, kind).and_then(|settings| {
         let mut flags = model_flags(kind, model, effort);
@@ -596,9 +639,13 @@ fn create_agent_in(
     });
     if let Err(e) = started {
         agent::release(&record)?;
+        if let Some(placed) = &placed {
+            crate::branch::unplace(placed);
+        }
         return Err(e);
     }
-    if let Err(e) = record_recent(&record.cwd) {
+    // The project, not the agent's own worktree, is what the person picks again.
+    if let Err(e) = record_recent(&dir.to_string_lossy()) {
         eprintln!("bca-app: recent directory not recorded: {e}");
     }
     Ok(name)

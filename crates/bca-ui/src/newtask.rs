@@ -41,6 +41,8 @@ pub struct NewTaskSheet {
     agents: Vec<(String, String)>,
     agent: usize,
     permissions: Permissions,
+    /// Each agent of the task works in a Git worktree and branch of its own (in a Git project).
+    worktree: bool,
     /// Joined machines, for Run on; `run_on` None is this computer.
     machines: Vec<bca_app_core::remote::RemoteMac>,
     run_on: Option<usize>,
@@ -124,6 +126,7 @@ impl NewTaskSheet {
             agents,
             agent,
             permissions,
+            worktree: true,
             error: None,
             focus: cx.focus_handle(),
         }
@@ -169,11 +172,12 @@ impl NewTaskSheet {
         }
         // Off the UI thread: a launch can wait for project memory's server to come up.
         let core = self.core.clone();
+        let worktree = self.worktree;
         cx.spawn(async move |this, cx| {
             let started = cx
                 .background_executor()
                 .spawn(async move {
-                    let changed = core.task_new(&path, "", &kind, None, None)?;
+                    let changed = core.task_new(&path, "", &kind, None, None, worktree)?;
                     let _ = core.project_opened(&path);
                     Ok::<_, String>(changed.agent)
                 })
@@ -459,6 +463,29 @@ impl NewTaskSheet {
     }
 }
 
+/// A checkbox row; `tint` colours it when on (the theme's primary colour otherwise).
+fn checkbox(id: &'static str, on: bool, tint: Option<gpui::Hsla>, label: &'static str, cx: &gpui::App) -> gpui::Stateful<gpui::Div> {
+    let theme = cx.theme();
+    let tint = tint.unwrap_or(theme.primary);
+    h_flex()
+        .id(id)
+        .pt(px(6.))
+        .gap(px(8.))
+        .child(
+            div()
+                .size(px(14.))
+                .rounded(px(3.))
+                .border_1()
+                .border_color(if on { tint } else { theme.input })
+                .bg(if on { tint } else { theme.background })
+                .flex()
+                .items_center()
+                .justify_center()
+                .when(on, |b| b.child(Icon::new(IconName::Check).size(px(11.)).text_color(rgb(0xffffff)))),
+        )
+        .child(label)
+}
+
 fn parent_of(path: &str) -> String {
     let home = bca::platform::home_dir().to_string_lossy().into_owned();
     crate::model::project_parent(path, &home)
@@ -521,6 +548,13 @@ impl Render for NewTaskSheet {
             );
         }
         let bypass = self.permissions == Permissions::Bypass;
+        let own_worktree = (!self.bot_mode && self.run_on.is_none()).then(|| {
+            checkbox("own-worktree", self.worktree, None, "Own worktree: each agent works on a branch of its own (Git projects)", cx)
+                .on_click(cx.listener(|sheet, _, _, cx| {
+                    sheet.worktree = !sheet.worktree;
+                    cx.notify();
+                }))
+        });
         div()
             .absolute()
             .inset_0()
@@ -584,24 +618,9 @@ impl Render for NewTaskSheet {
                             .child(div().pt(px(6.)).text_size(px(12.)).font_weight(gpui::FontWeight::MEDIUM).child("Agent"))
                             .child(agents)
                             .children(run_on)
+                            .children(own_worktree)
                             .child(
-                                h_flex()
-                                    .id("permissions")
-                                    .pt(px(6.))
-                                    .gap(px(8.))
-                                    .child(
-                                        div()
-                                            .size(px(14.))
-                                            .rounded(px(3.))
-                                            .border_1()
-                                            .border_color(if bypass { rgb(0xc2410c).into() } else { theme.input })
-                                            .bg(if bypass { rgb(0xc2410c).into() } else { theme.background })
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .when(bypass, |b| b.child(Icon::new(IconName::Check).size(px(11.)).text_color(rgb(0xffffff)))),
-                                    )
-                                    .child("No confirmation (agents run commands without asking)")
+                                checkbox("permissions", bypass, Some(rgb(0xc2410c).into()), "No confirmation (agents run commands without asking)", cx)
                                     .on_click(cx.listener(|sheet, _, _, cx| {
                                         sheet.permissions =
                                             if sheet.permissions == Permissions::Bypass { Permissions::Own } else { Permissions::Bypass };

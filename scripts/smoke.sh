@@ -290,5 +290,30 @@ echo "== v1.1: SessionEnd turns the dot to exited"
 hook_as sh-2 SessionEnd
 check "@bca_status is exited" test "$(opt "$(jf sh-2 pane_id)")" = exited
 
+echo "== Own worktree: new in a Git project works on a branch of its own; --here in the project itself"
+REPO="$TMP/repo"
+mkdir -p "$REPO" "$TMP/origin.git"
+G() { git -C "$1" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "${@:2}"; }
+git -C "$TMP/origin.git" init -q --bare -b main
+git -C "$REPO" init -q -b main
+echo one > "$REPO/a.txt"
+G "$REPO" add . && G "$REPO" commit -qm start && G "$REPO" remote add origin "$TMP/origin.git"
+"$BIN" new sh "$REPO" --task 'Smoke Test' -- -c 'sleep 600'
+WT="$TMP/repo-wt/smoke-test-sh-repo"
+check "worktree created" test -d "$WT"
+check "on its own branch" test "$(git -C "$WT" branch --show-current)" = bca/smoke-test/sh-repo
+check "the record's folder is the worktree" grep -q 'repo-wt/smoke-test-sh-repo' "$BCA_HOME/agents/sh-repo.json"
+wait_for "the pane runs in the worktree" bash -c "[ \"\$('$TMUX_BIN' -L $BCA_SOCKET display-message -p -t '$(jf sh-repo pane_id)' '#{pane_current_path}')\" = \"\$(cd '$WT' && pwd -P)\" ]"
+check "bca git status sees its own worktree" bash -c "'$BIN' git status sh-repo | grep -q 'Its own worktree'"
+echo two > "$WT/b.txt"
+git -C "$WT" config user.name t; git -C "$WT" config user.email t@t; git -C "$WT" config commit.gpgsign false
+check "bca git commit" bash -c "'$BIN' git commit sh-repo -m 'Add b' | grep -q 'Committed'"
+check "one commit ahead of main" bash -c "'$BIN' git status sh-repo | grep -q '1 ahead of main, 0 behind'"
+check "bca git push to the local origin" bash -c "'$BIN' git push sh-repo >/dev/null && git -C '$TMP/origin.git' rev-parse -q --verify refs/heads/bca/smoke-test/sh-repo >/dev/null"
+check "without gh, pr says why" bash -c "BCA_GH='$TMP/no-gh' '$BIN' git pr sh-repo 2>&1 | grep -q 'not installed'"
+"$BIN" new sh "$REPO" --here -- -c 'sleep 600'
+check "--here keeps the project folder" grep -q "\"cwd\": \"$(cd "$REPO" && pwd -P)\"" "$BCA_HOME/agents/sh-repo-2.json"
+check "--here made no second worktree" test "$(ls "$TMP/repo-wt" | wc -l | tr -d ' ')" = 1
+
 if [ "$fail" = 0 ]; then echo "SMOKE PASS"; else echo "SMOKE FAIL"; fi
 exit "$fail"

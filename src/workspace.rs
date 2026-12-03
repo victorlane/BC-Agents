@@ -229,6 +229,11 @@ fn worktrees(cwd: &Path) -> Res<Vec<Worktree>> {
     Ok(result)
 }
 
+/// The repository's main checkout (Git lists it first), seen from any of its worktrees.
+pub(crate) fn primary(cwd: &Path) -> Res<PathBuf> {
+    Ok(PathBuf::from(&worktrees(cwd)?[0].path))
+}
+
 /// Adds what the workspace is registered for, so `list` shows which ones nobody owns on record.
 fn with_goal(tree: Worktree) -> Worktree {
     if tree.prunable {
@@ -242,25 +247,29 @@ fn with_goal(tree: Worktree) -> Worktree {
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
-struct Task {
-    goal: String,
-    scope: Vec<String>,
-    base_commit: String,
+pub(crate) struct Task {
+    pub(crate) goal: String,
+    pub(crate) scope: Vec<String>,
+    pub(crate) base_commit: String,
     source: String,
-    done: String,
-    next: String,
+    pub(crate) done: String,
+    pub(crate) next: String,
     blocker: String,
     artifacts: Vec<String>,
     saved_head: String,
     /// Committed, self-checked and waiting for the merge step at `saved_head`.
     ready: bool,
+    /// The branch an agent's own worktree was made from (`branch::place`), which its rebase and merge go back to;
+    /// empty for a workspace made by hand.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub(crate) base_branch: String,
 }
 
 fn note_path(cwd: &Path) -> Res<PathBuf> {
     Ok(PathBuf::from(value(cwd, &["rev-parse", "--absolute-git-dir"])?).join(NOTE))
 }
 
-fn load_task(cwd: &Path) -> Res<Option<Task>> {
+pub(crate) fn load_task(cwd: &Path) -> Res<Option<Task>> {
     let path = note_path(cwd)?;
     match fs::File::open(&path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -435,14 +444,7 @@ fn create(cwd: &Path, args: &Args) -> Res<()> {
     if dest.exists() {
         return Err(format!("Already exists, not overwriting: {}", dest.display()));
     }
-    let task = Task {
-        goal,
-        scope: args.scope.clone(),
-        base_commit: base.clone(),
-        saved_head: base.clone(),
-        source,
-        ..Task::default()
-    };
+    let task = new_task(goal, args.scope.clone(), base.clone(), source);
     if serde_json::to_vec(&task).map_err(|e| e.to_string())?.len() > NOTE_LIMIT / 2 {
         return Err("The goal or scope is too long; use a short description and path references.".into());
     }
@@ -450,16 +452,24 @@ fn create(cwd: &Path, args: &Args) -> Res<()> {
         eprintln!(
             "Note: {branch} is also changing {theirs} ({path}). Agree on who does what, or in what order, before starting, so the merge does not conflict.");
     }
+    add_tree(cwd, &branch, &dest, &task)?;
+    show_brief(&brief(&dest)?, args.json)
+}
+
+/// `git worktree add` of a new `branch` at `dest` from `task.base_commit`, with `task` as its note and the private
+/// rules pointers. Also makes an agent's own worktree (`branch::place`).
+pub(crate) fn add_tree(cwd: &Path, branch: &str, dest: &Path, task: &Task) -> Res<()> {
     let dest_str = dest.to_str().ok_or("The workspace path is not UTF-8")?;
-    git(
-        cwd,
-        &["worktree", "add", "-b", &branch, "--", dest_str, &base],
-    )?;
-    save_task(&dest, &task).map_err(|e| {
+    git(cwd, &["worktree", "add", "-b", branch, "--", dest_str, &task.base_commit])?;
+    save_task(dest, task).map_err(|e| {
         format!("The workspace was created at {}, but the handoff note was not saved: {e}. Check what is there first; BC Agents does not recreate it by itself.", dest.display())
     })?;
-    point_to_rules(&dest)?;
-    show_brief(&brief(&dest)?, args.json)
+    point_to_rules(dest)
+}
+
+/// A new note: `goal` and `scope`, starting at commit `base` of the checkout `source`.
+pub(crate) fn new_task(goal: String, scope: Vec<String>, base: String, source: String) -> Task {
+    Task { goal, scope, saved_head: base.clone(), base_commit: base, source, ..Task::default() }
 }
 
 /// A public repository cannot carry private agent rules, so `git config bca.rules <file>` names them and every new
@@ -642,14 +652,7 @@ fn init(cwd: &Path, args: &Args) -> Res<()> {
         .into());
     }
     let head = value(cwd, &["rev-parse", "HEAD"])?;
-    let task = Task {
-        goal,
-        scope: args.scope.clone(),
-        base_commit: head.clone(),
-        saved_head: head,
-        source: value(cwd, &["rev-parse", "--show-toplevel"])?,
-        ..Task::default()
-    };
+    let task = new_task(goal, args.scope.clone(), head, value(cwd, &["rev-parse", "--show-toplevel"])?);
     save_task(cwd, &task)?;
     show_brief(&brief(cwd)?, args.json)
 }
@@ -782,35 +785,64 @@ fn fold_changelog(root: &Path) -> Res<bool> {
 }
 
 #[derive(Default, Serialize)]
-struct Skipped {
+pub(crate) struct Skipped {
     branch: String,
-    files: Vec<String>,
-    detail: String,
+    pub(crate) files: Vec<String>,
+    pub(crate) detail: String,
 }
 
 #[derive(Default, Serialize)]
-struct MergeReport {
+pub(crate) struct MergeReport {
     base: String,
     integration: String,
-    merged: Vec<String>,
-    conflicts: Vec<Skipped>,
-    check_failed: Vec<Skipped>,
+    pub(crate) merged: Vec<String>,
+    pub(crate) conflicts: Vec<Skipped>,
+    pub(crate) check_failed: Vec<Skipped>,
     changed_after_ready: Vec<Skipped>,
-    head: String,
-    main_updated: bool,
-    main_error: Option<String>,
+    pub(crate) head: String,
+    pub(crate) main_updated: bool,
+    pub(crate) main_error: Option<String>,
 }
 
 /// The merge step. All merging happens in a dedicated integration worktree, so nobody's checkout is
 /// touched until the end, when the base branch only moves forward (fast-forward) if Git allows it.
 fn merge(cwd: &Path, args: &Args) -> Res<()> {
-    let trees = worktrees(cwd)?;
     let base_name = args.base.clone().unwrap_or_else(|| "main".into());
+    let report = merge_report(cwd, &base_name, &args.checks, &args.branches)?;
+    if args.json {
+        return print_json(&report);
+    }
+    println!("Merging into {base_name} (integration workspace {})", report.integration);
+    for b in &report.merged {
+        println!("Merged\t{b}");
+    }
+    for s in &report.conflicts {
+        println!("Conflict, skipped\t{}\t{}", s.branch, s.files.join(", "));
+    }
+    for s in &report.check_failed {
+        println!("Check failed, skipped\t{}\n{}", s.branch, s.detail);
+    }
+    for s in &report.changed_after_ready {
+        println!("New commits after marking, skipped\t{}", s.branch);
+    }
+    match (&report.main_error, report.main_updated) {
+        (Some(e), _) => println!("{e}"),
+        (None, true) => println!("{base_name} moved forward to {}", report.head),
+        (None, false) => println!("No branches to merge; {base_name} is unchanged"),
+    }
+    Ok(())
+}
+
+/// `merge` without the printing: `branches` (or, when empty, every branch marked ready) into `base_name`, each
+/// passing `checks`. Also an agent's Merge into base (`branch::merge`).
+pub(crate) fn merge_report(cwd: &Path, base_name: &str, checks: &[String], branches: &[String]) -> Res<MergeReport> {
+    let trees = worktrees(cwd)?;
+    let base_name = base_name.to_string();
     let start = value(cwd, &["rev-parse", "--verify", "--end-of-options", &format!("{base_name}^{{commit}}")])?;
     let mut report = MergeReport { base: base_name.clone(), ..Default::default() };
 
     let mut candidates = Vec::new();
-    if args.branches.is_empty() {
+    if branches.is_empty() {
         for tree in trees.iter().filter(|t| !t.branch.is_empty() && t.branch != base_name) {
             if tree.prunable || !Path::new(&tree.path).is_dir() {
                 continue;
@@ -831,7 +863,7 @@ fn merge(cwd: &Path, args: &Args) -> Res<()> {
             candidates.push(tree.branch.clone());
         }
     } else {
-        for branch in &args.branches {
+        for branch in branches {
             let head = value(cwd, &["rev-parse", "--verify", "--end-of-options", &format!("refs/heads/{branch}^{{commit}}")])?;
             if !is_ancestor(cwd, &head, &start)? {
                 candidates.push(branch.clone());
@@ -871,7 +903,7 @@ fn merge(cwd: &Path, args: &Args) -> Res<()> {
         }
         fold_changelog(&integ)?;
         let mut failed = None;
-        for check in &args.checks {
+        for check in checks {
             let out = crate::platform::shell(check).current_dir(&integ).stdin(Stdio::null()).output()
                 .map_err(|e| format!("Could not run check {check}: {e}"))?;
             if !out.status.success() {
@@ -900,29 +932,7 @@ fn merge(cwd: &Path, args: &Args) -> Res<()> {
             Err(e) => report.main_error = Some(format!("The merge result is at commit {} in the integration workspace; {base_name} did not move forward: {e}", report.head)),
         }
     }
-
-    if args.json {
-        return print_json(&report);
-    }
-    println!("Merging into {base_name} (integration workspace {})", report.integration);
-    for b in &report.merged {
-        println!("Merged\t{b}");
-    }
-    for s in &report.conflicts {
-        println!("Conflict, skipped\t{}\t{}", s.branch, s.files.join(", "));
-    }
-    for s in &report.check_failed {
-        println!("Check failed, skipped\t{}\n{}", s.branch, s.detail);
-    }
-    for s in &report.changed_after_ready {
-        println!("New commits after marking, skipped\t{}", s.branch);
-    }
-    match (&report.main_error, report.main_updated) {
-        (Some(e), _) => println!("{e}"),
-        (None, true) => println!("{base_name} moved forward to {}", report.head),
-        (None, false) => println!("No branches to merge; {base_name} is unchanged"),
-    }
-    Ok(())
+    Ok(report)
 }
 
 pub fn run(args: &[String]) -> Res<()> {

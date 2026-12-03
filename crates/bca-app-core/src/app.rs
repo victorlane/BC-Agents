@@ -14,7 +14,7 @@ use crate::limits::{self, SlowLimits};
 use crate::power::{self, Power};
 use crate::search::{self, SearchCache};
 use crate::tasks::{self, Changed, Pick, TaskFile, Tasks};
-use crate::{clis, daily, filepreview, files, goals, layout, models, notify, pm, projects, remote, resources, seen, session, stale, taskgoals};
+use crate::{clis, daily, gitflow, filepreview, files, goals, layout, models, notify, pm, projects, remote, resources, seen, session, stale, taskgoals};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Stdio;
@@ -35,6 +35,7 @@ pub struct AppCore {
     pub power: Arc<Power>,
     pub gates: InputGates,
     pub remote_macs: Arc<remote::RemoteMacs>,
+    pub git: Arc<gitflow::GitWatch>,
 }
 
 fn pick<'a>(model: Option<&'a str>, effort: Option<&'a str>) -> Pick<'a> {
@@ -89,6 +90,7 @@ impl AppCore {
             power,
             gates: InputGates::default(),
             remote_macs: Arc::default(),
+            git: Arc::default(),
         }
     }
 
@@ -221,8 +223,30 @@ impl AppCore {
     }
 
     /// `name` may be empty (the task is then called "Task N").
-    pub fn task_new(&self, project: &str, name: &str, kind: &str, model: Option<&str>, effort: Option<&str>) -> Result<Changed, String> {
-        self.tasks.create(&self.cfg, project, name, kind, pick(model, effort))
+    /// `worktree`: the task's agents work in worktrees and branches of their own (in a Git project).
+    pub fn task_new(&self, project: &str, name: &str, kind: &str, model: Option<&str>, effort: Option<&str>, worktree: bool) -> Result<Changed, String> {
+        self.tasks.create(&self.cfg, project, name, kind, pick(model, effort), worktree)
+    }
+
+    pub fn task_set_auto_feedback(&self, id: &str, on: bool) -> Result<TaskFile, String> {
+        self.tasks.set_auto_feedback(&self.cfg, id, on)
+    }
+
+    // ---- Branches ------------------------------------------------------------------------------------------------
+
+    /// Every conversation's branch, and with `prs` its pull request and CI (see `gitflow::GitWatch::refresh`).
+    pub fn git_refresh(&self, prs: bool) -> gitflow::Snapshot {
+        self.git.refresh(&self.cfg, &self.tasks, prs)
+    }
+
+    /// The commit message offered for conversation `name`'s changes.
+    pub fn git_draft(&self, name: &str) -> Result<String, String> {
+        let record = bca::agent::load(name)?.ok_or_else(|| format!("No conversation {name}"))?;
+        bca::branch::draft_message(Path::new(&record.cwd))
+    }
+
+    pub fn git_act(&self, name: &str, action: &gitflow::Action) -> Result<String, String> {
+        self.git.act(&self.cfg, &self.tasks, name, action)
     }
 
     pub fn task_add_agent(&self, id: &str, kind: &str, model: Option<&str>, effort: Option<&str>) -> Result<Changed, String> {

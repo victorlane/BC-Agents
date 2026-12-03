@@ -13,6 +13,10 @@ pub struct Conversation {
     pub title: String,
     pub kind: String,
     pub status: Status,
+    /// The id of its task.
+    pub task: String,
+    /// Its task sends pull request feedback to it without a click.
+    pub auto_feedback: bool,
 }
 
 /// The conversation a click on its project opens: the one in front if it is working there, else the first working
@@ -97,7 +101,14 @@ pub fn build(core: &AppCore) -> Vec<Section> {
                     .clone()
                     .or_else(|| view.title.clone())
                     .unwrap_or_else(|| if t.name.is_empty() { a.clone() } else { t.name.clone() });
-                Some(Conversation { agent: a.clone(), title, kind: kind_label(&view.kind), status: view.status })
+                Some(Conversation {
+                    agent: a.clone(),
+                    title,
+                    kind: kind_label(&view.kind),
+                    status: view.status,
+                    task: t.id.clone(),
+                    auto_feedback: t.auto_feedback,
+                })
             })
             .collect();
         Project { parent: project_parent(&row.path, &home), name: row.name, path: row.path, starred: row.starred, conversations }
@@ -115,7 +126,14 @@ mod tests {
 
     #[test]
     fn a_project_opens_its_working_conversation() {
-        let c = |agent: &str, status| Conversation { agent: agent.into(), title: agent.into(), kind: "claude".into(), status };
+        let c = |agent: &str, status| Conversation {
+            agent: agent.into(),
+            title: agent.into(),
+            kind: "claude".into(),
+            status,
+            task: "t-1".into(),
+            auto_feedback: false,
+        };
         let list = [c("a", Status::Idle), c("b", Status::NeedsReply), c("c", Status::Running), c("d", Status::Exited)];
         assert_eq!(working_conversation(&list, None).unwrap().agent, "c");
         assert_eq!(working_conversation(&list[..2], None).unwrap().agent, "b");

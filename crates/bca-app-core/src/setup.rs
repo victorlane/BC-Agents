@@ -53,7 +53,7 @@ pub fn setup_run(cfg: &Config, tasks: &Tasks, kind: &str, action: &str, task: Op
     let existing = task.filter(|id| tasks.load(cfg).is_ok_and(|f| f.tasks.iter().any(|t| &t.id == id)));
     let changed = match existing {
         Some(id) => tasks.add_agent(cfg, &id, opens, pick)?,
-        None => tasks.create(cfg, &user_home(), label, opens, pick)?,
+        None => tasks.create(cfg, &user_home(), label, opens, pick, false)?,
     };
     if let (Some(command), Some(name)) = (command, changed.agent.as_deref()) {
         type_line(name, &command, label)?;

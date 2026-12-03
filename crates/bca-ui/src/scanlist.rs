@@ -72,7 +72,7 @@ pub fn empty_text(left: &[String], partial: bool) -> String {
 pub fn start_projects(core: &AppCore, projects: &[String], kind: &str) -> Result<Option<String>, String> {
     let mut first = None;
     for path in projects {
-        let changed = core.task_new(path, "", kind, None, None)?;
+        let changed = core.task_new(path, "", kind, None, None, true)?;
         let _ = core.project_opened(path);
         first = first.or(changed.agent);
     }
