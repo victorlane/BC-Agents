@@ -416,6 +416,10 @@ impl AppCore {
         remote::approve(id)
     }
 
+    pub fn remote_deny(&self, id: &str) -> Result<(), String> {
+        remote::deny(id)
+    }
+
     pub fn remote_revoke(&self, id: &str) -> Result<(), String> {
         remote::revoke(id)
     }

@@ -28,6 +28,12 @@ pub struct Device {
     pub name: String,
     #[serde(default)]
     pub revoked: bool,
+    /// For a request waiting for approval: the code the asking device shows (requests made over the tailnet),
+    /// and the Tailscale login it came from.
+    #[serde(default)]
+    pub code: Option<String>,
+    #[serde(default)]
+    pub login: Option<String>,
 }
 
 /// What `bca-remote manage` reports (`RemoteStatus` in the Tauri app's api.ts).
@@ -171,6 +177,10 @@ pub fn pair() -> Result<Pair, String> {
 
 pub fn approve(id: &str) -> Result<(), String> {
     control(serde_json::json!({"action": "approve", "id": id})).map(|_| ())
+}
+
+pub fn deny(id: &str) -> Result<(), String> {
+    control(serde_json::json!({"action": "deny", "id": id})).map(|_| ())
 }
 
 pub fn revoke(id: &str) -> Result<(), String> {

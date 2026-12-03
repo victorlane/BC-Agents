@@ -20,6 +20,8 @@ url = "2"
 ureq = { version = "3", features = ["json"] }
 minisign-verify = "0.2"
 base64 = "0.22"
+# Join request codes (fleet.rs), as the gateway computes them.
+sha2 = "0.10"
 
 [target.'cfg(windows)'.dependencies]
 # Toasts with a click callback.

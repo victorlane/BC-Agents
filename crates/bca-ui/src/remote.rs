@@ -22,6 +22,7 @@ enum Action {
     Autostart(bool),
     Pair,
     Approve(String),
+    Deny(String),
     Revoke(String),
 }
 
@@ -130,6 +131,7 @@ impl RemotePage {
                         Action::Autostart(on) => core.remote_autostart(on).map(|_| ()),
                         Action::Pair => core.remote_pair().map(|p| pair = Some(p)),
                         Action::Approve(id) => core.remote_approve(&id),
+                        Action::Deny(id) => core.remote_deny(&id),
                         Action::Revoke(id) => core.remote_revoke(&id),
                     }?;
                     Ok::<_, String>((pair, core.remote_status()?))
@@ -274,17 +276,27 @@ impl RemotePage {
         if !s.pending.is_empty() {
             card = card.child(page::section("Needs Approval", cx));
             for d in &s.pending {
-                let id = d.id.clone();
+                let (id, deny_id) = (d.id.clone(), d.id.clone());
+                // A tailnet request shows the code the asking device shows: approve only when they match.
+                let detail = match (&d.code, &d.login) {
+                    (Some(code), Some(login)) => format!("Code {code} · signed in to Tailscale as {login}"),
+                    (Some(code), None) => format!("Code {code}"),
+                    _ => "Asked with the pairing address".to_string(),
+                };
                 card = card.child(
                     h_flex()
                         .gap(px(10.))
-                        .child(div().flex_1().child(d.name.clone()))
+                        .child(v_flex().flex_1().min_w_0().child(d.name.clone()).child(page::note(detail, cx)))
+                        .child(page::button(SharedString::from(format!("deny-{}", d.id)), "Deny", Look::Danger, !busy, cx, cx.listener(move |p, _, _, cx| {
+                            p.run(Action::Deny(deny_id.clone()), cx);
+                        })))
                         .child(page::button(SharedString::from(format!("approve-{}", d.id)), "Approve", Look::Primary, !busy, cx, cx.listener(move |p, _, _, cx| {
                             p.pairing = None;
                             p.run(Action::Approve(id.clone()), cx);
                         }))),
                 );
             }
+            card = card.child(page::note("Approve only a device you are holding that shows the same code. Anyone signed in to your Tailscale account can ask.", cx));
         }
         card = card.child(page::section("Authorized Devices", cx));
         if s.devices.is_empty() {

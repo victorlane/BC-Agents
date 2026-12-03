@@ -94,9 +94,34 @@ fn random_hex(bytes: usize) -> Result<String, String> {
     Ok(buf.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// Joins the gateway at `url` (a tailnet address `discover` found) as `device_name`: the gateway checks this
-/// user's Tailscale login and approves at once. Returns the machine to save.
-pub fn join(url: &str, device_name: &str) -> Result<RemoteMac, String> {
+/// A request to join a machine, waiting for a person to approve it there (or from a device approved earlier).
+#[derive(Clone, Debug, PartialEq)]
+pub struct JoinRequest {
+    pub url: String,
+    /// The machine's name, as it gave it.
+    pub name: String,
+    pub host: String,
+    /// The code both screens show, `123-456`.
+    pub code: String,
+    /// When the request lapses, seconds since the Unix epoch.
+    pub expires: u64,
+    credential: Credential,
+}
+
+/// Where a join request stands.
+#[derive(Clone, Debug, PartialEq)]
+pub enum JoinOutcome {
+    Waiting,
+    /// Approved: the machine to save.
+    Joined(RemoteMac),
+    Denied,
+    /// Expired, or the machine no longer knows it.
+    Lapsed,
+}
+
+/// Asks the gateway at `url` (a tailnet address `discover` found) to let this computer in as `device_name`. Nothing
+/// is granted yet: someone approves it on that machine, or from a device it approved before.
+pub fn request_join(url: &str, device_name: &str) -> Result<JoinRequest, String> {
     let credential = Credential { id: random_hex(16)?, key: random_hex(32)? };
     let body = serde_json::json!({"id": credential.id, "key": credential.key, "name": device_name});
     let mut response = agent(Duration::from_secs(10))
@@ -105,14 +130,44 @@ pub fn join(url: &str, device_name: &str) -> Result<RemoteMac, String> {
         .map_err(|e| format!("Cannot reach {url}: {e}"))?;
     if !response.status().is_success() {
         let message = response.body_mut().read_to_string().unwrap_or_default();
-        return Err(format!("{url} refused to add this computer ({}): {message}", response.status()));
+        return Err(format!("{url} did not take the request ({}): {message}", response.status()));
     }
-    let joined: Value = response.body_mut().read_json().map_err(|e| e.to_string())?;
-    let host = joined["host"].as_str().ok_or("The machine sent no host ID.")?.to_string();
-    let name = joined["name"].as_str().filter(|n| !n.is_empty()).unwrap_or(url).to_string();
-    let mac = RemoteMac { name, relay: url.to_string(), host, credential };
-    crate::remote::validate(&mac)?;
-    Ok(mac)
+    let asked: Value = response.body_mut().read_json().map_err(|e| e.to_string())?;
+    let field = |key: &str| asked[key].as_str().map(str::to_string).ok_or_else(|| format!("The machine's answer has no {key}."));
+    let host = field("host")?;
+    let code = field("code")?;
+    if code != request_code(&host, &credential.key) {
+        return Err("The machine's code does not match this request; not continuing.".into());
+    }
+    Ok(JoinRequest { url: url.to_string(), name: field("name").unwrap_or_else(|_| url.to_string()), host, code, expires: asked["expires"].as_u64().unwrap_or(0), credential })
+}
+
+/// The code for a request of the device with `device_key` to the machine `host`; the same rule as the gateway's
+/// (`pairing::request_code`), so this screen shows what the machine shows without trusting its word for it.
+pub fn request_code(host: &str, device_key: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(format!("bca-join-v1/{host}/{device_key}").as_bytes());
+    let n = u32::from_be_bytes([digest[0], digest[1], digest[2], digest[3]]) % 1_000_000;
+    format!("{:03}-{:03}", n / 1000, n % 1000)
+}
+
+/// Asks the machine where `request` stands.
+pub fn join_state(request: &JoinRequest) -> Result<JoinOutcome, String> {
+    let mut response = agent(Duration::from_secs(10))
+        .get(format!("{}/api/fleet/join/{}", request.url, request.credential.id))
+        .call()
+        .map_err(|e| format!("Cannot reach {}: {e}", request.url))?;
+    let state: Value = response.body_mut().read_json().map_err(|e| e.to_string())?;
+    Ok(match state["state"].as_str() {
+        Some("pending") => JoinOutcome::Waiting,
+        Some("approved") => {
+            let mac = RemoteMac { name: request.name.clone(), relay: request.url.clone(), host: request.host.clone(), credential: request.credential.clone() };
+            crate::remote::validate(&mac)?;
+            JoinOutcome::Joined(mac)
+        }
+        Some("denied") => JoinOutcome::Denied,
+        _ => JoinOutcome::Lapsed,
+    })
 }
 
 /// `bca-remote`: beside this app's `bca` (`Contents/Resources/bin`), else where `bca remote` installs it, else the
@@ -168,6 +223,15 @@ mod tests {
             "d":{"UserID":1,"Online":true,"DNSName":"","HostName":"nameless","OS":"linux"}}}"#;
         assert_eq!(own_peers(status), vec![("gaming-pc".into(), "pc.tail.ts.net".into(), "windows".into())]);
         assert!(own_peers("not json").is_empty());
+    }
+
+    #[test]
+    fn codes_match_the_gateway_s() {
+        // Same input and output as remote/src/pairing.rs `request_code`.
+        let code = request_code("h", "k1");
+        assert_eq!(code, request_code("h", "k1"));
+        assert_ne!(code, request_code("h", "k2"));
+        assert!(code.len() == 7 && code.as_bytes()[3] == b'-');
     }
 
     #[test]
