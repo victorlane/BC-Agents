@@ -66,6 +66,7 @@ fn running(conversations: &[Conversation]) -> Vec<(Status, bool)> {
 /// The conversation context menu's task items: Task Details…, then Suspend Task… or, when suspended, Resume Task.
 pub(super) fn task_menu(menu: PopupMenu, this: WeakEntity<Workspace>, conv: &Conversation) -> PopupMenu {
     let task = conv.task.clone();
+    let menu_owner = this.clone();
     let details = {
         let (this, task) = (this.clone(), task.clone());
         PopupMenuItem::new("Task Details…").on_click(move |_, window, cx| {
@@ -81,7 +82,49 @@ pub(super) fn task_menu(menu: PopupMenu, this: WeakEntity<Workspace>, conv: &Con
             let _ = this.update(cx, |ws, cx| ws.confirm_suspend_task(task.clone(), window, cx));
         })
     };
-    menu.item(details).item(toggle)
+    let menu = menu.item(details).item(toggle);
+    if !conv.isolated {
+        return menu;
+    }
+    // Isolated: sign the agent in inside a container with the project's home volume (kept for its next starts).
+    let menu = menu.item(PopupMenuItem::separator());
+    ["claude", "codex"].into_iter().fold(menu, |menu, kind| {
+        let (this, agent) = (menu_owner.clone(), conv.agent.clone());
+        let label = if kind == "claude" { "Sign In to Claude in the Container" } else { "Sign In to Codex in the Container" };
+        menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+            let _ = this.update(cx, |ws, cx| ws.isolated_sign_in(agent.clone(), kind, window, cx));
+        }))
+    })
+}
+
+impl Workspace {
+    /// Opens a terminal tab signing `kind` in inside a container of `agent`'s project (off the UI thread: it asks
+    /// Docker and starts a terminal).
+    fn isolated_sign_in(&mut self, agent: String, kind: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        let core = self.core.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let started = cx
+                .background_executor()
+                .spawn(async move {
+                    let p = bca::sandbox::load(&core.cfg.home, &agent).ok_or("This conversation is not isolated.")?;
+                    core.isolation_sign_in(&p.project, kind)
+                })
+                .await;
+            let _ = this.update_in(cx, |ws, window, cx| {
+                match started {
+                    Ok(changed) => {
+                        ws.sections = crate::model::build(&ws.core);
+                        if let Some(agent) = changed.agent {
+                            ws.open_agent(&agent, window, cx);
+                        }
+                    }
+                    Err(e) => ws.error = Some(e.into()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
 }
 
 /// The project row's Remove Project… item.

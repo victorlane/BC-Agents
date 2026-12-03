@@ -37,6 +37,8 @@ pub struct AppCore {
     pub remote_macs: Arc<remote::RemoteMacs>,
     pub git: Arc<gitflow::GitWatch>,
     pub automations: Arc<crate::automations::Scheduler>,
+    /// The agent image build for Isolated mode (one at a time).
+    pub image_builder: Arc<crate::isolation::Builder>,
 }
 
 fn pick<'a>(model: Option<&'a str>, effort: Option<&'a str>) -> Pick<'a> {
@@ -93,6 +95,7 @@ impl AppCore {
             remote_macs: Arc::default(),
             git: Arc::default(),
             automations: Arc::default(),
+            image_builder: Arc::default(),
         }
     }
 
@@ -104,6 +107,9 @@ impl AppCore {
     /// search cache and follows Codex's pending questions. Subscribe first to get their first events.
     pub fn start(&self) {
         clis::spawn_shell_read(self.bus.clone(), self.cfg.home.clone());
+        // Isolated agents report through spool files; the checkpoints and snapshots they set off run `bca`.
+        bca::checkpoint::set_bca_program(std::path::PathBuf::from(&self.cfg.bca_bin));
+        bca::sandbox::spawn_ingest(self.cfg.home.clone());
         power::spawn_watcher(self.power.clone(), self.bus.clone());
         agents::spawn_watcher(self.cfg.clone(), self.branches.clone(), self.pending.clone(), self.gates.clone(), self.bus.clone());
         limits::spawn_watcher(self.cfg.clone(), self.slow_limits.clone(), self.bus.clone());
@@ -238,6 +244,50 @@ impl AppCore {
             self.projects_update(|p| p.hide(path, false))?;
         }
         Ok(changed)
+    }
+
+    /// `task_new`, its agents running where `sandbox` says. An isolated task builds the agent image first when it
+    /// is missing (minutes; progress in `image_build_state`). Blocking: run it off the UI thread.
+    #[allow(clippy::too_many_arguments)]
+    pub fn task_new_in(&self, project: &str, name: &str, kind: &str, model: Option<&str>, effort: Option<&str>, worktree: bool, sandbox: bca::sandbox::Sandbox) -> Result<Changed, String> {
+        if sandbox == bca::sandbox::Sandbox::Host {
+            return self.task_new(project, name, kind, model, effort, worktree);
+        }
+        if let Some(problem) = bca::sandbox::docker_state().problem {
+            return Err(problem);
+        }
+        self.image_builder.ensure()?;
+        self.tasks.create_in(&self.cfg, project, name, kind, pick(model, effort), worktree, sandbox)
+    }
+
+    // ---- Isolated mode -------------------------------------------------------------------------------------------
+
+    /// Docker and the agent image, for the Setup Checklist. Blocking.
+    pub fn isolation_status(&self) -> crate::isolation::Status {
+        crate::isolation::status()
+    }
+
+    /// Starts building the agent image in the background.
+    pub fn image_build_start(&self) {
+        self.image_builder.start();
+    }
+
+    pub fn image_build_state(&self) -> crate::isolation::Build {
+        self.image_builder.state()
+    }
+
+    /// Where new tasks in `project` run by default.
+    pub fn project_sandbox(&self, project: &str) -> bca::sandbox::Sandbox {
+        crate::isolation::project_default(&self.cfg, project)
+    }
+
+    pub fn project_set_sandbox(&self, project: &str, sandbox: bca::sandbox::Sandbox) -> Result<(), String> {
+        self.projects_update(|p| p.set_sandbox(project, sandbox)).map(|_| ())
+    }
+
+    /// A terminal tab signing `kind` in inside a container with `project`'s home volume. Blocking.
+    pub fn isolation_sign_in(&self, project: &str, kind: &str) -> Result<Changed, String> {
+        crate::isolation::sign_in(&self.cfg, &self.tasks, project, kind)
     }
 
     pub fn task_set_auto_feedback(&self, id: &str, on: bool) -> Result<TaskFile, String> {

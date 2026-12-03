@@ -7,6 +7,7 @@ use crate::{layout, session};
 use serde::{Deserialize, Serialize};
 use bca::agent::{self, Res};
 use bca::branch::Place;
+use bca::sandbox::Sandbox;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Mutex;
@@ -30,6 +31,10 @@ pub struct Task {
     /// for tasks from before the choice existed, whose agents shared the project folder.
     #[serde(default)]
     pub worktree: bool,
+    /// Where its agents run: on this computer (tasks from before the choice), or isolated in Docker, each in a clone
+    /// of its own (`bca::sandbox`).
+    #[serde(default, skip_serializing_if = "Sandbox::is_host")]
+    pub sandbox: Sandbox,
     /// A pull request's new failing checks and review comments go to the agent without a click.
     #[serde(default)]
     pub auto_feedback: bool,
@@ -82,7 +87,10 @@ pub struct AgentRef {
 }
 
 /// Where a task's new agent works.
-fn place_for(worktree: bool, task_name: &str) -> Place {
+fn place_for(worktree: bool, sandbox: Sandbox, task_name: &str) -> Place {
+    if sandbox == Sandbox::Isolated {
+        return Place::Isolated { task: Some(task_name.to_string()) };
+    }
     if worktree { Place::Worktree { task: Some(task_name.to_string()) } } else { Place::Here }
 }
 
@@ -386,23 +394,29 @@ impl Tasks {
     /// New task in `project` with its first agent; becomes the current task. `worktree`: its agents get worktrees of
     /// their own (in a Git project), now and when added later.
     pub fn create(&self, cfg: &Config, project: &str, name: &str, kind: &str, pick: Pick, worktree: bool) -> Res<Changed> {
-        self.create_via(cfg, project, name, worktree, |project, place| session::create_offered_agent_placed(cfg, kind, project, pick.model, pick.effort, place))
+        self.create_in(cfg, project, name, kind, pick, worktree, Sandbox::Host)
+    }
+
+    /// `create`, its agents running where `sandbox` says (an isolated task always gives each agent a clone of its own).
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_in(&self, cfg: &Config, project: &str, name: &str, kind: &str, pick: Pick, worktree: bool, sandbox: Sandbox) -> Res<Changed> {
+        self.create_via(cfg, project, name, worktree, sandbox, |project, place| session::create_offered_agent_placed(cfg, kind, project, pick.model, pick.effort, place))
     }
 
     /// A new task in `project` whose agent is started as `command` with `extra` after its flags: a conversation
     /// resumed on this machine from another one's checkpoint (`fleet::resume_here`).
     pub fn create_resumed(&self, cfg: &Config, project: &str, name: &str, command: &str, pick: Pick, extra: &[String]) -> Res<Changed> {
-        self.create_via(cfg, project, name, false, |project, _| session::create_agent_with(cfg, command, project, pick.model, pick.effort, extra))
+        self.create_via(cfg, project, name, false, Sandbox::Host, |project, _| session::create_agent_with(cfg, command, project, pick.model, pick.effort, extra))
     }
 
-    fn create_via(&self, cfg: &Config, project: &str, name: &str, worktree: bool, launch: impl FnOnce(&str, &Place) -> Res<String>) -> Res<Changed> {
+    fn create_via(&self, cfg: &Config, project: &str, name: &str, worktree: bool, sandbox: Sandbox, launch: impl FnOnce(&str, &Place) -> Res<String>) -> Res<Changed> {
         let project = canonical_dir(project)?;
         // Named before the launch, which names the agent's worktree and branch after it.
         let (name, auto_name) = match name.trim() {
             "" => (default_name(&{ let _held = self.guard(); Self::current_file(cfg)? }, &project), true),
             n => (n.to_string(), false),
         };
-        let place = place_for(worktree, &name);
+        let place = place_for(worktree, sandbox, &name);
         // The file lock is taken before the launch stops counting, so no `load` sees the new agent as an orphan.
         let (agent, _held) = {
             let _launching = Launching::start(&self.launching);
@@ -411,7 +425,7 @@ impl Tasks {
         };
         let mut file = Self::current_file(cfg)?;
         let id = unique_id(&file.tasks, now_ms());
-        file.tasks.push(Task { id: id.clone(), project, name, auto_name, created_at: agent::now_secs(), agents: vec![agent.clone()], worktree, ..Task::default() });
+        file.tasks.push(Task { id: id.clone(), project, name, auto_name, created_at: agent::now_secs(), agents: vec![agent.clone()], worktree, sandbox, ..Task::default() });
         file.current = Some(id);
         write(cfg, &file)?;
         Ok(Changed { file, agent: Some(agent) })
@@ -443,7 +457,7 @@ impl Tasks {
             let _held = self.guard();
             let file = Self::current_file(cfg)?;
             let task = file.tasks.iter().find(|t| t.id == task_id).ok_or_else(|| format!("no task {task_id}"))?;
-            (task.project.clone(), place_for(task.worktree, &task.name))
+            (task.project.clone(), place_for(task.worktree, task.sandbox, &task.name))
         };
         let (agent, _held) = {
             let _launching = Launching::start(&self.launching);
@@ -473,7 +487,7 @@ impl Tasks {
                 self.add_agent_via(cfg, &id, launch)
             }
             Some(_) => Ok(Changed { file, agent: None }),
-            None => self.create_via(cfg, dir, name, false, launch),
+            None => self.create_via(cfg, dir, name, false, Sandbox::Host, launch),
         }
     }
 
@@ -628,6 +642,20 @@ impl Tasks {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_isolated_task_places_each_agent_in_a_clone_and_old_files_run_on_the_host() {
+        assert_eq!(place_for(false, Sandbox::Isolated, "T"), Place::Isolated { task: Some("T".into()) });
+        assert_eq!(place_for(true, Sandbox::Host, "T"), Place::Worktree { task: Some("T".into()) });
+        assert_eq!(place_for(false, Sandbox::Host, "T"), Place::Here);
+        let old: Task = serde_json::from_str(r#"{"id":"t-1","project":"/p","name":"T","created_at":1}"#).unwrap();
+        assert_eq!(old.sandbox, Sandbox::Host);
+        let text = serde_json::to_string(&old).unwrap();
+        assert!(!text.contains("sandbox"), "the default is not written: {text}");
+        let isolated = Task { sandbox: Sandbox::Isolated, ..old };
+        let back: Task = serde_json::from_str(&serde_json::to_string(&isolated).unwrap()).unwrap();
+        assert_eq!(back.sandbox, Sandbox::Isolated);
+    }
 
     fn aref(name: &str, cwd: &str, created_at: u64) -> AgentRef {
         AgentRef { name: name.into(), cwd: cwd.into(), created_at }
@@ -903,7 +931,7 @@ mod tests {
         let (started, starts) = std::sync::mpsc::channel::<()>();
         std::thread::scope(|threads| {
             let (tasks, cfg, project) = (&tasks, &cfg, &project);
-            let launch = threads.spawn(move || tasks.create_via(cfg, project, "slow", true, move |_, place| {
+            let launch = threads.spawn(move || tasks.create_via(cfg, project, "slow", true, Sandbox::Host, move |_, place| {
                 assert_eq!(place, &Place::Worktree { task: Some("slow".into()) });
                 started.send(()).unwrap();
                 held.recv().ok();

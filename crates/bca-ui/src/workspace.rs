@@ -630,6 +630,7 @@ impl Workspace {
             task: String::new(),
             auto_feedback: false,
             suspended: false,
+            isolated: false,
         });
         self.open(&conv, window, cx);
     }
@@ -1398,7 +1399,7 @@ impl Workspace {
                 // A click opens the conversation at work there, even if its tab was closed or another tab is in front.
                 row.on_click(cx.listener(move |ws, _, window, cx| ws.open(&conv, window, cx)))
             })
-            .context_menu(move |menu, _window, _cx| {
+            .context_menu(move |menu, _window, menu_cx| {
                 let (this, project) = (this.clone(), project.clone());
                 let star = {
                     let (this, path, starred) = (this.clone(), project.path.clone(), project.starred);
@@ -1432,7 +1433,20 @@ impl Workspace {
                         let _ = this.update(cx, |ws, cx| ws.open_new_task(Some(path.clone()), window, cx));
                     })
                 };
-                menu.item(new_task).item(PopupMenuItem::separator()).item(star).item(rename).item(PopupMenuItem::separator()).item(reveal).item(copy).item(PopupMenuItem::separator()).item(remove)
+                let isolated_default = {
+                    let (this, path) = (this.clone(), project.path.clone());
+                    let on = this.upgrade().is_some_and(|ws| ws.read(menu_cx).core.project_sandbox(&path) == bca::sandbox::Sandbox::Isolated);
+                    PopupMenuItem::new("Run New Tasks Isolated (Docker)").checked(on).on_click(move |_, _, cx| {
+                        let next = if on { bca::sandbox::Sandbox::Host } else { bca::sandbox::Sandbox::Isolated };
+                        let _ = this.update(cx, |ws, cx| {
+                            if let Err(e) = ws.core.project_set_sandbox(&path, next) {
+                                ws.error = Some(e.into());
+                            }
+                            cx.notify();
+                        });
+                    })
+                };
+                menu.item(new_task).item(isolated_default).item(PopupMenuItem::separator()).item(star).item(rename).item(PopupMenuItem::separator()).item(reveal).item(copy).item(PopupMenuItem::separator()).item(remove)
             });
 
         let mut col = v_flex().gap(px(1.)).child(header);
@@ -1459,6 +1473,10 @@ impl Workspace {
                     .child(div().size(px(7.)).rounded_full().bg(Self::status_color(conv.status)))
                     .child(v_flex().flex_1().min_w_0().child(div().truncate().child(conv.title.clone())).children(branch))
                     .children(ci_dot)
+                    .when(conv.isolated, |r| {
+                        // Isolated: it runs in a Docker container that sees only its own clone.
+                        r.child(crate::page::icon("container").size(px(12.)).text_color(theme.muted_foreground))
+                    })
                     .child(div().text_size(px(11.)).text_color(theme.muted_foreground).child(if conv.suspended { "Suspended".into() } else { conv.kind.clone() }))
                     .when(conv.suspended && !active, |r| r.opacity(0.55))
                     .on_click(cx.listener(move |ws, _, window, cx| ws.open(&conv, window, cx)))
