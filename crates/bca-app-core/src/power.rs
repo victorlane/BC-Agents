@@ -105,8 +105,8 @@ impl Power {
         let mode = if expired { Mode::Off } else { preferences.mode };
         // Restore idle assertions separately: missing lid authorization must not prevent ordinary keep-awake.
         if let Err(error) = session.set(mode) { session.lid.status.error = Some(error); }
-        // Lid-closed running is macOS's (pmset); elsewhere it stays off whatever was saved.
-        session.lid.status.enabled = preferences.lid_enabled && cfg!(target_os = "macos");
+        // Lid-closed running: pmset on macOS, the power plan's lid action on Windows; elsewhere it stays off.
+        session.lid.status.enabled = preferences.lid_enabled && cfg!(any(target_os = "macos", windows));
         if session.status().mode != Mode::Off && session.lid.status.enabled {
             // Retire only our recorded previous hold before acquiring a fresh one.
             if let Err(error) = lid::recover(&record, &*platform).and_then(|()| session.lid.begin(session.until)) {

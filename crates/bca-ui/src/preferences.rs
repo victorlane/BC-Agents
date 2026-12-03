@@ -213,7 +213,8 @@ impl Render for SettingsPage {
         let updater = self.updater.clone();
         let mac = cfg!(target_os = "macos");
         let keep_awake = self.keep_awake(cx);
-        let closed_lid = mac.then(|| self.closed_lid(cx));
+        // macOS through pmset, Windows through the power plan's lid action (`bca_app_core::lid`).
+        let closed_lid = (mac || cfg!(windows)).then(|| self.closed_lid(cx));
         let computer_use = mac.then(|| self.computer_use(cx));
         page::frame("settings", "Settings", None, cx)
             .child(page::section("Appearance", cx))

@@ -979,13 +979,51 @@ impl Render for TerminalView {
             .on_modifiers_changed(cx.listener(Self::on_modifiers_changed))
             .size_full()
             .bg(crate::element::hsla(self.theme.background))
+            // Files dropped from Explorer or Finder: their paths are typed in, as a terminal does.
+            .on_drop(cx.listener(|view: &mut Self, paths: &gpui::ExternalPaths, window, cx| {
+                window.focus(&view.focus, cx);
+                view.paste(&dropped_paths(paths.paths(), cfg!(windows)), cx);
+            }))
             .child(TerminalElement::new(cx.entity()))
     }
+}
+
+/// What dropping `paths` types: each path, quoted the way the shell reads it, followed by a space. On Windows a path
+/// with a space or a character PowerShell gives meaning goes in double quotes (a path cannot contain `"`); elsewhere
+/// such characters get a backslash, as Terminal.app does.
+pub fn dropped_paths(paths: &[std::path::PathBuf], windows: bool) -> String {
+    let mut out = String::new();
+    for path in paths {
+        let path = path.to_string_lossy();
+        if windows {
+            let plain = path.chars().all(|c| c.is_alphanumeric() || r"\/:._-+~".contains(c));
+            if plain { out.push_str(&path) } else { out.push_str(&format!("\"{path}\"")) }
+        } else {
+            for c in path.chars() {
+                if !(c.is_alphanumeric() || "/._-+,@%:=".contains(c)) {
+                    out.push('\\');
+                }
+                out.push(c);
+            }
+        }
+        out.push(' ');
+    }
+    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dropped_files_type_their_paths_quoted_for_the_shell() {
+        use std::path::PathBuf;
+        let win = [PathBuf::from(r"C:\Users\me\shot.png"), PathBuf::from(r"C:\Users\me\My Docs\a (1).txt")];
+        assert_eq!(dropped_paths(&win, true), r#"C:\Users\me\shot.png "C:\Users\me\My Docs\a (1).txt" "#);
+        let unix = [PathBuf::from("/Users/me/My Docs/a (1).txt")];
+        assert_eq!(dropped_paths(&unix, false), r"/Users/me/My\ Docs/a\ \(1\).txt ");
+        assert_eq!(dropped_paths(&[], true), "");
+    }
 
     #[test]
     fn paste_normalizes_newlines_and_brackets() {

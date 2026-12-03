@@ -93,6 +93,16 @@ pub fn read(path: &str) -> Result<Vec<u8>, String> {
     std::fs::read(path).map_err(|e| format!("Cannot read {path}: {e}"))
 }
 
+/// Whether this system previews `path` as a Word document here: macOS every word-processor format (`textutil`),
+/// Windows `.docx` (read by `docx_preview`); anything else opens in its own app.
+pub fn word_previewable(path: &Path) -> bool {
+    match word_format(path) {
+        Some(_) if cfg!(target_os = "macos") => true,
+        Some("docx") => cfg!(windows),
+        _ => false,
+    }
+}
+
 /// The `textutil -format` name for a word-processor file, by extension (`.rtfd` is a folder, so it is left out).
 fn word_format(path: &Path) -> Option<&'static str> {
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
@@ -112,6 +122,9 @@ pub fn docx_preview(path: &str) -> Result<String, String> {
     }
     if meta.len() > MAX_READ {
         return Err("The file is over 30 MB; open it with the default app".into());
+    }
+    if cfg!(windows) {
+        return docx_preview_windows(written, format);
     }
     let mut child = bca::platform::command("/usr/bin/textutil")
         .args(["-format", format, "-convert", "html", "-encoding", "UTF-8", "-strip", "-noload", "-nostore", "-stdout", "--"])
@@ -138,6 +151,88 @@ pub fn docx_preview(path: &str) -> Result<String, String> {
         return Err("Cannot preview this document; open it with the default app".into());
     }
     Ok(html)
+}
+
+/// Windows has no `textutil`: a `.docx` is a zip, and the `tar.exe` Windows 10 and later carry reads zips, so its
+/// `word/document.xml` is read to stdout (nothing is written beside the source) and turned into HTML here. Other
+/// formats open in their own app.
+fn docx_preview_windows(written: &Path, format: &str) -> Result<String, String> {
+    if format != "docx" {
+        return Err("Only .docx documents are previewed on Windows; open this one with the default app".into());
+    }
+    let tar = std::env::var_os("SystemRoot").map(|r| PathBuf::from(r).join(r"System32\tar.exe")).filter(|t| t.is_file());
+    let tar = tar.ok_or("Windows' tar.exe is missing; open the document with the default app")?;
+    let out = bca::platform::command(&tar)
+        .args(["-xOf"])
+        .arg(written)
+        .arg("word/document.xml")
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("Could not build a document preview; open it with the default app: {e}"))?;
+    if !out.status.success() || out.stdout.is_empty() {
+        return Err("Cannot preview this document; open it with the default app".into());
+    }
+    if out.stdout.len() > MAX_DOCX_PREVIEW * 4 {
+        return Err("The document preview is too large; open it with the default app".into());
+    }
+    let xml = String::from_utf8(out.stdout).map_err(|_| "Could not decode the document; open it with the default app".to_string())?;
+    if !xml.contains("<w:body") {
+        return Err("Cannot preview this document; open it with the default app".into());
+    }
+    let html = docx_xml_html(&xml);
+    if html.len() > MAX_DOCX_PREVIEW {
+        return Err("The document preview is too large; open it with the default app".into());
+    }
+    Ok(html)
+}
+
+/// A Word document body (`word/document.xml`) as plain HTML: paragraphs, line breaks, tabs and tables with their
+/// text, as much as a preview needs. Styling, images and fields are left out.
+pub fn docx_xml_html(xml: &str) -> String {
+    let mut html = String::from("<html><head><meta charset=\"utf-8\"></head><body>");
+    let mut rest = xml;
+    let mut in_text = false;
+    let mut paragraph = String::new();
+    while let Some(start) = rest.find('<') {
+        if in_text {
+            paragraph.push_str(&xml_text(&rest[..start]));
+        }
+        let Some(end) = rest[start..].find('>') else { break };
+        let tag = &rest[start + 1..start + end];
+        rest = &rest[start + end + 1..];
+        let name = tag.trim_start_matches('/').split([' ', '/']).next().unwrap_or("");
+        let closing = tag.starts_with('/');
+        let empty = tag.ends_with('/');
+        match (name, closing) {
+            ("w:t", false) => in_text = !empty,
+            ("w:t", true) => in_text = false,
+            ("w:tab", _) => paragraph.push('\t'),
+            ("w:br" | "w:cr", _) => paragraph.push_str("<br>"),
+            ("w:p", false) if empty => html.push_str("<p></p>"),
+            ("w:p", false) => paragraph.clear(),
+            ("w:p", true) => {
+                html.push_str("<p>");
+                html.push_str(&paragraph);
+                html.push_str("</p>");
+                paragraph.clear();
+            }
+            ("w:tbl", false) => html.push_str("<table border=\"1\" cellspacing=\"0\" cellpadding=\"4\">"),
+            ("w:tbl", true) => html.push_str("</table>"),
+            ("w:tr", false) => html.push_str("<tr>"),
+            ("w:tr", true) => html.push_str("</tr>"),
+            ("w:tc", false) => html.push_str("<td>"),
+            ("w:tc", true) => html.push_str("</td>"),
+            _ => {}
+        }
+    }
+    html.push_str("</body></html>");
+    html
+}
+
+/// XML character data as HTML text: entities decoded, then `<`, `>` and `&` escaped again for the page.
+fn xml_text(raw: &str) -> String {
+    let decoded = raw.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&");
+    decoded.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
 pub fn save_markdown(path: &str, expected: &str, text: &str) -> Result<(), String> {
@@ -282,6 +377,43 @@ mod tests {
         }
         assert_eq!(std::fs::read(&document).unwrap(), original);
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_docx_body_becomes_paragraphs_and_tables() {
+        let xml = r#"<?xml version="1.0"?><w:document xmlns:w="x"><w:body><w:p><w:r><w:t>中文报告 &amp; plan</w:t></w:r><w:r><w:tab/><w:t xml:space="preserve"> a&lt;b</w:t></w:r></w:p><w:p/><w:tbl><w:tr><w:tc><w:p><w:r><w:t>客户</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:br/><w:t>项目</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:sectPr/></w:body></w:document>"#;
+        let html = docx_xml_html(xml);
+        assert!(html.starts_with("<html>") && html.ends_with("</body></html>"), "{html}");
+        assert!(html.contains("<p>中文报告 &amp; plan\t a&lt;b</p><p></p>"), "{html}");
+        assert!(html.contains("<table border=\"1\" cellspacing=\"0\" cellpadding=\"4\"><tr><td><p>客户</p></td><td><p><br>项目</p></td></tr></table>"), "{html}");
+    }
+
+    #[test]
+    fn word_documents_previewed_here_depend_on_the_system() {
+        assert!(word_previewable(Path::new("/a/b.DOCX")) == cfg!(any(target_os = "macos", windows)));
+        assert_eq!(word_previewable(Path::new("/a/b.rtf")), cfg!(target_os = "macos"));
+        assert!(!word_previewable(Path::new("/a/b.txt")));
+    }
+
+    /// A real .docx made with Windows' tar (zip format), previewed without changing it.
+    #[cfg(windows)]
+    #[test]
+    fn windows_previews_a_docx_through_tar() {
+        let dir = std::env::temp_dir().join(format!("bca-word-win-{}", std::process::id()));
+        let package = dir.join("package");
+        std::fs::create_dir_all(package.join("word")).unwrap();
+        std::fs::write(package.join("word/document.xml"), r#"<w:document xmlns:w="x"><w:body><w:p><w:r><w:t>Hallo Windows</w:t></w:r></w:p></w:body></w:document>"#).unwrap();
+        let document = dir.join("rapport (1).docx");
+        let made = bca::platform::command("tar.exe").args(["-a", "-c", "-f"]).arg(&document).arg("word").current_dir(&package).output().unwrap();
+        assert!(made.status.success() && document.is_file(), "{}", String::from_utf8_lossy(&made.stderr));
+        let original = std::fs::read(&document).unwrap();
+        let preview = docx_preview(document.to_str().unwrap()).unwrap();
+        assert!(preview.contains("<p>Hallo Windows</p>"), "{preview}");
+        assert_eq!(std::fs::read(&document).unwrap(), original);
+        let doc = dir.join("old.doc");
+        std::fs::write(&doc, "x").unwrap();
+        assert!(docx_preview(doc.to_str().unwrap()).unwrap_err().contains("default app"));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

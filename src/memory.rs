@@ -55,13 +55,25 @@ impl Procs {
     /// Lists every process once. Empty when `ps` could not run.
     pub fn snapshot() -> Procs {
         if cfg!(windows) {
-            // Windows: one Toolhelp snapshot with each process's working set (`platform::process_table`).
+            // Windows: one Toolhelp snapshot with each process's private bytes and CPU time
+            // (`platform::process_table`). CPU % is the CPU time used since the previous snapshot, as `ps` reports it.
+            let now = std::time::Instant::now();
+            let mut guard = LAST_CPU.lock().unwrap_or_else(|e| e.into_inner());
+            let last = guard.get_or_insert_with(HashMap::new);
             let mut procs = Procs::default();
+            let mut seen = HashMap::new();
             for p in crate::platform::process_table() {
                 let (pid, ppid) = (p.pid as i32, p.ppid as i32);
                 procs.kids.entry(ppid).or_default().push(pid);
                 procs.rss.insert(pid, p.memory.unwrap_or(0));
+                if let Some(ticks) = p.cpu_time {
+                    if let Some(cpu) = last.get(&p.pid).and_then(|&(before, at)| cpu_percent(before, ticks, now.duration_since(at))) {
+                        procs.cpu.insert(pid, cpu);
+                    }
+                    seen.insert(p.pid, (ticks, now));
+                }
             }
+            *last = seen;
             return procs;
         }
         let out = crate::platform::command("ps").args(["-axo", "pid=,ppid=,rss=,pcpu="]).output();
@@ -108,6 +120,16 @@ impl Procs {
     pub fn measure(&self, root: i32) -> Option<Usage> {
         self.contains(root).then(|| self.usage(root))
     }
+}
+
+/// Windows: each process's CPU time (100 ns ticks) at the previous snapshot, for its CPU %.
+static LAST_CPU: std::sync::Mutex<Option<HashMap<u32, (u64, std::time::Instant)>>> = std::sync::Mutex::new(None);
+
+/// `ps`'s %CPU from two readings of a process's CPU time (100 ns ticks) `elapsed` apart: 100 is one core busy.
+/// `None` when no time passed or the count went back (the pid now names another process).
+pub fn cpu_percent(before: u64, now: u64, elapsed: std::time::Duration) -> Option<f32> {
+    let wall = elapsed.as_secs_f64();
+    (now >= before && wall > 0.0).then(|| ((now - before) as f64 / 10_000_000.0 / wall * 100.0) as f32)
 }
 
 /// Activity Monitor's "Memory" for one process; `None` when it is gone, not ours to read, or not on macOS.
@@ -223,7 +245,8 @@ impl Host {
         Host::from_sysctls(Some(level), Some(m.total_phys), Some(100 - u64::from(m.load.min(100))), swap)
     }
 
-    /// One line for `bca status`: "Mac memory tight: 70% of 24.0 GB in use, swap 5.7 of 7.0 GB".
+    /// One line for `bca status`: "Mac memory tight: 70% of 24.0 GB in use, swap 5.7 of 7.0 GB" ("PC memory" on
+    /// Windows, where swap is the page file beyond RAM).
     pub fn summary(&self) -> String {
         let swap = if self.swap_total > 0 {
             format!(", swap {} of {}", format_bytes(self.swap_used), format_bytes(self.swap_total))
@@ -231,7 +254,8 @@ impl Host {
             String::new()
         };
         let (level, total, used) = (self.pressure.label(), format_bytes(self.total), self.used_percent);
-        format!("Mac memory {level}: {used}% of {total} in use{swap}")
+        let machine = if cfg!(windows) { "PC" } else { "Mac" };
+        format!("{machine} memory {level}: {used}% of {total} in use{swap}")
     }
 }
 
@@ -377,7 +401,8 @@ mod tests {
         assert_eq!(h.pressure, Pressure::Warning);
         assert_eq!(h.pressure_level, 2);
         assert_eq!(h.used_percent, 70);
-        assert_eq!(h.summary(), "Mac memory tight: 70% of 24.0 GB in use, swap 5.5 GB of 7.0 GB");
+        let machine = if cfg!(windows) { "PC" } else { "Mac" };
+        assert_eq!(h.summary(), format!("{machine} memory tight: 70% of 24.0 GB in use, swap 5.5 GB of 7.0 GB"));
         let unknown = Host::from_sysctls(None, None, None, None);
         assert_eq!((unknown.pressure, unknown.used_percent, unknown.swap_total), (Pressure::Normal, 0, 0));
         assert_eq!(Host::from_sysctls(Some(1), Some(gb), Some(250), None).used_percent, 0);
@@ -411,13 +436,29 @@ mod tests {
     }
 
     #[test]
+    fn cpu_is_the_time_used_over_the_time_passed() {
+        use std::time::Duration;
+        // Half a second of CPU (5,000,000 ticks of 100 ns) in one second: half a core.
+        assert_eq!(cpu_percent(10, 5_000_010, Duration::from_secs(1)), Some(50.0));
+        assert_eq!(cpu_percent(0, 40_000_000, Duration::from_secs(2)), Some(200.0), "two cores");
+        assert_eq!(cpu_percent(500, 100, Duration::from_secs(1)), None, "a reused pid counts back");
+        assert_eq!(cpu_percent(0, 1, Duration::ZERO), None);
+    }
 
-    #[cfg_attr(windows, ignore = "reads processes with ps")]
+    #[test]
     fn this_mac_answers() {
         let procs = Procs::snapshot();
         let me = std::process::id() as i32;
-        assert!(procs.contains(me), "ps lists this test");
+        assert!(procs.contains(me), "the listing has this test");
         assert!(procs.usage(me).bytes > 1_000_000);
+        if cfg!(windows) {
+            // A second snapshot has a CPU % for this process, from the time it used in between.
+            let burn = std::time::Instant::now();
+            while burn.elapsed() < std::time::Duration::from_millis(50) {}
+            assert!(Procs::snapshot().usage(me).cpu > 0.0);
+            let h = Host::read();
+            assert!(h.total > 1 << 30 && h.used_percent <= 100);
+        }
         if cfg!(target_os = "macos") {
             assert!(footprint(me).unwrap() > 1_000_000);
             assert_eq!(footprint(-1), None);
