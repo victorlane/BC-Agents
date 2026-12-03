@@ -22,7 +22,7 @@ mod branches;
 mod suspend;
 mod taskdetails;
 
-actions!(bca, [ToggleSwitcher, NewTask, JumpWaiting, PreviewFile, ToggleChanges]);
+actions!(bca, [ToggleSwitcher, NewTask, NewGoal, JumpWaiting, PreviewFile, ToggleChanges]);
 
 /// What a tab shows: a conversation's terminal, or one of the app's own pages.
 enum TabView {
@@ -34,6 +34,7 @@ enum TabView {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PageKind {
     Progress,
+    Goals,
     Bots,
     Remote,
     Machines,
@@ -51,6 +52,7 @@ impl PageKind {
     fn key(self) -> &'static str {
         match self {
             PageKind::Progress => "page:progress",
+            PageKind::Goals => crate::goals::KEY,
             PageKind::Bots => "page:bots",
             PageKind::Remote => "page:remote",
             PageKind::Memory => "page:memory",
@@ -68,6 +70,7 @@ impl PageKind {
     fn title(self) -> &'static str {
         match self {
             PageKind::Progress => "Progress",
+            PageKind::Goals => "Goals",
             PageKind::Bots => "Bots and Roles",
             PageKind::Remote => "Remote Access",
             PageKind::Memory => "Memory",
@@ -85,6 +88,7 @@ impl PageKind {
     fn icon(self) -> &'static str {
         match self {
             PageKind::Progress => "list-checks",
+            PageKind::Goals => "goal",
             PageKind::Bots => "bot",
             PageKind::Remote => "monitor-smartphone",
             PageKind::Memory => "brain",
@@ -107,13 +111,16 @@ enum SwitcherCommand {
     Page(PageKind),
     PreviewFile,
     NewTask,
+    NewGoal,
 }
 
 /// The switcher's Commands group: label, icon, what it does.
 const SWITCHER_COMMANDS: [(&str, &str, SwitcherCommand); 13] = [
     ("New Task…", "plus", SwitcherCommand::NewTask),
+    ("New Goal…", "goal", SwitcherCommand::NewGoal),
     ("Preview File…", "file-search", SwitcherCommand::PreviewFile),
     ("Progress", "list-checks", SwitcherCommand::Page(PageKind::Progress)),
+    ("Goals", "goal", SwitcherCommand::Page(PageKind::Goals)),
     ("Project Manager and Bots", "bot", SwitcherCommand::Page(PageKind::Bots)),
     ("Daily Analysis", "calendar-check", SwitcherCommand::Page(PageKind::Bots)),
     ("Remote Access", "monitor-smartphone", SwitcherCommand::Page(PageKind::Remote)),
@@ -190,6 +197,12 @@ pub struct Workspace {
     clis: Vec<bca::clis::Found>,
     /// The New Task sheet while it is open.
     new_task: Option<Entity<crate::newtask::NewTaskSheet>>,
+    /// The New Goal sheet while it is open.
+    new_goal: Option<Entity<crate::goals::NewGoalSheet>>,
+    /// Goal runs, read every few seconds: their blocked sub-goals wait for you.
+    goal_runs: Vec<bca_app_core::goalruns::Run>,
+    /// Blocked sub-goals already notified (run, sub-goal, session count).
+    goals_notified: std::collections::BTreeSet<String>,
     /// The update chip in the status bar (launch check and Settings → Check for Updates…).
     updater: Entity<crate::updater::Updater>,
     /// Terminals send the files clicked in them here (their handler has no access to the window).
@@ -340,6 +353,7 @@ impl Workspace {
         })
         .detach();
         Self::watch_branches(core.clone(), cx);
+        Self::watch_goals(core.clone(), cx);
         let agents = core.agents_list();
         let (limits, power) = (core.limits_get(), core.power_get().ok());
         Workspace {
@@ -361,6 +375,9 @@ impl Workspace {
             search_hits: Vec::new(),
             clis: Vec::new(),
             new_task: None,
+            new_goal: None,
+            goal_runs: Vec::new(),
+            goals_notified: Default::default(),
             file_opens,
             machines: Vec::new(),
             focus: cx.focus_handle(),
@@ -625,6 +642,7 @@ impl Workspace {
                 self.error = Some(e.clone().into());
                 cx.notify();
             }
+            PageEvent::NewGoal => self.open_new_goal(window, cx),
             PageEvent::Close(key) => {
                 if let Some(i) = self.tabs.iter().position(|t| t.agent == *key) {
                     self.close_tab(i, cx);
@@ -642,6 +660,11 @@ impl Workspace {
         let view: gpui::AnyView = match kind {
             PageKind::Progress => {
                 let page = cx.new(|cx| crate::progress::ProgressPage::new(core, window, cx));
+                cx.subscribe_in(&page, window, |ws, _, e, window, cx| ws.on_page_event(e, window, cx)).detach();
+                page.into()
+            }
+            PageKind::Goals => {
+                let page = cx.new(|cx| crate::goals::GoalsPage::new(core, cx));
                 cx.subscribe_in(&page, window, |ws, _, e, window, cx| ws.on_page_event(e, window, cx)).detach();
                 page.into()
             }
@@ -911,11 +934,30 @@ impl Workspace {
     fn waiting_section(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let waiting: Vec<bca_app_core::agents::AgentView> =
             crate::attention::waiting(&self.agents).into_iter().cloned().collect();
-        if waiting.is_empty() {
+        let goals = crate::goals::waiting(&self.goal_runs);
+        if waiting.is_empty() && goals.is_empty() {
             return None;
         }
         let theme = cx.theme().clone();
         let mut col = v_flex().gap(px(2.)).child(Self::section_label("Waiting for You", cx));
+        for (i, (run, text, _)) in goals.into_iter().enumerate() {
+            col = col.child(
+                h_flex()
+                    .id(("waiting-goal", i))
+                    .px(px(10.))
+                    .py(px(6.))
+                    .gap(px(6.))
+                    .rounded(px(7.))
+                    .bg(rgb(0xff9500).opacity(0.1))
+                    .hover({
+                        let theme = theme.clone();
+                        move |s| s.bg(hover_bg(&theme))
+                    })
+                    .child(crate::page::icon("goal").size(px(13.)).text_color(rgb(0xff9500)))
+                    .child(div().flex_1().truncate().font_weight(gpui::FontWeight::MEDIUM).child(text))
+                    .on_click(cx.listener(move |ws, _, window, cx| ws.open_goal(&run, window, cx))),
+            );
+        }
         for (i, a) in waiting.iter().enumerate() {
             let approval = a.status == Status::NeedsApproval;
             let name = a.name.clone();
@@ -968,6 +1010,59 @@ impl Workspace {
         .detach();
         self.new_task = Some(sheet);
         cx.notify();
+    }
+
+    // ---- Goals ----------------------------------------------------------------------------------------------------
+
+    fn open_new_goal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let sheet = cx.new(|cx| crate::goals::NewGoalSheet::new(self.core.clone(), window, cx));
+        cx.subscribe_in(&sheet, window, |ws, _, event: &crate::goals::NewGoalEvent, window, cx| {
+            ws.new_goal = None;
+            if let crate::goals::NewGoalEvent::Created(id) = event {
+                ws.open_goal(id, window, cx);
+            }
+            cx.notify();
+        })
+        .detach();
+        self.new_goal = Some(sheet);
+        cx.notify();
+    }
+
+    /// The Goals page, showing run `id`.
+    fn open_goal(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_page(PageKind::Goals, window, cx);
+        if let Some(TabView::Page(view)) = self.tabs.iter().find(|t| t.agent == crate::goals::KEY).map(|t| &t.view)
+            && let Ok(page) = view.clone().downcast::<crate::goals::GoalsPage>()
+        {
+            page.update(cx, |p, cx| p.select(id, cx));
+        }
+    }
+
+    /// Reads the goal runs every three seconds off the UI thread; a sub-goal newly blocked is notified once.
+    fn watch_goals(core: Arc<AppCore>, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            loop {
+                let read = core.clone();
+                let runs = cx.background_executor().spawn(async move { bca_app_core::goalruns::list(&read.cfg) }).await;
+                let Some(this) = this.upgrade() else { return };
+                this.update(cx, |ws, cx| {
+                    for (run, title, sg) in bca_app_core::goalruns::blocked(&runs) {
+                        let key = format!("{run}/{}/{}", sg.item.id, sg.sessions.len());
+                        if ws.goals_notified.insert(key) {
+                            let session = sg.sessions.last().cloned().unwrap_or_default();
+                            let why = sg.failure.as_deref().map(|f| bca::goals::engine::one_line(f, 160)).unwrap_or_default();
+                            let _ = ws.core.notify_send(session, format!("Goal blocked: {title}"), format!("{}: {why}", sg.item.title));
+                        }
+                    }
+                    if ws.goal_runs != runs {
+                        ws.goal_runs = runs;
+                        cx.notify();
+                    }
+                });
+                cx.background_executor().timer(Duration::from_secs(3)).await;
+            }
+        })
+        .detach();
     }
 
     // ---- Quick switcher ------------------------------------------------------------------------------------------
@@ -1061,6 +1156,7 @@ impl Workspace {
                         Some(SwitcherCommand::Page(kind)) => ws.open_page(kind, window, cx),
                         Some(SwitcherCommand::PreviewFile) => ws.preview_file(&PreviewFile, window, cx),
                         Some(SwitcherCommand::NewTask) => ws.open_new_task(None, window, cx),
+                        Some(SwitcherCommand::NewGoal) => ws.open_new_goal(window, cx),
                         None => {}
                     }
                     cx.notify();
@@ -1256,7 +1352,7 @@ impl Workspace {
         let theme = cx.theme().clone();
         let current = self.active.and_then(|a| self.tabs.get(a)).map(|t| t.agent.clone());
         let mut col = v_flex().px(px(8.)).pb(px(4.)).gap(px(1.));
-        for kind in [PageKind::Progress, PageKind::Bots, PageKind::Remote, PageKind::Machines, PageKind::Memory, PageKind::Mcp, PageKind::Sources] {
+        for kind in [PageKind::Progress, PageKind::Goals, PageKind::Bots, PageKind::Remote, PageKind::Machines, PageKind::Memory, PageKind::Mcp, PageKind::Sources] {
             let on = current.as_deref() == Some(kind.key());
             col = col.child(
                 h_flex()
@@ -1317,6 +1413,18 @@ impl Workspace {
                     .h(px(44.))
                     .px(px(16.))
                     .child(div().flex_1().font_weight(gpui::FontWeight::SEMIBOLD).child("BC Agents"))
+                    .child(
+                        div()
+                            .id("new-goal")
+                            .size(px(26.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(6.))
+                            .hover(|s| s.bg(theme.list_hover))
+                            .child(crate::page::icon("goal").size(px(15.)))
+                            .on_click(cx.listener(|ws, _, window, cx| ws.open_new_goal(window, cx))),
+                    )
                     .child(
                         div()
                             .id("new-task")
@@ -1715,6 +1823,7 @@ impl Render for Workspace {
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::toggle_switcher))
             .on_action(cx.listener(Self::new_task))
+            .on_action(cx.listener(|ws, _: &NewGoal, window, cx| ws.open_new_goal(window, cx)))
             .on_action(cx.listener(Self::jump_waiting))
             .on_action(cx.listener(Self::preview_file))
             .on_action(cx.listener(Self::toggle_changes))
@@ -1736,6 +1845,7 @@ impl Render for Workspace {
             .child(h_flex().flex_1().min_h_0().w_full().child(self.sidebar(cx)).child(self.main_area(cx)))
             .children(overlay)
             .children(self.new_task.clone())
+            .children(self.new_goal.clone())
     }
 }
 

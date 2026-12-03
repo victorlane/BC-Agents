@@ -6,7 +6,7 @@
 //! terminal through [`terminal_edit`].
 
 use crate::freememory::FreeMemory;
-use crate::workspace::{JumpWaiting, NewTask, PageKind, PreviewFile, ToggleChanges, ToggleSwitcher, Workspace};
+use crate::workspace::{JumpWaiting, NewGoal, NewTask, PageKind, PreviewFile, ToggleChanges, ToggleSwitcher, Workspace};
 use bca_term::TerminalView;
 use gpui::{
     AnyWindowHandle, App, Entity, InteractiveElement, KeyBinding, Menu, MenuItem, OsAction, PromptLevel, WeakEntity,
@@ -28,6 +28,7 @@ fn bindings() -> Vec<KeyBinding> {
     let mut list = vec![
         KeyBinding::new(shortcut("cmd-p", "ctrl-shift-p"), ToggleSwitcher, None),
         KeyBinding::new(shortcut("cmd-n", "ctrl-shift-n"), NewTask, None),
+        KeyBinding::new(shortcut("cmd-shift-n", "ctrl-shift-g"), NewGoal, None),
         KeyBinding::new(shortcut("cmd-t", "ctrl-shift-t"), AddAgent, None),
         KeyBinding::new(shortcut("cmd-j", "ctrl-shift-j"), JumpWaiting, None),
         KeyBinding::new(shortcut("cmd-o", "ctrl-shift-o"), PreviewFile, None),
@@ -66,6 +67,7 @@ fn menus() -> Vec<Menu> {
         ]),
         Menu::new("File").items([
             MenuItem::action("New Task…", NewTask),
+            MenuItem::action("New Goal…", NewGoal),
             MenuItem::action("Add Agent to This Project…", AddAgent),
             MenuItem::action("Find Projects…", FindProjects),
             MenuItem::action("Open File…", PreviewFile),

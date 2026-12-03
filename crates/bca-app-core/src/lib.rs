@@ -17,6 +17,7 @@ pub mod filepreview;
 pub mod files;
 pub mod fleet;
 pub mod gitflow;
+pub mod goalruns;
 pub mod goals;
 pub mod hindsight;
 pub mod idle;

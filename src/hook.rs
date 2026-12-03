@@ -332,6 +332,7 @@ fn handle(kind: &str, event: &str) -> Res<()> {
             }
             if updated.status != crate::status::Status::NeedsApproval {
                 crate::changes::spawn_record(&name);
+                crate::goals::driver::spawn_turn_ended(&agent::bca_home(), &name, &raw);
             }
         }
     }

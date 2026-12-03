@@ -50,10 +50,25 @@ pub fn slug(raw: &str) -> String {
 /// Makes `agent`'s own worktree for a project folder; `Ok(None)` when `project` is not in a Git repository or that
 /// has no commit yet, so the agent works in the folder itself. Taken folders and branches get `-2`, `-3`, ….
 pub fn place(project: &Path, task: Option<&str>, agent: &str) -> Res<Option<Placed>> {
+    place_on(project, None, task, agent)
+}
+
+/// [`place`], with the new branch made from branch `from` (which rebase and merge then go back to) instead of the
+/// project's current commit: a goal's sub-goal starts on its run branch (`goals`).
+pub fn place_on(project: &Path, from: Option<&str>, task: Option<&str>, agent: &str) -> Res<Option<Placed>> {
     let Ok(top) = value(project, &["rev-parse", "--show-toplevel"]) else { return Ok(None) };
-    let Ok(base) = value(project, &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]) else { return Ok(None) };
+    let start = from.map_or_else(|| "HEAD^{commit}".to_string(), |b| format!("refs/heads/{b}^{{commit}}"));
+    let Ok(base) = value(project, &["rev-parse", "--verify", "--quiet", &start]) else {
+        return match from {
+            Some(b) => Err(format!("There is no branch {b} to start from")),
+            None => Ok(None),
+        };
+    };
     let prefix = value(project, &["rev-parse", "--show-prefix"])?;
-    let base_branch = value(project, &["branch", "--show-current"])?;
+    let base_branch = match from {
+        Some(b) => b.to_string(),
+        None => value(project, &["branch", "--show-current"])?,
+    };
     let top = PathBuf::from(top);
     let name = top.file_name().ok_or("The repository folder has no name")?.to_string_lossy().into_owned();
     let folder = top.parent().ok_or("The repository has no parent folder")?.join(format!("{name}-wt"));
@@ -311,7 +326,26 @@ fn open_pr_with(gh: &str, cwd: &Path) -> Res<String> {
     gh_ready(gh)?;
     let (title, body) = pr_text(&t)?;
     push_target(&t)?;
-    let existing = run(gh, &t.root, &["pr", "view", &t.branch, "--json", "url,state"], QUICK)?;
+    create_pr(gh, &t.root, &t.branch, &t.base, &title, &body)
+}
+
+/// Pushes `branch` of the repository at `repo` to origin and opens a pull request for it into `base` (an open one is
+/// reused); the branch need not be checked out anywhere. Returns its URL. A goal's run branch goes this way.
+pub fn open_pr_for(repo: &Path, branch: &str, base: &str, title: &str, body: &str) -> Res<String> {
+    open_pr_for_with(&gh_program(), repo, branch, base, title, body)
+}
+
+fn open_pr_for_with(gh: &str, repo: &Path, branch: &str, base: &str, title: &str, body: &str) -> Res<String> {
+    gh_ready(gh)?;
+    if value(repo, &["remote", "get-url", "origin"]).is_err() {
+        return Err("This repository has no remote named origin to push to.".into());
+    }
+    must("git", repo, &["push", "-q", "-u", "origin", branch], SLOW)?;
+    create_pr(gh, repo, branch, base, title, body)
+}
+
+fn create_pr(gh: &str, root: &Path, branch: &str, base: &str, title: &str, body: &str) -> Res<String> {
+    let existing = run(gh, root, &["pr", "view", branch, "--json", "url,state"], QUICK)?;
     if existing.ok
         && let Ok(found) = serde_json::from_str::<serde_json::Value>(&existing.stdout)
         && found["state"] == "OPEN"
@@ -319,12 +353,12 @@ fn open_pr_with(gh: &str, cwd: &Path) -> Res<String> {
     {
         return Ok(url.to_string());
     }
-    let out = must(gh, &t.root, &["pr", "create", "--base", &t.base, "--head", &t.branch, "--title", &title, "--body", &body], QUICK)?;
+    let out = must(gh, root, &["pr", "create", "--base", base, "--head", branch, "--title", title, "--body", body], QUICK)?;
     Ok(out.lines().rev().find(|l| l.starts_with("http")).unwrap_or(&out).to_string())
 }
 
 /// Checks configured for the merge step: `git config --add bca.check '<command>'`, one per line.
-fn configured_checks(root: &Path) -> Vec<String> {
+pub(crate) fn configured_checks(root: &Path) -> Vec<String> {
     value(root, &["config", "--get-all", "bca.check"]).map(|v| v.lines().map(str::to_string).collect()).unwrap_or_default()
 }
 
@@ -873,6 +907,29 @@ esac
         let all: BTreeSet<String> = pr.feedback_keys().into_iter().collect();
         assert_eq!(pr.feedback("b", &all), None, "everything was sent");
         assert_eq!(open_pr_with(&gh, &wt.cwd).unwrap(), "https://github.com/o/r/pull/7", "an open one is reused");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_worktree_can_start_on_another_branch_and_a_bare_branch_gets_a_pull_request() {
+        let root = temp("place-on");
+        let proj = repo(&root);
+        git(&proj, &["branch", "bca/goal/x"]);
+        assert!(place_on(&proj, Some("missing"), Some("x"), "a").unwrap_err().contains("no branch missing"));
+        let wt = place_on(&proj, Some("bca/goal/x"), Some("x"), "api").unwrap().unwrap();
+        assert_eq!(wt.branch, "bca/x/api");
+        assert_eq!(info(&wt.cwd).unwrap().base.as_deref(), Some("bca/goal/x"), "rebase and merge go back to the run branch");
+        std::fs::write(wt.cwd.join("c.txt"), "three\n").unwrap();
+        commit(&wt.cwd, "Add c").unwrap();
+        merge(&wt.cwd, &[]).unwrap();
+        assert_eq!(git(&proj, &["show", "bca/goal/x:c.txt"]), "three");
+        let fake = root.join("fake");
+        std::fs::create_dir_all(&fake).unwrap();
+        let gh = fake_gh(&fake, true);
+        assert_eq!(open_pr_for_with(&gh, &proj, "bca/goal/x", "main", "Goal x", "body").unwrap(), "https://github.com/o/r/pull/7");
+        assert_eq!(git(&root.join("origin.git"), &["show", "bca/goal/x:c.txt"]), "three", "pushed to origin, never checked out");
+        let log = std::fs::read_to_string(fake.join("gh.log")).unwrap();
+        assert!(log.contains("pr create --base main --head bca/goal/x --title Goal x --body body"), "{log}");
     }
 
     #[test]

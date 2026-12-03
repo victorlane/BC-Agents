@@ -9,6 +9,7 @@ mod bots;
 mod changes;
 mod findprojects;
 mod freememory;
+mod goals;
 mod instance;
 mod keepawake;
 mod machines;

@@ -365,6 +365,53 @@ check "the item moved to in-progress with a comment" bash -c "grep -q '\"status\
 check "its first message waits with the item's text" bash -c "grep -q '^# Fix login' '$BCA_HOME'/sources/pending/claude*.txt"
 check "the link back is recorded" grep -q '"item": "t1"' "$BCA_HOME/sources/started.json"
 check "bca mcp remove" bash -c "'$BIN' mcp remove docs | grep -q 'Removed docs' && ! grep -q '\"docs\"' '$BCA_HOME/mcp.json'"
+echo "== Goals: bca goal new --no-review with a fake planner and a fake /goal agent"
+# From here on a fake claude answers the planner brief with plan.json, and each /goal with the file it names, a
+# transcript holding Claude Code's met goal_status entry, and the hooks of one turn.
+GREPO="$TMP/goalrepo"
+mkdir -p "$GREPO"
+git -C "$GREPO" init -q -b main
+echo hello > "$GREPO/README.md"
+G "$GREPO" add . && G "$GREPO" commit -qm start
+cat > "$TMP/goalplan.json" <<'JSON'
+{"subgoals":[
+ {"id":"one","title":"File one","condition":"create one.txt","check":"test -f one.txt"},
+ {"id":"two","title":"File two","condition":"create two.txt","check":"test -f one.txt && test -f two.txt","depends_on":["one"]}
+],"check":"test -f two.txt"}
+JSON
+cat > "$TMP/bin/claude" <<SH
+#!/bin/sh
+hook() { printf '%s' "\$2" | '$BIN' hook claude "\$1"; }
+hook SessionStart "{\"session_id\":\"s-\$BCA_ID\",\"source\":\"startup\"}"
+while IFS= read -r line; do
+  plan=\$(printf '%s' "\$line" | sed -n 's/^Write the plan as JSON to \(.*\) in exactly this shape:\$/\1/p')
+  if [ -n "\$plan" ]; then
+    hook UserPromptSubmit "{\"session_id\":\"s-\$BCA_ID\"}"; cp '$TMP/goalplan.json' "\$plan"; hook Stop "{\"session_id\":\"s-\$BCA_ID\"}"; continue
+  fi
+  file=\$(printf '%s' "\$line" | sed -n 's/^\/goal create \([a-z.]*\).*/\1/p')
+  if [ -n "\$file" ]; then
+    hook UserPromptSubmit "{\"session_id\":\"s-\$BCA_ID\"}"
+    echo done > "\$file"
+    t='$TMP'/"\$BCA_ID.jsonl"
+    echo '{"type":"attachment","attachment":{"type":"goal_status","met":false,"sentinel":true}}' >> "\$t"
+    echo '{"type":"attachment","attachment":{"type":"goal_status","met":true,"reason":"exists"}}' >> "\$t"
+    hook Stop "{\"session_id\":\"s-\$BCA_ID\",\"transcript_path\":\"\$t\"}"
+  fi
+done
+SH
+chmod +x "$TMP/bin/claude"
+GOAL_ID="$(cd "$GREPO" && "$BIN" goal new --no-review --parallel 2 'Make files one and two')"
+check "goal new prints the run id" test -n "$GOAL_ID"
+check "the run folder has state.json" test -f "$BCA_HOME/goal-runs/$GOAL_ID/state.json"
+goal_state() { python3 -c "import json;print(json.load(open('$BCA_HOME/goal-runs/$GOAL_ID/state.json'))['state'])"; }
+for _ in $(seq 1 150); do [ "$(goal_state)" = finished ] && break; sleep 0.2; done
+check "the goal finished" test "$(goal_state)" = finished
+GBRANCH="$(python3 -c "import json;print(json.load(open('$BCA_HOME/goal-runs/$GOAL_ID/state.json'))['run_branch'])")"
+check "the run branch has both sub-goals merged" bash -c "git -C '$GREPO' show '$GBRANCH:one.txt' >/dev/null && git -C '$GREPO' show '$GBRANCH:two.txt' >/dev/null"
+check "the project checkout stays on main" test "$(git -C "$GREPO" branch --show-current)" = main
+check "bca goal status lists it" bash -c "'$BIN' goal status | grep -q \"^$GOAL_ID	finished	2/2\""
+check "bca goal status shows the journal" bash -c "'$BIN' goal status '$GOAL_ID' | grep -q 'Final check passed'"
+check "bca goal retry refuses a done sub-goal" bash -c "'$BIN' goal retry '$GOAL_ID' one 2>&1 | grep -q 'only a blocked or skipped'"
 
 if [ "$fail" = 0 ]; then echo "SMOKE PASS"; else echo "SMOKE FAIL"; fi
 exit "$fail"
