@@ -53,6 +53,46 @@ impl GoalWatcher {
     }
 }
 
+/// A short name for a run to head its card with: [`name_of`] its goal.
+pub fn name(run: &Run) -> String {
+    name_of(&run.goal)
+}
+
+/// A short, readable name for a goal prompt: its first sentence, without a lead-in such as "You will" or "Please",
+/// capitalised and cut at a word near [`NAME_MAX`] characters. Prompts are written to an agent, often as one long
+/// run-on line, so the run's own title (the first 60 characters) reads as a fragment.
+pub fn name_of(goal: &str) -> String {
+    const LEAD_INS: [&str; 13] = [
+        "you will ", "you are going to ", "you should ", "please ", "i want you to ", "i'd like you to ", "can you ",
+        "could you ", "help me ", "your task is to ", "your job is to ", "the goal is to ", "goal: ",
+    ];
+    let mut first = goal.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+    loop {
+        let Some(lead) = LEAD_INS.iter().find(|p| first.get(..p.len()).is_some_and(|h| h.eq_ignore_ascii_case(p))) else { break };
+        first = first[lead.len()..].trim_start();
+    }
+    let sentence = [". ", "? ", "! ", ": ", "; "].iter().filter_map(|end| first.find(end)).min().map_or(first, |i| &first[..i]);
+    let text = sentence.trim().trim_end_matches(['.', '!', '?', ':', ';', ',']).trim();
+    if text.is_empty() {
+        return "Untitled goal".into();
+    }
+    let mut chars = text.chars();
+    let mut name: String = chars.next().map(|c| c.to_uppercase().collect::<String>()).unwrap_or_default();
+    name.extend(chars);
+    if name.chars().count() <= NAME_MAX {
+        return name;
+    }
+    let cut: String = name.chars().take(NAME_MAX).collect();
+    let cut = match cut.rfind(' ') {
+        Some(i) if i > NAME_MAX / 2 => &cut[..i],
+        _ => cut.as_str(),
+    };
+    format!("{}…", cut.trim_end_matches([',', ';', ':', '-', ' ']))
+}
+
+/// The longest [`name_of`] before it is cut (the ellipsis comes on top).
+pub const NAME_MAX: usize = 48;
+
 /// Every run, newest first.
 pub fn list(cfg: &Config) -> Vec<Run> {
     store::list(&cfg.home)
@@ -99,4 +139,24 @@ pub fn summary(run: &Run) -> String {
 /// Why sub-goal `sg` cannot run with the run's agent, or that only the evaluator will judge it.
 pub fn warning(run: &Run, sg: &SubGoal) -> Option<String> {
     run.cannot_run(sg).or_else(|| sg.item.check.is_none().then(|| "No check: trusted to the goal evaluator only.".to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_are_a_short_first_sentence_without_the_lead_in() {
+        assert_eq!(
+            name_of("You will find flights for two people following the given wishes and constraints. Use flywizz MCP."),
+            "Find flights for two people following the given…"
+        );
+        assert_eq!(name_of("please add dark mode to the settings page"), "Add dark mode to the settings page");
+        assert_eq!(name_of("\n\n  Ship the importer.\nMore detail"), "Ship the importer");
+        assert_eq!(name_of("Goal: make CI green; then release"), "Make CI green");
+        assert_eq!(name_of("   "), "Untitled goal");
+        let long = "x".repeat(80);
+        assert_eq!(name_of(&long).chars().count(), NAME_MAX + 1, "no space to cut at: a hard cut plus the ellipsis");
+        assert!(name_of(&"wörd ".repeat(20)).ends_with('…'), "multi-byte text is cut on a char boundary");
+    }
 }
