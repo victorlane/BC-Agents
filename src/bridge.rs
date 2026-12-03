@@ -1,6 +1,7 @@
-//! 给 BC Agents 外面的人用的两条命令：`bca status` 看每个对话在干什么，`bca tell` 往一个对话里发一句话。
-//! 项目经理（BC Agents 里常驻的那个 Claude）和 Grok Bot 这类能在本机跑命令的助手都靠它们跟 BC Agents 协作。
-//! 没设 BCA_HOME 时看的是桌面应用（`~/.bca/app`，tmux 服务 `bca-app`），不是旧的终端版。
+//! Two commands for those outside BC Agents: `bca status` shows what each conversation is doing, `bca tell` sends
+//! one a message. The project manager (the Claude that lives in BC Agents) and assistants that run commands on this
+//! Mac, like Grok Bot, work with BC Agents through them.
+//! Without BCA_HOME they look at the desktop app (`~/.bca/app`, tmux server `bca-app`), not the old terminal version.
 
 use crate::agent::{self, Res, now_secs, bca_home};
 use crate::status::{Status, format_age};
@@ -13,19 +14,20 @@ use std::path::Path;
 
 #[derive(Debug, Clone, Serialize, serde::Deserialize)]
 pub struct Row {
-    /// BC Agents 内部名（`claude-Workspace-3`），`tell` 用它最稳。
+    /// The BC Agents internal name (`claude-Workspace-3`); the surest one for `tell`.
     pub name: String,
     pub kind: String,
-    /// 显示名：用户起的名字，否则对话话题，否则内部名。
+    /// Display name: the one the user gave, else the conversation's topic, else the internal name.
     pub title: String,
     pub task: Option<String>,
     pub task_id: Option<String>,
     pub task_title: Option<String>,
     pub status: Status,
-    /// 进入当前状态的时刻（Unix 秒）。
+    /// When it entered its current status (Unix seconds).
     pub since: u64,
     pub last_message: Option<String>,
-    /// 它在等什么（问的问题、要批准的命令、回复的收尾那句）；不在等人时没有。
+    /// What it is waiting on (the question asked, the command to approve, the closing line of its reply); none when
+    /// it is not waiting for anyone.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waiting_for: Option<String>,
     pub cwd: String,
@@ -45,11 +47,11 @@ pub struct Row {
 /// the terminal workbench's conversations (`terminal_rows`), which `bca new` outside the app starts in `~/.bca`.
 static CHOSE_APP_HOME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// 没设 BCA_HOME 就指向桌面应用。只在单线程的命令行开头调用。
+/// Points at the desktop app when BCA_HOME is unset. Call only at the start of the single-threaded CLI.
 pub fn default_to_app() {
     if std::env::var_os("BCA_HOME").is_none_or(|v| v.is_empty()) {
         let home = std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".bca/app");
-        // SAFETY: 命令行在派发命令之前调用，那时只有主线程。
+        // SAFETY: the CLI calls this before dispatching a command, while only the main thread exists.
         unsafe {
             std::env::set_var("BCA_HOME", home);
             std::env::set_var("BCA_SOCKET", "bca-app");
@@ -108,7 +110,7 @@ fn terminal_part() -> TerminalPart {
     }
     let failed = |why: String| TerminalPart {
         rows: Vec::new(),
-        note: Some(crate::trf!("终端工作台的对话这次没列出来（{why}）；运行 bca ls 看。", "The terminal workbench's conversations could not be listed this time ({why}); run bca ls to see them.")),
+        note: Some(format!("The terminal workbench's conversations could not be listed this time ({why}); run bca ls to see them.")),
     };
     let exe = match std::env::current_exe() {
         Ok(exe) => exe,
@@ -122,12 +124,12 @@ fn terminal_part() -> TerminalPart {
         Err(e) => return failed(e.to_string()),
     };
     if out.timed_out() {
-        return failed(crate::trf!("{} 秒内没读完", "not read within {} s", TERMINAL_DEADLINE.as_secs()));
+        return failed(format!("not read within {} s", TERMINAL_DEADLINE.as_secs()));
     }
     if !out.status.is_some_and(|s| s.success()) || out.stdout_truncated {
         let err = String::from_utf8_lossy(&out.stderr);
         let first = err.lines().next().unwrap_or("").trim().trim_start_matches("bca: ");
-        return failed(if first.is_empty() { crate::lang::tr("出错了", "it failed").to_string() } else { first.to_string() });
+        return failed(if first.is_empty() { "it failed".to_string() } else { first.to_string() });
     }
     let report = match serde_json::from_slice::<TerminalReport>(&out.stdout) {
         Ok(report) => report,
@@ -137,11 +139,7 @@ fn terminal_part() -> TerminalPart {
         return failed(error);
     }
     let unreadable = report.unreadable;
-    let note = (unreadable > 0).then(|| crate::trf!(
-        "{} 里有 {unreadable} 条对话记录读不了；bca ls 会说明原因。",
-        "{unreadable} conversation record(s) in {} could not be read; bca ls says why.",
-        home.join("agents").display()
-    ));
+    let note = (unreadable > 0).then(|| format!("{unreadable} conversation record(s) in {} could not be read; bca ls says why.", home.join("agents").display()));
     TerminalPart { rows: report.rows, note }
 }
 
@@ -155,10 +153,7 @@ pub fn status_text_with_terminal(app: &[Row], terminal: &TerminalPart, now: u64)
     if terminal.rows.is_empty() && terminal.note.is_none() {
         return status_text(app, now);
     }
-    let mut section = crate::lang::tr(
-        "终端工作台里的对话（bca new 开的；运行 bca 打开它）：",
-        "In the terminal workbench (started with bca new; run bca to open it):",
-    ).to_string();
+    let mut section = "In the terminal workbench (started with bca new; run bca to open it):".to_string();
     if !terminal.rows.is_empty() {
         section.push('\n');
         section.push_str(&status_text(&terminal.rows, now));
@@ -258,13 +253,13 @@ fn codex_startup_prompt(screen: &str) -> bool {
             .iter().any(|text| screen.contains(text))
 }
 
-const GROUPS: [(Status, &str, &str); 6] = [
-    (Status::NeedsApproval, "等你批准", "Needs approval"),
-    (Status::NeedsReply, "等你回复", "Needs reply"),
-    (Status::Running, "在干活", "Working"),
-    (Status::Starting, "启动中", "Starting"),
-    (Status::Idle, "空闲", "Idle"),
-    (Status::Exited, "已结束", "Ended"),
+const GROUPS: [(Status, &str); 6] = [
+    (Status::NeedsApproval, "Needs approval"),
+    (Status::NeedsReply, "Needs reply"),
+    (Status::Running, "Working"),
+    (Status::Starting, "Starting"),
+    (Status::Idle, "Idle"),
+    (Status::Exited, "Ended"),
 ];
 
 fn one_line(text: &str, max: usize) -> String {
@@ -272,29 +267,28 @@ fn one_line(text: &str, max: usize) -> String {
     if flat.chars().count() <= max { flat } else { format!("{}…", flat.chars().take(max).collect::<String>()) }
 }
 
-/// 按急迫程度分组，组里等得最久的在前。
+/// Grouped by urgency; within a group, the one waiting longest comes first.
 pub fn status_text(rows: &[Row], now: u64) -> String {
     if rows.is_empty() {
-        return crate::lang::tr("BC Agents 里没有对话。", "No conversations in BC Agents.").to_string();
+        return "No conversations in BC Agents.".to_string();
     }
     let mut out = String::new();
-    for (status, zh, en) in GROUPS {
-        let heading = crate::lang::tr(zh, en);
+    for (status, heading) in GROUPS {
         let mut group: Vec<&Row> = rows.iter().filter(|r| r.status == status).collect();
         if group.is_empty() {
             continue;
         }
         group.sort_by_key(|r| r.since);
-        out.push_str(&crate::trf!("{heading}（{}）\n", "{heading} ({})\n", group.len()));
+        out.push_str(&format!("{heading} ({})\n", group.len()));
         for r in group {
-            let task = r.task.as_deref().map(|t| crate::trf!("  任务「{t}」", "  task \"{t}\"")).unwrap_or_default();
+            let task = r.task.as_deref().map(|t| format!("  task \"{t}\"")).unwrap_or_default();
             let memory = r.memory.map(|m| format!("  {}", crate::memory::format_bytes(m.bytes))).unwrap_or_default();
             out.push_str(&format!("  {}{}  {}  {}{memory}  [{}]\n", r.title, task, r.kind, format_age(now.saturating_sub(r.since)), r.name));
             if let Some(what) = r.waiting_for.as_deref() {
-                out.push_str(&crate::trf!("    在等：{}\n", "    Waiting on: {}\n", one_line(what, 140)));
+                out.push_str(&format!("    Waiting on: {}\n", one_line(what, 140)));
             }
             if let Some(last) = r.last_message.as_deref().filter(|l| !l.trim().is_empty()) {
-                out.push_str(&crate::trf!("    最后一句：{}\n", "    Last said: {}\n", one_line(last, 140)));
+                out.push_str(&format!("    Last said: {}\n", one_line(last, 140)));
             }
         }
     }
@@ -315,7 +309,8 @@ fn apply_memory(rows: &mut [Row], procs: &crate::memory::Procs) {
     }
 }
 
-/// 内部名完全一样的优先；否则显示名或任务名里含这几个字（不分大小写），只能有一个。
+/// An exact internal name wins; otherwise the one conversation whose display or task name contains the words
+/// (case-insensitive).
 pub fn resolve<'a>(rows: &'a [Row], query: &str) -> Res<&'a Row> {
     if let Some(r) = rows.iter().find(|r| r.name == query) {
         return Ok(r);
@@ -327,39 +322,37 @@ pub fn resolve<'a>(rows: &'a [Row], query: &str) -> Res<&'a Row> {
         .collect();
     match hits.as_slice() {
         [one] => Ok(one),
-        [] => Err(crate::trf!("没有叫「{query}」的对话。bca status 看全部。", "No conversation called \"{query}\". bca status lists them all.")),
-        many => Err(crate::trf!(
-            "「{query}」对上了 {} 个对话，用方括号里的名字指定：{}",
-            "\"{query}\" matches {} conversations; name one by what is in brackets: {}",
-            many.len(),
-            many.iter().map(|r| format!("{}[{}]", r.title, r.name)).collect::<Vec<_>>().join(crate::lang::tr("、", ", "))
-        )),
+        [] => Err(format!("No conversation called \"{query}\". bca status lists them all.")),
+        many => Err(format!("\"{query}\" matches {} conversations; name one by what is in brackets: {}", many.len(),
+            many.iter().map(|r| format!("{}[{}]", r.title, r.name)).collect::<Vec<_>>().join(", "))),
     }
 }
 
-/// 只往停着的对话里发：在干活的会被插话，等批准的会把这句话当成对批准框的回答。
+/// Only send to a stopped conversation: a working one would be interrupted, and one waiting for approval would take
+/// the message as its answer to the approval prompt.
 pub fn can_tell(r: &Row) -> Res<()> {
     match r.status {
         Status::Idle | Status::NeedsReply => Ok(()),
-        Status::Running => Err(crate::trf!("「{}」还在干活，等它停下再发，不然会插进它手上的事。", "\"{}\" is still working; send when it stops, or it would cut into what it is doing.", r.title)),
-        Status::NeedsApproval => Err(crate::trf!("「{}」在等 用户 批准，先处理批准再发。", "\"{}\" is waiting for the user's approval; deal with that first.", r.title)),
-        Status::Starting => Err(crate::trf!("「{}」还在启动，稍后再发。", "\"{}\" is still starting; send it later.", r.title)),
-        Status::Exited => Err(crate::trf!("「{}」已经结束了。", "\"{}\" has ended.", r.title)),
+        Status::Running => Err(format!("\"{}\" is still working; send when it stops, or it would cut into what it is doing.", r.title)),
+        Status::NeedsApproval => Err(format!("\"{}\" is waiting for the user's approval; deal with that first.", r.title)),
+        Status::Starting => Err(format!("\"{}\" is still starting; send it later.", r.title)),
+        Status::Exited => Err(format!("\"{}\" has ended.", r.title)),
     }
 }
 
 pub fn message(from: Option<&str>, text: &str) -> String {
     match from {
-        Some(f) => crate::trf!("（{f}转来）{text}", "(from {f}) {text}"),
+        Some(f) => format!("(from {f}) {text}"),
         None => text.to_string(),
     }
 }
 
-/// 用括号粘贴把整段话放进输入框（多行也不会提前提交），再按回车。
+/// Puts the whole message in the input box with a bracketed paste (so several lines do not submit early), then
+/// presses Enter.
 pub fn send(tmux: &Tmux, pane: &str, text: &str) -> Res<()> {
     let buffer = format!("bca-tell-{}", pane.trim_start_matches('%'));
     tmux.paste(pane, &buffer, text)?;
-    // 粘贴和回车贴得太近时，有的输入框还没收完粘贴就收到回车。
+    // With Enter too close behind the paste, some input boxes get Enter before they have taken the whole paste.
     std::thread::sleep(std::time::Duration::from_millis(300));
     tmux.run(["send-keys", "-t", pane, "Enter"]).map(|_| ())
 }
@@ -379,7 +372,7 @@ pub fn cmd_status(args: &[String]) -> Res<()> {
             let host = crate::memory::Host::read();
             if host.pressure == crate::memory::Pressure::Normal { text } else { format!("{text}\n\n{}", host.summary()) }
         }
-        Some(other) => return Err(crate::trf!("bca status 不认识 {other:?}；可以加 --json", "bca status does not know {other:?}; it takes --json")),
+        Some(other) => return Err(format!("bca status does not know {other:?}; it takes --json")),
     };
     crate::commands::write_report(|out| writeln!(out, "{report}"))
 }
@@ -402,13 +395,13 @@ pub fn cmd_tell(args: &[String]) -> Res<()> {
         } else if a == "--id" {
             id = Some(iter.next().ok_or("--id needs a message id")?.clone());
         } else if a == "--from" {
-            from = Some(iter.next().ok_or_else(|| crate::lang::tr("--from 后面要写是谁", "--from needs a name"))?.clone());
+            from = Some(iter.next().ok_or("--from needs a name")?.clone());
         } else {
             rest.push(a.clone());
         }
     }
     let (Some(target), true) = (rest.first(), rest.len() > 1) else {
-        return Err(crate::lang::tr("用法: bca tell <对话名或话题里的几个字> [--from 谁] <要说的话>", "usage: bca tell <conversation name or words from its topic> [--from who] <message>").to_string());
+        return Err("usage: bca tell <conversation name or words from its topic> [--from who] <message>".to_string());
     };
     let text = rest[1..].join(" ");
     let rows = rows();
@@ -430,9 +423,9 @@ pub fn cmd_tell(args: &[String]) -> Res<()> {
         return Ok(());
     }
     can_tell(row)?;
-    let pane = row.pane.as_deref().ok_or_else(|| crate::trf!("「{}」没有终端窗格", "\"{}\" has no terminal pane", row.title))?;
+    let pane = row.pane.as_deref().ok_or_else(|| format!("\"{}\" has no terminal pane", row.title))?;
     send(&Tmux::from_env(), pane, &message(from.as_deref(), &text))?;
-    println!("{}", crate::trf!("已发给「{}」[{}]", "Sent to \"{}\" [{}]", row.title, row.name));
+    println!("Sent to \"{}\" [{}]", row.title, row.name);
     Ok(())
 }
 
@@ -464,12 +457,12 @@ fn await_delivery(input: &crate::inbox::Input, seconds: u64) -> crate::inbox::In
 
 fn delivery_report(row: &Row, input: &crate::inbox::Input) -> String {
     use crate::inbox::Phase;
-    let who = format!("「{}」[{}]", row.title, row.name);
+    let who = format!("\"{}\" [{}]", row.title, row.name);
     match input.phase {
-        Phase::Written | Phase::Received => crate::trf!("已送进{who}", "Delivered to {who}"),
-        Phase::Queued | Phase::Delivering => crate::trf!("已排队，{who}输入框空出来、BC Agents 桌面版开着时送进去（编号 {}，bca inbox {} {} 查）", "Queued; it goes into {who} when its input box is free and the BC Agents app is open (id {}, check with bca inbox {} {})", input.id, input.agent, input.id),
-        Phase::Cancelled => crate::trf!("没送进{who}：{}", "Not delivered to {who}: {}", input.reason.as_deref().unwrap_or(crate::lang::tr("已取消", "cancelled"))),
-        Phase::Unknown => crate::trf!("不确定是否送进{who}：{}。去那个对话看一眼，别重发", "Not sure it reached {who}: {}. Look at that conversation before sending again", input.reason.as_deref().unwrap_or(crate::lang::tr("送的过程被打断", "delivery was interrupted"))),
+        Phase::Written | Phase::Received => format!("Delivered to {who}"),
+        Phase::Queued | Phase::Delivering => format!("Queued; it goes into {who} when its input box is free and the BC Agents app is open (id {}, check with bca inbox {} {})", input.id, input.agent, input.id),
+        Phase::Cancelled => format!("Not delivered to {who}: {}", input.reason.as_deref().unwrap_or("cancelled")),
+        Phase::Unknown => format!("Not sure it reached {who}: {}. Look at that conversation before sending again", input.reason.as_deref().unwrap_or("delivery was interrupted")),
     }
 }
 
@@ -497,7 +490,7 @@ fn asks_dir() -> Res<std::path::PathBuf> {
 
 fn ask_files(id: &str) -> Res<(std::path::PathBuf, std::path::PathBuf)> {
     if !id.starts_with("ask-") || !id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-') {
-        return Err(crate::trf!("不是提问编号：{id}", "Not a question id: {id}"));
+        return Err(format!("Not a question id: {id}"));
     }
     let dir = asks_dir()?;
     Ok((dir.join(format!("{id}.json")), dir.join(format!("{id}.reply"))))
@@ -508,7 +501,7 @@ fn self_command() -> String {
 }
 
 fn question_text(asker_title: &str, id: &str, question: &str) -> String {
-    crate::trf!("（{asker_title}问你，编号 {id}）{question}\n\n答完运行 {} reply {id} \"你的答复\"，答复会直接回到它那里。", "({asker_title} asks you, id {id}) {question}\n\nWhen you have the answer, run {} reply {id} \"your answer\"; it goes straight back to the one who asked.", self_command())
+    format!("({asker_title} asks you, id {id}) {question}\n\nWhen you have the answer, run {} reply {id} \"your answer\"; it goes straight back to the one who asked.", self_command())
 }
 
 /// `bca ask`: put a question to another conversation and wait for its `bca reply`.
@@ -518,24 +511,24 @@ pub fn cmd_ask(args: &[String]) -> Res<()> {
     let mut iter = args.iter();
     while let Some(a) = iter.next() {
         if a == "--wait" {
-            wait = iter.next().and_then(|v| v.parse().ok()).ok_or_else(|| crate::lang::tr("--wait 后面写秒数", "--wait needs seconds"))?;
+            wait = iter.next().and_then(|v| v.parse().ok()).ok_or("--wait needs seconds")?;
         } else {
             rest.push(a.clone());
         }
     }
     let (Some(target), true) = (rest.first(), rest.len() > 1) else {
-        return Err(crate::lang::tr("用法: bca ask <对话> [--wait 秒] <问题>", "usage: bca ask <conversation> [--wait seconds] <question>").into());
+        return Err("usage: bca ask <conversation> [--wait seconds] <question>".into());
     };
     let question = rest[1..].join(" ");
     let rows = rows();
     let row = resolve(&rows, target)?;
     let asker = std::env::var("BCA_ID").ok().filter(|n| !n.is_empty());
     if asker.as_deref() == Some(row.name.as_str()) {
-        return Err(crate::lang::tr("不能问自己", "cannot ask yourself").into());
+        return Err("cannot ask yourself".into());
     }
     let asker_title = asker.as_deref()
-        .map(|n| rows.iter().find(|r| r.name == n && r.title != n).map_or(n.to_string(), |r| format!("{n}（{}）", r.title)))
-        .unwrap_or_else(|| crate::lang::tr("BC Agents 外的程序", "a program outside BC Agents").into());
+        .map(|n| rows.iter().find(|r| r.name == n && r.title != n).map_or(n.to_string(), |r| format!("{n} ({})", r.title)))
+        .unwrap_or_else(|| "a program outside BC Agents".into());
     let id = new_id("ask");
     let (record, reply) = ask_files(&id)?;
     // Held until this process ends: while it is held, `bca reply` knows someone may still take the answer.
@@ -563,7 +556,7 @@ pub fn cmd_ask(args: &[String]) -> Res<()> {
             }
             // Released before printing, so a reader slow to drain this output never holds up `bca reply`.
             drop(waiting);
-            let text = crate::trf!("「{}」回复：\n{answer}", "\"{}\" replied:\n{answer}", row.title);
+            let text = format!("\"{}\" replied:\n{answer}", row.title);
             let mut out = std::io::stdout().lock();
             let printed = writeln!(out, "{text}").and_then(|()| out.flush());
             drop(out);
@@ -574,9 +567,9 @@ pub fn cmd_ask(args: &[String]) -> Res<()> {
     }
     drop(waiting);
     if ask.asker.is_some() {
-        println!("{}", crate::trf!("「{}」还没回（编号 {id}）。它回复后会自动送进你这个对话，不用守着。", "\"{}\" has not answered yet (id {id}). Its answer will come into this conversation by itself; no need to wait.", row.title));
+        println!("\"{}\" has not answered yet (id {id}). Its answer will come into this conversation by itself; no need to wait.", row.title);
     } else {
-        println!("{}", crate::trf!("「{}」还没回（编号 {id}）。回复后存在 {}", "\"{}\" has not answered yet (id {id}). The answer will be saved in {}", row.title, reply.display()));
+        println!("\"{}\" has not answered yet (id {id}). The answer will be saved in {}", row.title, reply.display());
     }
     Ok(())
 }
@@ -584,22 +577,21 @@ pub fn cmd_ask(args: &[String]) -> Res<()> {
 /// What a late answer says in the asking conversation. An answer too long for the queue is already saved whole in
 /// the reply file, so the message points there instead.
 fn late_answer(ask: &Ask, answer: &str, reply: &Path) -> String {
-    let full = crate::trf!("（{}回复你之前的提问「{}」）{answer}", "({} answers your question \"{}\") {answer}", ask.target_title, ask.question);
+    let full = format!("({} answers your question \"{}\") {answer}", ask.target_title, ask.question);
     if full.len() <= crate::inbox::MAX_TEXT { return full; }
-    crate::trf!("（{}回复你之前的提问「{}」）答复太长，全文在 {}，先读完再处理。", "({} answers your question \"{}\") The answer is long; the full text is in {}. Read it first.",
-        ask.target_title, ask.question, reply.display())
+    format!("({} answers your question \"{}\") The answer is long; the full text is in {}. Read it first.", ask.target_title, ask.question, reply.display())
 }
 
 /// The asker claimed the answer but could not print it (its output was closed): `bca reply` already counts it
 /// as taken, so the asker itself queues it into its conversation, as a late answer would be; outside BC Agents it
 /// stays saved in the reply file.
 fn hand_on_unprinted(ask: &Ask, answer: &str, reply: &Path, error: std::io::Error) -> Res<()> {
-    let saved = crate::trf!("答复没能输出（{error}），存在 {}", "Could not print the answer ({error}); it is saved in {}", reply.display());
+    let saved = format!("Could not print the answer ({error}); it is saved in {}", reply.display());
     let Some(asker) = ask.asker.as_deref() else { return Err(saved) };
     let rows = rows();
     let row = rows.iter().find(|r| r.name == asker).ok_or_else(|| saved.clone())?;
     let input = enqueue_to(row, &late_answer(ask, answer, reply)).map_err(|e| format!("{saved}; {e}"))?;
-    Err(crate::trf!("答复没能输出（{error}），已排队送进这个对话（编号 {}）", "Could not print the answer ({error}); it is queued into this conversation (id {})", input.id))
+    Err(format!("Could not print the answer ({error}); it is queued into this conversation (id {})", input.id))
 }
 
 /// Put the answer in place whole: written to a temp file, then linked in, so a reader never sees half of it and
@@ -614,7 +606,7 @@ fn write_reply(id: &str, reply: &Path, answer: &str) -> Res<()> {
     let _ = std::fs::remove_file(&tmp);
     match linked {
         Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(crate::trf!("编号 {id} 已经回复过了", "Question {id} was already answered")),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(format!("Question {id} was already answered")),
         Err(e) => Err(e.to_string()),
     }
 }
@@ -635,24 +627,24 @@ fn asker_took(reply: &Path) -> Res<bool> {
 /// `bca reply`: answer a `bca ask`. A waiting asker gets it at once; otherwise it is queued to the asker.
 pub fn cmd_reply(args: &[String]) -> Res<()> {
     let (Some(id), true) = (args.first(), args.len() > 1) else {
-        return Err(crate::lang::tr("用法: bca reply <提问编号> <答复>", "usage: bca reply <question id> <answer>").into());
+        return Err("usage: bca reply <question id> <answer>".into());
     };
     let answer = args[1..].join(" ");
-    if answer.trim().is_empty() { return Err(crate::lang::tr("答复是空的", "the answer is empty").into()); }
+    if answer.trim().is_empty() { return Err("the answer is empty".into()); }
     let (record, reply) = ask_files(id)?;
-    let ask: Ask = serde_json::from_str(&std::fs::read_to_string(&record).map_err(|_| crate::trf!("没有编号 {id} 的提问", "No question with id {id}"))?)
+    let ask: Ask = serde_json::from_str(&std::fs::read_to_string(&record).map_err(|_| format!("No question with id {id}"))?)
         .map_err(|e| e.to_string())?;
     write_reply(id, &reply, &answer)?;
     if asker_took(&reply)? {
-        println!("{}", crate::trf!("已回给{}（它正在等）", "Answered {} (it is waiting)", ask.asker_title));
+        println!("Answered {} (it is waiting)", ask.asker_title);
         return Ok(());
     }
     let Some(asker) = ask.asker.as_deref() else {
-        println!("{}", crate::lang::tr("已存下答复；提问的程序已经不在等了", "Answer saved; the program that asked is no longer waiting"));
+        println!("Answer saved; the program that asked is no longer waiting");
         return Ok(());
     };
     let rows = rows();
-    let row = rows.iter().find(|r| r.name == asker).ok_or_else(|| crate::trf!("提问的对话 {asker} 已经不在了；答复存在 {}", "The conversation that asked, {asker}, is gone; the answer is saved in {}", reply.display()))?;
+    let row = rows.iter().find(|r| r.name == asker).ok_or_else(|| format!("The conversation that asked, {asker}, is gone; the answer is saved in {}", reply.display()))?;
     let input = enqueue_to(row, &late_answer(&ask, &answer, &reply))?;
     println!("{}", delivery_report(row, &await_delivery(&input, 20)));
     Ok(())
@@ -661,15 +653,15 @@ pub fn cmd_reply(args: &[String]) -> Res<()> {
 /// `bca read`: the last lines another conversation shows, so an agent never has to open it on screen.
 pub fn cmd_read(args: &[String]) -> Res<()> {
     let (Some(target), true) = (args.first(), args.len() <= 2) else {
-        return Err(crate::lang::tr("用法: bca read <对话> [行数]", "usage: bca read <conversation> [lines]").into());
+        return Err("usage: bca read <conversation> [lines]".into());
     };
-    let lines: u32 = match args.get(1) { Some(n) => n.parse().map_err(|_| crate::lang::tr("行数要是数字", "lines must be a number"))?, None => 80 };
+    let lines: u32 = match args.get(1) { Some(n) => n.parse().map_err(|_| "lines must be a number")?, None => 80 };
     let rows = rows();
     let row = resolve(&rows, target)?;
-    let pane = row.pane.as_deref().ok_or_else(|| crate::trf!("「{}」没有终端窗格", "\"{}\" has no terminal pane", row.title))?;
+    let pane = row.pane.as_deref().ok_or_else(|| format!("\"{}\" has no terminal pane", row.title))?;
     let start = format!("-{}", lines.clamp(1, 2000));
     let screen = Tmux::from_env().run(["capture-pane", "-J", "-p", "-S", &start, "-t", pane])?;
-    println!("「{}」[{}] {}\n{}", row.title, row.name, row.status.label(), screen.trim_end());
+    println!("\"{}\" [{}] {}\n{}", row.title, row.name, row.status.label(), screen.trim_end());
     Ok(())
 }
 
@@ -734,36 +726,37 @@ mod tests {
     #[test]
     fn task_identity_and_automatic_titles_survive_the_remote_list() {
         let mut rows = [
-            row("a", "自动话题", None, Status::NeedsReply, 1, None),
-            row("b", "第二个Agent", None, Status::Running, 2, None),
-            row("c", "另一个话题", None, Status::Idle, 3, None),
-            row("loose", "独立会话", None, Status::Idle, 4, None),
+            row("a", "Auto topic", None, Status::NeedsReply, 1, None),
+            row("b", "Second agent", None, Status::Running, 2, None),
+            row("c", "Another topic", None, Status::Idle, 3, None),
+            row("loose", "Standalone session", None, Status::Idle, 4, None),
         ];
         apply_tasks(&mut rows, &serde_json::json!({"tasks": [
-            {"id": "t1", "name": "自动任务", "auto_name": true, "agents": ["missing", "a", "b"]},
-            {"id": "t2", "name": "自动话题", "auto_name": false, "agents": ["c"]},
+            {"id": "t1", "name": "Auto task", "auto_name": true, "agents": ["missing", "a", "b"]},
+            {"id": "t2", "name": "Auto topic", "auto_name": false, "agents": ["c"]},
         ]}));
         let json = serde_json::to_value(&rows).unwrap();
         assert_eq!(json[0]["task_id"], "t1");
         assert_eq!(json[1]["task_id"], "t1");
-        assert_eq!(json[0]["task_title"], "自动话题");
-        assert_eq!(json[1]["task_title"], "自动话题");
+        assert_eq!(json[0]["task_title"], "Auto topic");
+        assert_eq!(json[1]["task_title"], "Auto topic");
         assert!(json[0]["task"].is_null());
         assert_eq!(json[2]["task_id"], "t2");
-        assert_eq!(json[2]["task"], "自动话题");
+        assert_eq!(json[2]["task"], "Auto topic");
         assert!(json[3]["task_id"].is_null());
     }
 
     #[test]
     fn status_groups_by_urgency_oldest_first() {
         let rows = [
-            row("c-1", "相册云同步", Some("游戏"), Status::Running, 900, None),
-            row("c-2", "股市", None, Status::NeedsReply, 500, Some("看完了，\n结论是  跌")),
-            Row { waiting_for: Some("Bash：npm publish".into()), ..row("c-3", "Kimi 接入", None, Status::NeedsApproval, 990, None) },
-            row("c-4", "旧的", None, Status::NeedsReply, 100, None),
+            row("c-1", "Photo cloud sync", Some("game"), Status::Running, 900, None),
+            row("c-2", "Stocks", None, Status::NeedsReply, 500, Some("Done reading,\nthe verdict is  down")),
+            Row { waiting_for: Some("Bash: npm publish".into()), ..row("c-3", "Kimi setup", None, Status::NeedsApproval, 990, None) },
+            row("c-4", "Old one", None, Status::NeedsReply, 100, None),
         ];
         let text = status_text(&rows, 1000);
-        let order: Vec<&str> = ["等你批准（1）", "Kimi 接入", "在等：Bash：npm publish", "等你回复（2）", "旧的", "股市", "最后一句：看完了， 结论是 跌", "在干活（1）", "相册云同步  任务「游戏」"]
+        let order: Vec<&str> = ["Needs approval (1)", "Kimi setup", "Waiting on: Bash: npm publish", "Needs reply (2)", "Old one", "Stocks",
+            "Last said: Done reading, the verdict is down", "Working (1)", "Photo cloud sync  task \"game\""]
             .into_iter()
             .collect();
         let mut at = 0;
@@ -776,9 +769,9 @@ mod tests {
     #[test]
     fn status_shows_each_live_conversation_s_memory() {
         let mut rows = [
-            Row { pane_pid: Some(10), ..row("c-1", "大的", None, Status::NeedsReply, 900, None) },
-            Row { pane_pid: Some(20), ..row("c-2", "走了", None, Status::Exited, 500, None) },
-            Row { pane_pid: Some(30), ..row("c-3", "没量到", None, Status::Running, 990, None) },
+            Row { pane_pid: Some(10), ..row("c-1", "Big one", None, Status::NeedsReply, 900, None) },
+            Row { pane_pid: Some(20), ..row("c-2", "Gone", None, Status::Exited, 500, None) },
+            Row { pane_pid: Some(30), ..row("c-3", "Unmeasured", None, Status::Running, 990, None) },
         ];
         // The agent (10) with an MCP server (11) and a browser under it (12); 20 is another, 30 is gone.
         let procs = crate::memory::Procs::parse("10 1 1048576 0.0\n11 10 524288 0.5\n12 11 0 0.5\n20 1 9 0.0\n");
@@ -791,8 +784,8 @@ mod tests {
         assert_eq!(rows[2].memory, None);
         rows[0].memory = Some(crate::memory::Usage { bytes: 1536 << 20, processes: 3, cpu: 1.0 });
         let text = status_text(&rows, 1000);
-        assert!(text.contains("大的  claude  1分  1.5 GB  [c-1]"), "{text}");
-        assert!(text.contains("没量到  claude  刚刚  [c-3]"), "{text}");
+        assert!(text.contains("Big one  claude  1m  1.5 GB  [c-1]"), "{text}");
+        assert!(text.contains("Unmeasured  claude  just now  [c-3]"), "{text}");
         let json = serde_json::to_value(&rows).unwrap();
         assert_eq!(json[0]["memory"]["bytes"], 1536u64 << 20);
         assert_eq!(json[0]["memory"]["processes"], 3);
@@ -804,7 +797,7 @@ mod tests {
     #[test]
     fn the_terminal_workbench_s_memory_comes_through_its_report() {
         let usage = crate::memory::Usage { bytes: 600 << 20, processes: 2, cpu: 0.0 };
-        let report = TerminalReport { rows: vec![Row { memory: Some(usage), ..row("t-1", "终端里的", None, Status::NeedsReply, 900, None) }], unreadable: 0, error: None };
+        let report = TerminalReport { rows: vec![Row { memory: Some(usage), ..row("t-1", "In the terminal", None, Status::NeedsReply, 900, None) }], unreadable: 0, error: None };
         let back: TerminalReport = serde_json::from_str(&serde_json::to_string(&report).unwrap()).unwrap();
         assert_eq!(back.rows[0].memory, Some(usage));
         // A report without the field (an older CLI) still reads, with no figure.
@@ -815,22 +808,22 @@ mod tests {
         }).unwrap();
         assert_eq!(older.memory, None);
         let text = status_text_with_terminal(&[], &TerminalPart { rows: back.rows, note: None }, 1000);
-        assert!(text.contains("终端里的  claude  1分  600 MB  [t-1]"), "{text}");
+        assert!(text.contains("In the terminal  claude  1m  600 MB  [t-1]"), "{text}");
     }
 
     #[test]
     fn resolve_by_exact_name_then_unique_words() {
         let rows = [
-            row("claude-W", "相册云端同步", None, Status::Idle, 0, None),
-            row("claude-W-2", "股市暴跌", Some("运营"), Status::Idle, 0, None),
-            row("codex-W", "股市日报", None, Status::Idle, 0, None),
+            row("claude-W", "Photo cloud sync", None, Status::Idle, 0, None),
+            row("claude-W-2", "Stock crash", Some("operations"), Status::Idle, 0, None),
+            row("codex-W", "Stock daily", None, Status::Idle, 0, None),
         ];
         assert_eq!(resolve(&rows, "claude-W").unwrap().name, "claude-W");
-        assert_eq!(resolve(&rows, "相册").unwrap().name, "claude-W");
-        assert_eq!(resolve(&rows, "运营").unwrap().name, "claude-W-2");
-        let many = resolve(&rows, "股市").unwrap_err();
-        assert!(many.contains("2 个") && many.contains("[claude-W-2]") && many.contains("[codex-W]"), "{many}");
-        assert!(resolve(&rows, "没有").is_err());
+        assert_eq!(resolve(&rows, "photo").unwrap().name, "claude-W");
+        assert_eq!(resolve(&rows, "operations").unwrap().name, "claude-W-2");
+        let many = resolve(&rows, "stock").unwrap_err();
+        assert!(many.contains("matches 2 conversations") && many.contains("[claude-W-2]") && many.contains("[codex-W]"), "{many}");
+        assert!(resolve(&rows, "nothing").is_err());
     }
 
     #[test]
@@ -845,29 +838,29 @@ mod tests {
 
     #[test]
     fn a_relayed_message_says_who_sent_it() {
-        assert_eq!(message(Some("项目经理"), "接着做云同步"), "（项目经理转来）接着做云同步");
-        assert_eq!(message(None, "接着做"), "接着做");
+        assert_eq!(message(Some("project manager"), "carry on with the sync"), "(from project manager) carry on with the sync");
+        assert_eq!(message(None, "carry on"), "carry on");
     }
 
     #[test]
     fn status_shows_the_terminal_workbench_s_conversations_under_their_own_heading() {
-        let app = [row("claude-app", "应用里的", None, Status::Idle, 900, None)];
+        let app = [row("claude-app", "In the app", None, Status::Idle, 900, None)];
         let part = |rows: &[Row], note: Option<&str>| TerminalPart { rows: rows.to_vec(), note: note.map(Into::into) };
-        let terminal = [row("codex-x", "终端里的", None, Status::Starting, 990, None)];
+        let terminal = [row("codex-x", "In the terminal", None, Status::Starting, 990, None)];
         assert_eq!(status_text_with_terminal(&app, &part(&[], None), 1000), status_text(&app, 1000));
         let only = status_text_with_terminal(&[], &part(&terminal, None), 1000);
-        assert!(only.starts_with("终端工作台里的对话") && only.contains("[codex-x]") && !only.contains("没有对话"), "{only}");
+        assert!(only.starts_with("In the terminal workbench") && only.contains("[codex-x]") && !only.contains("No conversations"), "{only}");
         let both = status_text_with_terminal(&app, &part(&terminal, None), 1000);
-        let (first, second) = both.split_once("\n\n终端工作台里的对话").expect(&both);
+        let (first, second) = both.split_once("\n\nIn the terminal workbench").expect(&both);
         assert!(first.contains("[claude-app]") && !first.contains("codex-x"), "{both}");
         assert!(second.contains("[codex-x]"), "{both}");
         // A list that could not be read is said so, never shown as "no conversations" alone.
-        let unread = status_text_with_terminal(&[], &part(&[], Some("没列出来")), 1000);
-        assert!(unread.starts_with("终端工作台里的对话") && unread.ends_with("\n  没列出来") && !unread.contains("没有对话"), "{unread}");
-        let unread = status_text_with_terminal(&app, &part(&[], Some("没列出来")), 1000);
-        assert!(unread.starts_with(&status_text(&app, 1000)) && unread.ends_with("\n  没列出来"), "{unread}");
-        let partial = status_text_with_terminal(&[], &part(&terminal, Some("1 条读不了")), 1000);
-        assert!(partial.contains("[codex-x]") && partial.ends_with("1 条读不了"), "{partial}");
+        let unread = status_text_with_terminal(&[], &part(&[], Some("not listed")), 1000);
+        assert!(unread.starts_with("In the terminal workbench") && unread.ends_with("\n  not listed") && !unread.contains("No conversations"), "{unread}");
+        let unread = status_text_with_terminal(&app, &part(&[], Some("not listed")), 1000);
+        assert!(unread.starts_with(&status_text(&app, 1000)) && unread.ends_with("\n  not listed"), "{unread}");
+        let partial = status_text_with_terminal(&[], &part(&terminal, Some("1 unreadable")), 1000);
+        assert!(partial.contains("[codex-x]") && partial.ends_with("1 unreadable"), "{partial}");
         let parsed: Vec<Row> = serde_json::from_str(&serde_json::to_string(&terminal).unwrap()).unwrap();
         assert_eq!(parsed[0].name, "codex-x", "status --json reads back as rows");
     }

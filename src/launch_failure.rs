@@ -117,43 +117,40 @@ pub fn classify_with(agent: &Agent, status: Option<i32>, screen: &str, users: &[
     if not_found {
         let command = spec.and_then(|s| s.install_command).map(str::to_string);
         let how = if command.is_some() {
-            crate::lang::tr("在终端里运行下面的命令装好", "Install it by running the command below in a terminal")
+            "Install it by running the command below in a terminal"
         } else {
-            crate::lang::tr("按安装说明装好", "Install it as its install guide says")
+            "Install it as its install guide says"
         };
         return LaunchFailure {
             reason: Reason::NotFound,
-            message: crate::trf!("没找到 {program} 命令，{label} 可能还没装。{how}，再点「重试」。", "The {program} command was not found; {label} may not be installed. {how}, then click \"Retry\"."),
+            message: format!("The {program} command was not found; {label} may not be installed. {how}, then click \"Retry\"."),
             command, install_url, output,
         };
     }
     if LOGIN_WORDS.iter().any(|w| text.contains(w)) {
         let command = spec.and_then(|s| s.login_command).map(str::to_string);
         let how = if command.is_some() {
-            crate::lang::tr("在终端里运行下面的命令登录", "Log in by running the command below in a terminal")
+            "Log in by running the command below in a terminal"
         } else {
-            crate::lang::tr("按它的提示登录", "Log in as it asks")
+            "Log in as it asks"
         };
         return LaunchFailure {
             reason: Reason::Login,
-            message: crate::trf!("{label} 好像还没登录。{how}，再点「重试」。", "{label} does not seem to be logged in. {how}, then click \"Retry\"."),
+            message: format!("{label} does not seem to be logged in. {how}, then click \"Retry\"."),
             command, install_url, output,
         };
     }
     if let Some(version) = node_version(&output) {
         return LaunchFailure {
             reason: Reason::Node,
-            message: crate::trf!(
-                "{label} 在 Node.js {version} 上出错退出了，常见原因是 Node.js 版本太旧。升级 Node.js 后再点「重试」。",
-                "{label} failed and exited on Node.js {version}; usually that Node.js is too old. Upgrade Node.js, then click \"Retry\".",
-            ),
+            message: format!("{label} failed and exited on Node.js {version}; usually that Node.js is too old. Upgrade Node.js, then click \"Retry\"."),
             command: None, install_url, output,
         };
     }
-    let code = status.map(|c| crate::trf!("（退出码 {c}）", " (exit code {c})")).unwrap_or_default();
+    let code = status.map(|c| format!(" (exit code {c})")).unwrap_or_default();
     LaunchFailure {
         reason: Reason::Other,
-        message: crate::trf!("{label} 启动后马上退出了{code}。下面是它最后的输出。", "{label} exited right after starting{code}. Its last output is below."),
+        message: format!("{label} exited right after starting{code}. Its last output is below."),
         command: None, install_url, output,
     }
 }
@@ -208,12 +205,12 @@ mod tests {
             let f = classify(&agent(Kind::Claude, "claude", Status::Starting), Some(127), screen);
             assert_eq!(f.reason, Reason::NotFound, "{screen}");
             assert_eq!(f.command.as_deref(), Some(if cfg!(windows) { "irm https://claude.ai/install.ps1 | iex" } else { "curl -fsSL https://claude.ai/install.sh | bash" }));
-            assert!(f.message.contains("没找到 claude 命令"), "{}", f.message);
+            assert!(f.message.contains("The claude command was not found"), "{}", f.message);
             assert_eq!(f.output, [screen]);
         }
         let kimi = classify(&agent(Kind::Kimi, "kimi", Status::Starting), Some(127), "");
         assert_eq!((kimi.reason, kimi.command), (Reason::NotFound, None));
-        assert!(kimi.message.contains("按安装说明") && kimi.install_url.is_some());
+        assert!(kimi.message.contains("as its install guide says") && kimi.install_url.is_some());
         let qwen = classify(&agent(Kind::Qwen, "qwen", Status::Starting), Some(1), "Error: No such file or directory (os error 2)");
         assert_eq!(qwen.reason, Reason::NotFound);
     }
@@ -224,7 +221,7 @@ mod tests {
         assert_eq!((f.reason, f.command.as_deref()), (Reason::Login, Some("codex login")));
         let pi = classify(&agent(Kind::Pi, "pi", Status::Starting), Some(1), "401 Unauthorized");
         assert_eq!((pi.reason, pi.command), (Reason::Login, None));
-        assert!(pi.message.contains("按它的提示登录"));
+        assert!(pi.message.contains("Log in as it asks"));
     }
 
     #[test]
@@ -233,7 +230,7 @@ mod tests {
         let screen = "ReferenceError: File is not defined\n    at __require2 (file:///x.js:18:50)\n\nNode.js v18.20.8\n\nPane is dead (status 1, Sun Nov 23 10:00:00 2026)\n";
         let f = classify(&agent(Kind::Other, "gemini", Status::Starting), Some(1), screen);
         assert_eq!(f.reason, Reason::Node);
-        assert!(f.message.starts_with("Gemini CLI 在 Node.js v18.20.8 上"), "{}", f.message);
+        assert!(f.message.starts_with("Gemini CLI failed and exited on Node.js v18.20.8"), "{}", f.message);
         assert_eq!(f.output.last().map(String::as_str), Some("Node.js v18.20.8"));
     }
 
@@ -241,17 +238,17 @@ mod tests {
     fn plain_and_user_agents_are_named_and_pointed_at_their_install_page() {
         let aider = classify(&agent(Kind::Other, "aider", Status::Starting), Some(127), "zsh:1: command not found: aider");
         assert_eq!(aider.reason, Reason::NotFound);
-        assert!(aider.message.contains("没找到 aider 命令，Aider"), "{}", aider.message);
+        assert!(aider.message.contains("The aider command was not found; Aider"), "{}", aider.message);
         assert_eq!(aider.command.as_deref(), Some("python -m pip install aider-install && aider-install"));
         let user = crate::user_agents::UserAgent {
             id: "mybot".into(), label: "My Bot".into(), command: "/opt/mybot/run".into(), args: vec![],
             install_url: Some("https://example.com/mybot".into()),
         };
         let f = classify_with(&agent(Kind::Other, "mybot", Status::Starting), Some(127), "", std::slice::from_ref(&user));
-        assert!(f.message.contains("没找到 /opt/mybot/run 命令，My Bot"), "{}", f.message);
+        assert!(f.message.contains("The /opt/mybot/run command was not found; My Bot"), "{}", f.message);
         assert_eq!((f.command, f.install_url.as_deref()), (None, Some("https://example.com/mybot")));
         let bare = classify_with(&agent(Kind::Other, "mybot", Status::Starting), Some(2), "boom", &[]);
-        assert!(bare.message.starts_with("mybot 启动后马上退出了（退出码 2）"), "{}", bare.message);
+        assert!(bare.message.starts_with("mybot exited right after starting (exit code 2)"), "{}", bare.message);
         assert_eq!(bare.install_url, None);
     }
 
@@ -260,7 +257,7 @@ mod tests {
         let screen = (1..=12).map(|i| format!("line {i}")).collect::<Vec<_>>().join("\n") + "\n\n";
         let f = classify(&agent(Kind::Claude, "claude", Status::Starting), Some(3), &screen);
         assert_eq!(f.reason, Reason::Other);
-        assert_eq!(f.message, "Claude 启动后马上退出了（退出码 3）。下面是它最后的输出。");
+        assert_eq!(f.message, "Claude exited right after starting (exit code 3). Its last output is below.");
         assert_eq!(f.output.len(), TAIL);
         assert_eq!(f.output.last().map(String::as_str), Some("line 12"));
     }

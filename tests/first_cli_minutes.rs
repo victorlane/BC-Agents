@@ -120,20 +120,20 @@ fn the_preflight_follows_what_the_launch_would_run() {
     let bin_path = bin.to_str().unwrap();
 
     let err = new("review-agent", "bin", &[]);
-    assert!(!err.contains("没找到") && started(), "a relative PATH entry is the project's: {err}");
+    assert!(!err.contains("was not found") && started(), "a relative PATH entry is the project's: {err}");
     let _ = fs::remove_file(root.join("tmux-calls"));
     let err = new("qwen", bin_path, &[("BCA_QWEN_BIN", "qwen-private")]);
-    assert!(!err.contains("没找到") && started(), "BCA_QWEN_BIN as a command name: {err}");
+    assert!(!err.contains("was not found") && started(), "BCA_QWEN_BIN as a command name: {err}");
     let _ = fs::remove_file(root.join("tmux-calls"));
 
     // An explicit override wins outright: missing, it is not replaced by the plain `qwen` the launcher would not run.
     executable(&bin.join("qwen"), "#!/bin/sh\n");
     let err = new("qwen", bin_path, &[("BCA_QWEN_BIN", "qwen-gone")]);
-    assert!(err.contains("qwen-gone") && err.contains("没有开新对话"), "{err}");
+    assert!(err.contains("qwen-gone") && err.contains("o conversation was started"), "{err}");
     assert!(!started(), "a missing BCA_QWEN_BIN started something");
 
     let err = new("stepfun", bin_path, &[("BCA_STEPFUN_RUNTIME", root.join("no-runtime/cli.js").to_str().unwrap())]);
-    assert!(err.contains("StepFun") && err.contains("integrations/stepfun/README.md") && err.contains("没有开新对话"), "{err}");
+    assert!(err.contains("StepFun") && err.contains("integrations/stepfun/README.md") && err.contains("o conversation was started"), "{err}");
     assert!(!started(), "StepFun without its runtime started something");
     let err = new("codex", bin_path, &[("NPM_CONFIG_PREFIX", "/usr/bca-no-such-prefix")]);
     assert!(err.contains("npm install -g --prefix ~/.npm-global @openai/codex"), "{err}");
@@ -229,7 +229,7 @@ fn the_pane_gets_the_path_that_was_checked() {
         // From a shell without old-bin, old-agent is not there for the new pane: refused before anything is made.
         let out = new("old-agent", &new_bin);
         let err = String::from_utf8_lossy(&out.stderr).into_owned();
-        if out.status.success() || !err.contains("old-agent") || !err.contains("没有开新对话") {
+        if out.status.success() || !err.contains("old-agent") || !err.contains("o conversation was started") {
             return Err(format!("only on the server's PATH, yet: {err}"));
         }
         // A command on the caller's PATH runs with exactly that PATH.

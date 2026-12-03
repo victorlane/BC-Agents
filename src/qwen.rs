@@ -74,10 +74,7 @@ pub fn run(args: &[String]) -> Res<()> {
     // The key is for this subscription endpoint; never send it to a URL supplied through extra arguments.
     if args.iter().any(|a| ["--openai-api-key", "--openai-base-url", "--auth-type"].iter()
         .any(|flag| a == flag || a.starts_with(&format!("{flag}=")))) {
-        return Err(crate::lang::tr(
-            "Qwen 入口固定使用百炼 Token Plan，不能用额外参数替换鉴权或接口地址",
-            "The Qwen entry always uses the Bailian Token Plan; extra arguments cannot replace its authentication or endpoint",
-        ).into());
+        return Err("The Qwen entry always uses the Bailian Token Plan; extra arguments cannot replace its authentication or endpoint".into());
     }
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
     let env_key_missing = std::env::var_os("DASHSCOPE_API_KEY").is_none_or(|key| key.is_empty());
@@ -130,7 +127,7 @@ fn execute(mut cmd: Command) -> Res<()> {
     #[cfg(not(unix))]
     {
         let status = cmd.status().map_err(|e| e.to_string())?;
-        if status.success() { Ok(()) } else { Err(crate::trf!("Qwen Code 退出: {status}", "Qwen Code exited: {status}")) }
+        if status.success() { Ok(()) } else { Err(format!("Qwen Code exited: {status}")) }
     }
 }
 

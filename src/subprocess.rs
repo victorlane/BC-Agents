@@ -1,5 +1,5 @@
-//! 带时限跑一个子进程：stdout 和 stderr 同时读（谁都不会因为管道写满而卡住），超时就杀掉并回收，
-//! 输出超过上限时照样读完丢掉，并把截断如实报告给调用方。
+//! Runs a child process with a time limit: stdout and stderr are read together (neither blocks on a full pipe), a
+//! timeout kills and reaps it, and output past the cap is still read and discarded, with the truncation reported.
 
 use std::io::{self, Read};
 use std::process::{Child, Command, ExitStatus, Stdio};

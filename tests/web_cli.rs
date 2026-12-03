@@ -16,7 +16,7 @@ fn web_help_is_reachable_without_starting_any_browser() {
     let result = bca().args(["web", "help"]).output().unwrap();
     assert!(result.status.success());
     let text = String::from_utf8(result.stdout).unwrap();
-    assert!(text.contains("无界面网页任务池"));
+    assert!(text.contains("headless web task pool"));
     assert!(text.contains("request --control"));
     let root = bca().arg("help").output().unwrap();
     let text = String::from_utf8(root.stdout).unwrap();

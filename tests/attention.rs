@@ -1,6 +1,7 @@
-//! 「在等你」靠的就是这些：Claude Code 和 Codex 的每个该让对话进列表的事件（要批准、提问、做完了）都把它放进去，
-//! 人回应或 Agent 接着干活后又把它拿出来。`bca hook` 作为子进程跑，喂各家真实的 hook JSON。
-//! 需要 tmux 的那一条用独立 socket 和临时 BCA_HOME，不碰用户的 tmux。
+//! What "waiting for you" rests on: every Claude Code and Codex event that should put a conversation on the list
+//! (an approval, a question, a finished turn) puts it there, and the person answering or the agent working on takes
+//! it off again. `bca hook` runs as a subprocess, fed each agent's real hook JSON.
+//! The one that needs tmux uses its own socket and a temporary BCA_HOME, never the user's tmux.
 
 use std::fs;
 use std::io::Write;
@@ -85,13 +86,13 @@ fn claude_approval_enters_the_list_and_leaves_once_approved_or_answered() {
     write_agent(&home, "c", "claude", "running", "%1");
     let run = |event: &str, extra: &str| after(&home, "claude", "c", event, &claude(event, extra));
     assert_eq!(run("PreToolUse", BASH_PUSH), working());
-    assert_eq!(run("PermissionRequest", r#","tool_name":"Bash","tool_input":{"command":"git push origin main"},"permission_suggestions":[]"#), waiting("needs_approval", "Bash：git push origin main"));
+    assert_eq!(run("PermissionRequest", r#","tool_name":"Bash","tool_input":{"command":"git push origin main"},"permission_suggestions":[]"#), waiting("needs_approval", "Bash: git push origin main"));
     // Approved: the command runs and reports back.
     assert_eq!(run("PostToolUse", &format!("{BASH_PUSH},\"tool_response\":{{\"stdout\":\"ok\"}}")), working());
     // Asked again and the user typed instead of approving.
     run("PermissionRequest", r#","tool_name":"Edit","tool_input":{"file_path":"/tmp/app/config.toml","old_string":"a","new_string":"b"}"#);
-    assert_eq!(read_agent(&home, "c")["waiting_for"], "Edit：config.toml");
-    assert_eq!(run("UserPromptSubmit", r#","prompt":"不要改这个"#), working());
+    assert_eq!(read_agent(&home, "c")["waiting_for"], "Edit: config.toml");
+    assert_eq!(run("UserPromptSubmit", r#","prompt":"do not change this"#), working());
 }
 
 #[test]
@@ -99,18 +100,18 @@ fn claude_question_and_finished_turn_enter_the_list_and_leave_on_reply() {
     let home = temp_home("claude-reply");
     write_agent(&home, "c", "claude", "running", "%1");
     let run = |event: &str, extra: &str| after(&home, "claude", "c", event, &claude(event, extra));
-    let question = r#","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"用 Postgres 还是 SQLite？","header":"数据库","options":[{"label":"Postgres"},{"label":"SQLite"}],"multiSelect":false}]},"tool_use_id":"toolu_q""#;
-    assert_eq!(run("PreToolUse", question), waiting("needs_reply", "用 Postgres 还是 SQLite？"));
+    let question = r#","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Postgres or SQLite?","header":"Database","options":[{"label":"Postgres"},{"label":"SQLite"}],"multiSelect":false}]},"tool_use_id":"toolu_q""#;
+    assert_eq!(run("PreToolUse", question), waiting("needs_reply", "Postgres or SQLite?"));
     // Claude puts the question tool through its permission prompt as well: still a question, not an approval.
-    assert_eq!(run("PermissionRequest", question), waiting("needs_reply", "用 Postgres 还是 SQLite？"));
+    assert_eq!(run("PermissionRequest", question), waiting("needs_reply", "Postgres or SQLite?"));
     assert_eq!(run("PostToolUse", question), working());
     assert_eq!(
-        run("Stop", r#","stop_hook_active":false,"last_assistant_message":"改好了，测试都过了。\n\n要我现在提交吗？""#),
-        waiting("needs_reply", "要我现在提交吗？")
+        run("Stop", r#","stop_hook_active":false,"last_assistant_message":"Fixed, and the tests pass.\n\nShall I commit now?""#),
+        waiting("needs_reply", "Shall I commit now?")
     );
-    assert_eq!(read_agent(&home, "c")["last_message"], "改好了，测试都过了。\n\n要我现在提交吗？");
-    assert_eq!(run("UserPromptSubmit", r#","prompt":"提交吧"#), working());
-    assert_eq!(run("Stop", r#","stop_hook_active":false,"last_assistant_message":"已提交。""#), waiting("needs_reply", "已提交。"));
+    assert_eq!(read_agent(&home, "c")["last_message"], "Fixed, and the tests pass.\n\nShall I commit now?");
+    assert_eq!(run("UserPromptSubmit", r#","prompt":"go ahead and commit"#), working());
+    assert_eq!(run("Stop", r#","stop_hook_active":false,"last_assistant_message":"Committed.""#), waiting("needs_reply", "Committed."));
     // Woken by a background job without a prompt: its own tool starting means it works again.
     assert_eq!(run("PreToolUse", r#","tool_name":"Bash","tool_input":{"command":"ls"}"#), working());
 }
@@ -122,7 +123,7 @@ fn claude_sub_agent_approval_is_not_lost() {
     let run = |event: &str, extra: &str| after(&home, "claude", "c", event, &claude(event, extra));
     let sub = r#","agent_id":"a80d08fb6413ebdaf","agent_type":"general-purpose""#;
     assert_eq!(run("PreToolUse", &format!("{BASH_PUSH}{sub}")), working());
-    assert_eq!(run("PermissionRequest", &format!("{BASH_PUSH}{sub}")), waiting("needs_approval", "Bash：git push origin main"));
+    assert_eq!(run("PermissionRequest", &format!("{BASH_PUSH}{sub}")), waiting("needs_approval", "Bash: git push origin main"));
     // Another sub-agent's tool finishing meanwhile does not hide it.
     assert_eq!(run("PostToolUse", r#","tool_name":"Read","tool_input":{"file_path":"/tmp/a"},"agent_id":"other""#).0, "needs_approval");
     assert_eq!(run("PostToolUse", &format!("{BASH_PUSH}{sub}")), working());
@@ -134,25 +135,25 @@ fn codex_approval_question_and_finish_enter_and_leave_the_list() {
     let home = temp_home("codex");
     write_agent(&home, "x", "codex", "idle", "%1");
     let run = |event: &str, extra: &str| after(&home, "codex", "x", event, &codex(event, extra));
-    assert_eq!(run("UserPromptSubmit", r#","prompt":"发布一下"#), working());
+    assert_eq!(run("UserPromptSubmit", r#","prompt":"publish it"#), working());
     let push = r#","tool_name":"Bash","tool_input":{"command":"git push"},"tool_use_id":"call_1""#;
-    assert_eq!(run("PermissionRequest", push), waiting("needs_approval", "Bash：git push"));
+    assert_eq!(run("PermissionRequest", push), waiting("needs_approval", "Bash: git push"));
     assert_eq!(run("PostToolUse", &format!("{push},\"tool_response\":\"done\"")), working());
     // The older shell tool form: the command as an argument list.
     let shell = r#","tool_name":"shell","tool_input":{"command":["bash","-lc","npm publish"]}"#;
-    assert_eq!(run("PermissionRequest", shell), waiting("needs_approval", "shell：bash -lc npm publish"));
+    assert_eq!(run("PermissionRequest", shell), waiting("needs_approval", "shell: bash -lc npm publish"));
     assert_eq!(run("PostToolUse", shell), working());
     assert_eq!(
-        run("Stop", r#","stop_hook_active":false,"last_assistant_message":"发布好了。\n\n要不要顺便打个 tag？""#),
-        waiting("needs_reply", "要不要顺便打个 tag？")
+        run("Stop", r#","stop_hook_active":false,"last_assistant_message":"Published.\n\nShall I tag it as well?""#),
+        waiting("needs_reply", "Shall I tag it as well?")
     );
-    assert_eq!(run("UserPromptSubmit", r#","prompt":"打吧"#), working());
+    assert_eq!(run("UserPromptSubmit", r#","prompt":"tag it"#), working());
     // Esc: the turn ends without Stop; it waits for the user all the same.
     assert_eq!(run("Interrupt", ""), ("needs_reply".to_string(), None));
-    assert_eq!(run("UserPromptSubmit", r#","prompt":"继续"#), working());
+    assert_eq!(run("UserPromptSubmit", r#","prompt":"continue"#), working());
     // A Codex sub-agent's approval.
     let sub = r#","tool_name":"Bash","tool_input":{"command":"rm -rf build"},"agent_id":"agent-2","agent_type":"worker""#;
-    assert_eq!(run("PermissionRequest", sub), waiting("needs_approval", "Bash：rm -rf build"));
+    assert_eq!(run("PermissionRequest", sub), waiting("needs_approval", "Bash: rm -rf build"));
     assert_eq!(run("PostToolUse", sub), working());
     assert_eq!(run("SessionEnd", r#","reason":"exit""#), ("exited".to_string(), None));
 }
@@ -162,8 +163,8 @@ fn codex_parallel_command_finishing_after_the_request_keeps_the_approval() {
     let home = temp_home("codex-parallel");
     write_agent(&home, "x", "codex", "running", "%1");
     let run = |event: &str, extra: &str| after(&home, "codex", "x", event, &codex(event, extra));
-    assert_eq!(run("PermissionRequest", r#","tool_name":"Bash","tool_input":{"command":"git push"}"#), waiting("needs_approval", "Bash：git push"));
-    assert_eq!(run("PostToolUse", r#","tool_name":"Bash","tool_input":{"command":"git status"}"#), waiting("needs_approval", "Bash：git push"));
+    assert_eq!(run("PermissionRequest", r#","tool_name":"Bash","tool_input":{"command":"git push"}"#), waiting("needs_approval", "Bash: git push"));
+    assert_eq!(run("PostToolUse", r#","tool_name":"Bash","tool_input":{"command":"git status"}"#), waiting("needs_approval", "Bash: git push"));
     assert_eq!(run("PostToolUse", r#","tool_name":"Bash","tool_input":{"command":"git push"}"#), working());
 }
 
@@ -184,7 +185,7 @@ fn simultaneous_hooks_never_lose_the_approval() {
             assert!(child.wait_with_output().unwrap().status.success());
         }
         let a = read_agent(&home, "a");
-        assert_eq!((a["status"].as_str(), a["waiting_for"].as_str()), (Some("needs_approval"), Some("WebFetch：https://example.com/x")), "{kind}");
+        assert_eq!((a["status"].as_str(), a["waiting_for"].as_str()), (Some("needs_approval"), Some("WebFetch: https://example.com/x")), "{kind}");
     }
 }
 
@@ -219,11 +220,11 @@ fn a_waiting_conversation_is_still_waiting_after_a_restart() {
             let rows: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
             (rows[0]["status"].as_str().unwrap().to_string(), rows[0]["waiting_for"].as_str().map(str::to_string))
         };
-        assert_eq!(status(), waiting("needs_approval", "Bash：git push origin main"));
+        assert_eq!(status(), waiting("needs_approval", "Bash: git push origin main"));
         hook(&home, "claude", "c", "PostToolUse", &claude("PostToolUse", BASH_PUSH));
         assert_eq!(status(), working());
-        hook(&home, "claude", "c", "Stop", &claude("Stop", r#","last_assistant_message":"推好了。""#));
-        assert_eq!(status(), waiting("needs_reply", "推好了。"));
+        hook(&home, "claude", "c", "Stop", &claude("Stop", r#","last_assistant_message":"Pushed.""#));
+        assert_eq!(status(), waiting("needs_reply", "Pushed."));
         // The pane gone (agent quit while the app was closed): no longer waiting, offered for resume instead.
         Command::new(&tmux).args(["-L", &socket, "kill-pane", "-t", &pane]).output().unwrap();
         assert_eq!(status(), ("exited".to_string(), None));

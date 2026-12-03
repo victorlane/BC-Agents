@@ -101,14 +101,10 @@ impl Layout {
         let named = self.root.file_name().is_some_and(|n| n == "runtime")
             && self.root.parent().and_then(Path::file_name).is_some_and(|n| n == ".bca");
         if !named {
-            return Err(crate::trf!("{} 不是 BC Agents 的运行时目录（~/.bca/runtime）", "{} is not BC Agents' runtime folder (~/.bca/runtime)", self.root.display()));
+            return Err(format!("{} is not BC Agents' runtime folder (~/.bca/runtime)", self.root.display()));
         }
         match fs::symlink_metadata(&self.root) {
-            Ok(m) if !m.file_type().is_dir() => Err(crate::trf!(
-                "{} 是链接或文件，不是 BC Agents 建的目录；没有动它",
-                "{} is a link or a file, not the folder BC Agents made; it was left alone",
-                self.root.display()
-            )),
+            Ok(m) if !m.file_type().is_dir() => Err(format!("{} is a link or a file, not the folder BC Agents made; it was left alone", self.root.display())),
             _ => Ok(()),
         }
     }
@@ -117,11 +113,11 @@ impl Layout {
     fn lock(&self) -> Result<fs::File, String> {
         let path = self.lock_path();
         if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir).map_err(|e| crate::trf!("创建 {} 失败：{e}", "Creating {} failed: {e}", dir.display()))?;
+            fs::create_dir_all(dir).map_err(|e| format!("Creating {} failed: {e}", dir.display()))?;
         }
         let file = fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path)
-            .map_err(|e| crate::trf!("打开 {} 失败：{e}", "Opening {} failed: {e}", path.display()))?;
-        file.lock().map_err(|e| crate::trf!("锁 {} 失败：{e}", "Locking {} failed: {e}", path.display()))?;
+            .map_err(|e| format!("Opening {} failed: {e}", path.display()))?;
+        file.lock().map_err(|e| format!("Locking {} failed: {e}", path.display()))?;
         Ok(file)
     }
 }
@@ -216,23 +212,13 @@ impl Failure {
     /// One message in the CLI's language, ending with the nodejs.org page.
     pub fn message(&self) -> String {
         let what = match self {
-            Failure::Offline(detail) => crate::trf!(
-                "没连上 nodejs.org（{detail}）。联网后再试一次。",
-                "Could not reach nodejs.org ({detail}). Try again once you are online."
-            ),
-            Failure::Checksum { file, expected, actual } => crate::trf!(
-                "下载的 {file} 和 nodejs.org 公布的 SHA-256 不符（应为 {expected}，实为 {actual}），已删除，什么也没装。",
-                "The downloaded {file} does not match the SHA-256 nodejs.org publishes (expected {expected}, got {actual}); it was deleted and nothing was installed."
-            ),
-            Failure::DiskFull => crate::trf!(
-                "磁盘空间不够：BC Agents 的 Node.js 需要约 {} MB。清出空间后再试。",
-                "Not enough disk space: BC Agents' Node.js needs about {} MB. Free some space and try again.",
-                MIN_FREE / (1024 * 1024)
-            ),
-            Failure::Unsupported => crate::lang::tr("BC Agents 只在 Mac 上下载自己的 Node.js。", "BC Agents downloads its own Node.js only on a Mac.").to_string(),
-            Failure::Other(detail) => crate::trf!("没装好 Node.js：{detail}", "Node.js was not installed: {detail}"),
+            Failure::Offline(detail) => format!("Could not reach nodejs.org ({detail}). Try again once you are online."),
+            Failure::Checksum { file, expected, actual } => format!("The downloaded {file} does not match the SHA-256 nodejs.org publishes (expected {expected}, got {actual}); it was deleted and nothing was installed."),
+            Failure::DiskFull => format!("Not enough disk space: BC Agents' Node.js needs about {} MB. Free some space and try again.", MIN_FREE / (1024 * 1024)),
+            Failure::Unsupported => "BC Agents downloads its own Node.js only on a Mac.".to_string(),
+            Failure::Other(detail) => format!("Node.js was not installed: {detail}"),
         };
-        crate::trf!("{what}\n也可以自己从 {} 安装 Node.js。", "{what}\nYou can also install Node.js yourself from {}.", DOWNLOAD_PAGE)
+        format!("{what}\nYou can also install Node.js yourself from {}.", DOWNLOAD_PAGE)
     }
 }
 
@@ -409,7 +395,7 @@ fn fetch_text(opts: &Options, url: &str) -> Result<String, Failure> {
 /// The newest LTS for `opts.platform`, asked of nodejs.org now.
 pub fn resolve_latest(opts: &Options) -> Result<String, Failure> {
     let index = fetch_text(opts, &format!("{}/index.json", opts.checksums.base))?;
-    latest_lts(&index, opts.platform).ok_or_else(|| Failure::Other(crate::lang::tr("nodejs.org 的版本列表里没有适合这台 Mac 的 LTS 版本", "nodejs.org's release list has no LTS build for this Mac").into()))
+    latest_lts(&index, opts.platform).ok_or_else(|| Failure::Other("nodejs.org's release list has no LTS build for this Mac".into()))
 }
 
 /// A folder deleted when dropped, unless kept: what a failed install leaves behind is removed.
@@ -439,7 +425,7 @@ pub fn entries_inside(listing: &str, stem: &str) -> Result<(), String> {
             && !entry.split('/').any(|part| part == "..")
             && (entry.trim_end_matches('/') == stem || entry.starts_with(&format!("{stem}/")));
         if !inside {
-            return Err(crate::trf!("下载的压缩包里有 {stem}/ 以外的条目：{entry}", "The download has an entry outside {stem}/: {entry}"));
+            return Err(format!("The download has an entry outside {stem}/: {entry}"));
         }
     }
     Ok(())
@@ -480,17 +466,14 @@ fn install_version(layout: &Layout, opts: &Options, version: &str) -> Result<(),
         let release = format!("{}/{version}", opts.source.base);
         // The checksum comes from nodejs.org, even when a mirror serves the tarball.
         let shasums = fetch_text(opts, &format!("{}/{version}/SHASUMS256.txt", opts.checksums.base)).map_err(|f| match f {
-            Failure::Offline(detail) if opts.checksums != opts.source => Failure::Offline(crate::trf!(
-                "校验值只从 nodejs.org 取，不用镜像的：{detail}",
-                "the checksum is only taken from nodejs.org, never from the mirror: {detail}"
-            )),
+            Failure::Offline(detail) if opts.checksums != opts.source => Failure::Offline(format!("the checksum is only taken from nodejs.org, never from the mirror: {detail}")),
             other => other,
         })?;
         let expected = expected_sha(&shasums, &file)
-            .ok_or_else(|| Failure::Other(crate::trf!("SHASUMS256.txt 里没有 {file}", "SHASUMS256.txt does not list {file}")))?;
+            .ok_or_else(|| Failure::Other(format!("SHASUMS256.txt does not list {file}")))?;
         let tarball = scratch.0.join(&file);
         if opts.progress {
-            eprintln!("{}", crate::trf!("正在下载 Node.js {version}（{}）…", "Downloading Node.js {version} ({})…", opts.platform.dist));
+            eprintln!("Downloading Node.js {version} ({})…", opts.platform.dist);
         }
         download(opts, &format!("{release}/{file}"), &tarball)?;
         let actual = sha256_file(&tarball).map_err(|e| io_failure("sha256", e))?;
@@ -521,19 +504,12 @@ fn install_version(layout: &Layout, opts: &Options, version: &str) -> Result<(),
         let top = unpacked.join(&stem);
         let node = top.join("bin/node");
         if !node_inside(&top, &node) {
-            return Err(Failure::Other(crate::trf!(
-                "下载里的 {stem}/bin/node 不是这个目录里的普通文件，没有运行它",
-                "{stem}/bin/node in the download is not a regular file inside its folder; it was not run"
-            )));
+            return Err(Failure::Other(format!("{stem}/bin/node in the download is not a regular file inside its folder; it was not run")));
         }
         let says = crate::platform::command(&node).arg("--version").stdin(Stdio::null()).stderr(Stdio::null()).output().ok();
         let said = says.filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
         if said.as_deref() != Some(version) {
-            return Err(Failure::Other(crate::trf!(
-                "解开的 {stem}/bin/node 不能运行或版本不对（{}）",
-                "{stem}/bin/node from the download does not run or is not that version ({})",
-                said.unwrap_or_default()
-            )));
+            return Err(Failure::Other(format!("{stem}/bin/node from the download does not run or is not that version ({})", said.unwrap_or_default())));
         }
         fs::rename(&top, &target).map_err(|e| io_failure("rename", e))?;
         drop(scratch);
@@ -618,7 +594,7 @@ pub fn remove(layout: &Layout) -> Result<Option<String>, String> {
     let version = layout.version();
     // The link first, so nothing finds a half-removed Node.
     if fs::symlink_metadata(layout.node_link()).is_ok_and(|m| m.file_type().is_symlink()) {
-        fs::remove_file(layout.node_link()).map_err(|e| crate::trf!("删不掉 {}：{e}", "Cannot remove {}: {e}", layout.node_link().display()))?;
+        fs::remove_file(layout.node_link()).map_err(|e| format!("Cannot remove {}: {e}", layout.node_link().display()))?;
     }
     for entry in fs::read_dir(&layout.root).map_err(|e| e.to_string())?.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -628,7 +604,7 @@ pub fn remove(layout: &Layout) -> Result<Option<String>, String> {
         let path = entry.path();
         let kind = fs::symlink_metadata(&path).map(|m| m.file_type()).map_err(|e| e.to_string())?;
         let gone = if kind.is_dir() { fs::remove_dir_all(&path) } else { fs::remove_file(&path) };
-        gone.map_err(|e| crate::trf!("删不掉 {}：{e}", "Cannot remove {}: {e}", path.display()))?;
+        gone.map_err(|e| format!("Cannot remove {}: {e}", path.display()))?;
     }
     let _ = fs::remove_dir(&layout.root);
     Ok(version)
@@ -663,15 +639,8 @@ pub fn install_line(command: &str, path: &str, user_home: &str, bca_bin: &str, s
     }
 }
 
-pub const USAGE: &str = "用法: bca node install|update|remove|status [--json]
-  没有 Node.js 的 Mac 上，BC Agents 自己下载一份官方 Node.js（nodejs.org 最新的 LTS 版，校验 SHA-256），
-  放在 ~/.bca/runtime，用它把 npm 类 Agent 装进 ~/.bca/runtime/npm-global。不用 sudo，不改系统、
-  Homebrew 或你的 npm 设置；你自己装的 Node 和 Agent 总是优先。
-  install  没装就下载（装好后不再联网）     update  换成最新的 LTS 版，已装的 Agent 保留
-  remove   删掉 BC Agents 的 Node 和用它装的 Agent     status  看装了哪个版本
-  下载慢时可设 BCA_NODE_MIRROR=https://…（同样的目录结构）：只从镜像下载压缩包，校验值仍从 nodejs.org 取。";
 
-pub const USAGE_EN: &str = "usage: bca node install|update|remove|status [--json]
+pub const USAGE: &str = "usage: bca node install|update|remove|status [--json]
   On a Mac without Node.js, BC Agents downloads its own copy of the official Node.js (the newest LTS on nodejs.org,
   SHA-256 checked) into ~/.bca/runtime and installs npm-based agents with it into ~/.bca/runtime/npm-global.
   No sudo, and nothing changes in the system, Homebrew or your npm config; a Node or agent you installed always wins.
@@ -683,7 +652,7 @@ pub const USAGE_EN: &str = "usage: bca node install|update|remove|status [--json
   mirror; its checksum is still read from nodejs.org.";
 
 fn usage() -> &'static str {
-    crate::lang::tr(USAGE, USAGE_EN)
+    USAGE
 }
 
 /// `bca node …`. `--json` prints one answer, `{"ok":…, "result"|"error":…}`, as `bca browser` does.
@@ -706,11 +675,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 print(json!({"ok":true,"result":s}));
             } else {
                 match &s.version {
-                    Some(v) => println!("{}", crate::trf!("BC Agents 的 Node.js：{v}（{}）", "BC Agents' Node.js: {v} ({})", s.dir.display())),
-                    None => println!("{}", crate::lang::tr("BC Agents 的 Node.js：没装（bca node install 安装）", "BC Agents' Node.js: not installed (bca node install installs it)")),
+                    Some(v) => println!("BC Agents' Node.js: {v} ({})", s.dir.display()),
+                    None => println!("BC Agents' Node.js: not installed (bca node install installs it)"),
                 }
                 if !s.agents.is_empty() {
-                    println!("{}", crate::trf!("用它装的：{}", "Installed with it: {}", s.agents.join(", ")));
+                    println!("Installed with it: {}", s.agents.join(", "));
                 }
             }
             Ok(())
@@ -728,9 +697,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 }
                 Ok(d) => {
                     let line = match (&d.previous, d.changed) {
-                        (_, false) => crate::trf!("BC Agents 的 Node.js {} 已经是最新的。", "BC Agents' Node.js {} is up to date.", d.version),
-                        (Some(old), true) => crate::trf!("BC Agents 的 Node.js 从 {old} 更新到 {}。", "BC Agents' Node.js was updated from {old} to {}.", d.version),
-                        (None, true) => crate::trf!("BC Agents 的 Node.js {} 装好了（{}）。", "BC Agents' Node.js {} is installed ({}).", d.version, layout.root.display()),
+                        (_, false) => format!("BC Agents' Node.js {} is up to date.", d.version),
+                        (Some(old), true) => format!("BC Agents' Node.js was updated from {old} to {}.", d.version),
+                        (None, true) => format!("BC Agents' Node.js {} is installed ({}).", d.version, layout.root.display()),
                     };
                     eprintln!("{line}");
                     Ok(())
@@ -744,8 +713,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 print(json!({"ok":true,"result":{"removed":removed}}));
             } else {
                 match removed {
-                    Some(v) => println!("{}", crate::trf!("已删除 BC Agents 的 Node.js {v} 和用它装的 Agent。", "Removed BC Agents' Node.js {v} and the agents installed with it.")),
-                    None => println!("{}", crate::lang::tr("BC Agents 的 Node.js 没装，没有要删的。", "BC Agents' Node.js is not installed; nothing to remove.")),
+                    Some(v) => println!("Removed BC Agents' Node.js {v} and the agents installed with it."),
+                    None => println!("BC Agents' Node.js is not installed; nothing to remove."),
                 }
             }
             Ok(())
@@ -754,7 +723,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             println!("{}", usage());
             Ok(())
         }
-        _ => Err(crate::trf!("bca node 不认识 {rest:?}。\n{}", "bca node does not know {rest:?}.\n{}", usage())),
+        _ => Err(format!("bca node does not know {rest:?}.\n{}", usage())),
     }
 }
 

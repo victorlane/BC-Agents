@@ -38,12 +38,12 @@ fn new_claude_and_codex_receive_a_short_session_context() {
         let value: Value = serde_json::from_str(&output).expect("SessionStart must return structured context");
         assert_eq!(value["hookSpecificOutput"]["hookEventName"], "SessionStart");
         let context = value["hookSpecificOutput"]["additionalContext"].as_str().unwrap();
-        let expected = format!("bca 指 {}", bca::launch::sh_quote(env!("CARGO_BIN_EXE_bca")));
+        let expected = format!("Below, bca means {}", bca::launch::sh_quote(env!("CARGO_BIN_EXE_bca")));
         assert!(context.contains(&expected) && context.contains("bca computer guide"), "{context}");
         assert!(context.contains("bca ask") && context.contains("bca reply"), "{context}");
         assert!(context.contains("browser guide"), "{context}");
-        assert!(context.contains("API/CLI") && context.contains("截图"));
-        assert!(context.chars().count() < 500);
+        assert!(context.contains("APIs and CLIs") && context.contains("screenshot"));
+        assert!(context.chars().count() < 1100 + expected.chars().count(), "{context}");
         let record: Value = serde_json::from_str(&fs::read_to_string(path.join("agents/agent.json")).unwrap()).unwrap();
         assert_eq!(record["session_id"], "s-1");
         assert_eq!(record["status"], "idle");
@@ -95,8 +95,8 @@ fn a_mismatched_kimi_session_does_not_consume_pending_context() {
 
 fn put_in_task(home: &Path, goal: Option<&str>) -> PathBuf {
     fs::write(home.join("tasks.json"), json!({"current":"t-1","tasks":[
-        {"id":"t-0","project":"/tmp","name":"别的事","auto_name":false,"created_at":1,"agents":["other"]},
-        {"id":"t-1","project":"/tmp","name":"求职","auto_name":false,"created_at":1,"agents":["agent"]}
+        {"id":"t-0","project":"/tmp","name":"Something else","auto_name":false,"created_at":1,"agents":["other"]},
+        {"id":"t-1","project":"/tmp","name":"Job search","auto_name":false,"created_at":1,"agents":["agent"]}
     ]}).to_string()).unwrap();
     let file = home.join("goals").join("t-1.md");
     if let Some(text) = goal {
@@ -117,18 +117,18 @@ fn a_conversation_in_a_task_without_a_goal_is_asked_to_draft_it() {
     let file = put_in_task(&path, Some("# 终点\n\n\n# 重点\n\n\n# 清单\n\n\n# 记录\n\n"));
     let text = context(&hook(&path, "claude", "SessionStart", json!({"session_id":"s-1","source":"startup"})));
     assert!(text.contains("computer guide"), "{text}");
-    assert!(text.contains("「求职」") && text.contains(&file.display().to_string()), "{text}");
-    assert!(text.contains("起草"), "{text}");
+    assert!(text.contains("the task \"Job search\"") && text.contains(&file.display().to_string()), "{text}");
+    assert!(text.contains("draft it"), "{text}");
 }
 
 #[test]
 fn a_conversation_in_a_task_with_a_goal_is_told_to_read_and_tick_it() {
     let path = home("task-written", "codex", None);
-    let file = put_in_task(&path, Some("# 终点\n拿到 offer\n\n# 清单\n- [ ] 投十家\n"));
+    let file = put_in_task(&path, Some("# 终点\nGet an offer\n\n# 清单\n- [ ] Apply to ten companies\n"));
     let text = context(&hook(&path, "codex", "SessionStart", json!({"session_id":"s-1"})));
     assert!(text.contains(&file.display().to_string()) && text.contains("- [x]"), "{text}");
     assert!(text.contains("`agent`"), "the conversation learns its own name for @ marks: {text}");
-    assert!(!text.contains("起草"), "{text}");
+    assert!(!text.contains("draft it"), "{text}");
 }
 
 #[test]
@@ -137,8 +137,8 @@ fn an_unreadable_task_file_keeps_its_identity_in_the_start_hook() {
     let file = put_in_task(&path, Some(""));
     fs::write(&file, [0xff, 0xfe, b'A']).unwrap();
     let text = context(&hook(&path, "codex", "SessionStart", json!({"session_id":"s-1"})));
-    assert!(text.contains("无法读取") && text.contains(&file.display().to_string()), "{text}");
-    assert!(!text.contains("起草"), "{text}");
+    assert!(text.contains("cannot be read") && text.contains(&file.display().to_string()), "{text}");
+    assert!(!text.contains("draft it"), "{text}");
 }
 
 #[test]
@@ -173,14 +173,14 @@ fn the_pinned_roles_are_not_asked_to_draft_a_goal() {
         let path = home(&format!("role-{}", role.replace('/', "-")), "codex", None);
         let dir = path.join(role);
         fs::write(path.join("tasks.json"), json!({"current":"t-1","tasks":[
-            {"id":"t-1","project":dir,"name":"每日分析","auto_name":false,"created_at":1,"agents":["agent"]}
+            {"id":"t-1","project":dir,"name":"Daily analysis","auto_name":false,"created_at":1,"agents":["agent"]}
         ]}).to_string()).unwrap();
         let text = context(&hook(&path, "codex", "SessionStart", json!({"session_id":"s-1","source":"startup"})));
         assert!(text.contains("computer guide"), "{role}: {text}");
-        assert!(!text.contains("起草") && !text.contains("goals/"), "{role}: {text}");
+        assert!(!text.contains("draft it") && !text.contains("goals/"), "{role}: {text}");
         let restarted = home(&format!("role-{role}-clear"), "codex", Some("old"));
         fs::write(restarted.join("tasks.json"), json!({"current":"t-1","tasks":[
-            {"id":"t-1","project":restarted.join(role),"name":"每日分析","auto_name":false,"created_at":1,"agents":["agent"]}
+            {"id":"t-1","project":restarted.join(role),"name":"Daily analysis","auto_name":false,"created_at":1,"agents":["agent"]}
         ]}).to_string()).unwrap();
         assert!(hook(&restarted, "codex", "SessionStart", json!({"session_id":"new","source":"clear"})).is_empty(), "{role}");
     }

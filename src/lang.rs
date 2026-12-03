@@ -1,6 +1,6 @@
 //! The language of what BC Agents says to people and to agents, and the one place its precedence is written down.
 //!
-//! **The setting.** One stored choice, "Follow the Mac", English or 中文: `language` in the desktop app's home
+//! **The setting.** One stored choice, "Follow the Mac", English or Chinese: `language` in the desktop app's home
 //! (`~/.bca/app/settings.json`), `"en"` or `"zh"`; no key (or `"system"`) follows the Mac. The app's menu
 //! (BC Agents → Language) and its Appearance panel write it (`save_choice`). The app also records the Mac's language in
 //! `<home>/system-language` at every launch, so the CLI and the hooks run inside agents know it without asking.
@@ -202,7 +202,7 @@ pub fn tr(zh: &'static str, en: &'static str) -> &'static str {
     if english() { en } else { zh }
 }
 
-/// `format!` in the chosen language: `trf!("中文 {x}", "English {x}")`.
+/// `format!` in the chosen language: `trf!("<Chinese> {x}", "English {x}")`.
 #[macro_export]
 macro_rules! trf {
     ($zh:literal, $en:literal $(, $arg:expr)* $(,)?) => {

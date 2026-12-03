@@ -9,45 +9,8 @@ mod guide;
 mod observation;
 pub(crate) mod foreground;
 
-pub const HELP: &str = "bca computer — 操作本机窗口，不依赖 Orca
 
-  doctor [--json]               检查辅助程序、签名和系统权限，不打开授权框
-  guide [--json]
-  install                       把 BC Agents 自带的辅助程序装到 ~/Applications（首次操作时也会自动装）
-  capabilities / list-apps / permissions / stop
-  list-windows --app <bundle-id|pid:PID|应用名>
-  get-app-state --app <应用> [--window-id ID] [--no-screenshot]
-    [--match 文字] [--role 类型[,类型]] [--within 控件索引] [--ancestors] [--limit 数量] [--wait-for 控件文字] [--wait-for-gone 控件文字] [--timeout-ms 5000]
-    [--wait-for-enabled 控件文字] [--wait-for-window 窗口标题]
-    [--screenshot-format png|jpeg] [--screenshot-scale 比例] [--screenshot-max-edge 像素]
-    [--foreground-fallback]
-  click --app <应用> --element-index N
-  click --app <应用> --x X --y Y
-  set-value --app <应用> --element-index N --value <文字>
-  type-text / paste-text --app <应用> --text <文字>
-  press-key / hotkey --app <应用> --key <Return|CmdOrCtrl+A>
-  scroll --app <应用> --element-index N --direction <up|down|left|right>
-  drag --app <应用> --from-element-index N --to-element-index N
-
-所有操作返回 JSON；截图保存为本地文件。先读窗口再使用返回的控件索引。
---text-stdin / --value-stdin 从标准输入读文字。--session 指定独立操作上下文。
---full-tree 要求动作返回完整控件树；默认可返回基于上次完整快照的变化。
---match / --limit 缩小控件输出，保留原索引。--role 只留某类控件（如 button，或 'text field,link'）；
---within 只读某个控件及其下级；--ancestors 给命中的控件带上所在的上级。--wait-for 等待控件文字出现。
---wait-for-gone 等待控件文字消失；控件树截断时不会据缺失判成功。
---wait-for-enabled 核对匹配控件的辅助功能可用状态。
---wait-for-window 读取时等匹配的窗口；动作后等刚出现的匹配窗口。
---expect-path / --expect-missing-path 核对绝对路径；超时报告失败，不重做动作。
---foreground-fallback 只在等待读取超时前短暂前台读取一次，再还原原应用；本人在用电脑时跳过。
---background-only 强制只读或对文本框 AXSetValue；拒绝前台恢复、点击、合成输入和剪贴板。
-默认后台操作，不切前台、不动鼠标和剪贴板。--restore-window 和 paste-text 会占用前台或剪贴板：
-只在本人已有 10 秒没碰键盘鼠标时执行：默认最多等 90 秒（--idle-wait-ms 可改，上限 600000；只给 --timeout-ms 时按它），仍在用才返回 user_active；结束后还原原应用、窗口和鼠标位置。
-多步前台流程的中间一步可加 --keep-foreground，暂不还原前台（鼠标仍还原）。
-BCA_COMPUTER_FOREGROUND=never 或 settings.json 的 \"computer_foreground\": \"never\" 完全禁止前台；
-BCA_COMPUTER_IDLE_SECONDS / \"computer_idle_seconds\" 调整空闲秒数。
-首次使用运行 permissions，由本人在系统设置给 BC Agents Computer Use 授权。";
-
-pub const HELP_EN: &str = "bca computer — operate windows on this Mac, without Orca
+pub const HELP: &str = "bca computer — operate windows on this Mac, without Orca
 
   doctor [--json]               check the helper, its signature and system permissions; opens no permission prompt
   guide [--json]
@@ -87,17 +50,17 @@ On first use run permissions, and the person grants BC Agents Computer Use acces
 
 pub fn run(args: &[String]) -> Result<(), String> {
     if args.is_empty() || matches!(args[0].as_str(), "help" | "--help" | "-h") {
-        println!("{}", crate::lang::tr(HELP, HELP_EN));
+        println!("{}", HELP);
         return Ok(());
     }
     if args[0] == "guide" { return guide::run(&args[1..]); }
     #[cfg(target_os = "macos")]
     {
         if args[0] == "doctor" {
-            if !args[1..].iter().all(|arg| arg == "--json") { return Err(crate::lang::tr("computer doctor 只接受 --json", "computer doctor only takes --json").into()); }
+            if !args[1..].iter().all(|arg| arg == "--json") { return Err("computer doctor only takes --json".into()); }
             let response = runtime::doctor()?;
             println!("{}", serde_json::to_string_pretty(&response).map_err(|e| e.to_string())?);
-            if response["ok"] != true { return Err(crate::lang::tr("Computer Use 尚未就绪，下一步见上方 JSON", "Computer Use is not ready yet; see the next step in the JSON above").into()); }
+            if response["ok"] != true { return Err("Computer Use is not ready yet; see the next step in the JSON above".into()); }
             return Ok(());
         }
         if args[0] == "_serve" { return runtime::serve(); }
@@ -108,7 +71,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         }
         if args[0] == "permissions" {
             if args.iter().any(|arg| arg == "--background-only") {
-                return Err(crate::lang::tr("--background-only 不会打开权限窗口；请由本人单独处理权限", "--background-only does not open the permissions window; the person should handle permissions separately").into());
+                return Err("--background-only does not open the permissions window; the person should handle permissions separately".into());
             }
             return runtime::permissions();
         }
@@ -118,22 +81,22 @@ pub fn run(args: &[String]) -> Result<(), String> {
         let mut response = observation::execute_gated(r, &gate, runtime::call)?;
         runtime::persist_screenshot(&mut response);
         println!("{}", serde_json::to_string_pretty(&response).map_err(|e| e.to_string())?);
-        if response["ok"] == false { return Err(crate::lang::tr("操作未完成，原因见上方 error", "The action did not complete; see error above").into()); }
+        if response["ok"] == false { return Err("The action did not complete; see error above".into()); }
         Ok(())
     }
     #[cfg(not(target_os = "macos"))]
-    Err(crate::lang::tr("computer use 目前只支持 macOS", "computer use only supports macOS for now").into())
+    Err("computer use only supports macOS for now".into())
 }
 
 pub fn request(args: &[String], namespace: &str) -> Result<Value, String> {
-    let command = args.first().ok_or(crate::lang::tr("缺少 computer 子命令", "Missing computer subcommand"))?.as_str();
+    let command = args.first().ok_or("Missing computer subcommand")?.as_str();
     let method = match command {
         "capabilities" => "handshake", "list-apps" => "listApps", "list-windows" => "listWindows",
         "get-app-state" => "getAppState", "click" => "click", "set-value" => "setValue",
         "type-text" => "typeText", "paste-text" => "pasteText", "press-key" => "pressKey",
         "hotkey" => "hotkey", "scroll" => "scroll", "drag" => "drag",
         "perform-secondary-action" => "performSecondaryAction", "stop" => "stop",
-        _ => return Err(crate::trf!("不认识的 computer 子命令 {command}", "Unknown computer subcommand {command}")),
+        _ => return Err(format!("Unknown computer subcommand {command}")),
     };
     let mut params = json!({"session": namespace});
     let mut seen = HashSet::new();
@@ -169,24 +132,24 @@ pub fn request(args: &[String], namespace: &str) -> Result<Value, String> {
             "--expect-path" => ("expectPath", "text"), "--expect-missing-path" => ("expectMissingPath", "text"),
             "--foreground-fallback" => ("foregroundFallback", "bool"),
             "--text-stdin" => ("text", "stdin"), "--value-stdin" => ("value", "stdin"),
-            _ => return Err(crate::trf!("不认识的选项 {flag}", "Unknown option {flag}")),
+            _ => return Err(format!("Unknown option {flag}")),
         };
-        if !seen.insert(key) { return Err(crate::trf!("选项重复：{flag}", "Repeated option: {flag}")); }
+        if !seen.insert(key) { return Err(format!("Repeated option: {flag}")); }
         let value = match kind {
             "bool" => json!(true),
             "stdin" => {
                 let mut text = String::new();
                 std::io::stdin().take(1024 * 1024 + 1).read_to_string(&mut text).map_err(|e| e.to_string())?;
-                if text.len() > 1024 * 1024 { return Err(crate::lang::tr("输入文字超过 1 MB", "Input text is over 1 MB").into()); }
+                if text.len() > 1024 * 1024 { return Err("Input text is over 1 MB".into()); }
                 json!(text)
             }
             _ => {
-                let text = words.next().ok_or_else(|| crate::trf!("{flag} 缺少值", "{flag} needs a value"))?;
+                let text = words.next().ok_or_else(|| format!("{flag} needs a value"))?;
                 match kind {
-                    "integer" => json!(text.parse::<u32>().map_err(|_| crate::trf!("{flag} 需要非负整数", "{flag} needs a non-negative integer"))?),
+                    "integer" => json!(text.parse::<u32>().map_err(|_| format!("{flag} needs a non-negative integer"))?),
                     "number" => {
-                        let n = text.parse::<f64>().map_err(|_| crate::trf!("{flag} 需要数字", "{flag} needs a number"))?;
-                        if !n.is_finite() || n < 0.0 { return Err(crate::trf!("{flag} 需要非负有限数字", "{flag} needs a non-negative finite number")); }
+                        let n = text.parse::<f64>().map_err(|_| format!("{flag} needs a number"))?;
+                        if !n.is_finite() || n < 0.0 { return Err(format!("{flag} needs a non-negative finite number")); }
                         json!(n)
                     }
                     _ => json!(text),
@@ -196,10 +159,10 @@ pub fn request(args: &[String], namespace: &str) -> Result<Value, String> {
         params[key] = value;
     }
     if !matches!(command, "capabilities" | "list-apps" | "stop") && params["app"].as_str().is_none_or(|s| s.trim().is_empty()) {
-        return Err(crate::lang::tr("请用 --app 明确要操作的应用", "Name the app to operate with --app").into());
+        return Err("Name the app to operate with --app".into());
     }
     if seen.contains("windowId") && seen.contains("windowIndex") {
-        return Err(crate::lang::tr("--window-id 和 --window-index 只能选一个", "Use either --window-id or --window-index, not both").into());
+        return Err("Use either --window-id or --window-index, not both".into());
     }
     observation::validate(method, &params)?;
     Ok(json!({"id": 1, "method": method, "params": params}))
@@ -245,8 +208,8 @@ mod tests {
 
     #[test]
     fn disappearance_wait_is_passed_to_observation() {
-        let r = request(&args(&["get-app-state", "--app", "test", "--wait-for-gone", "正在保存", "--timeout-ms", "2500"]), "a").unwrap();
-        assert_eq!(r["params"]["waitForGone"], "正在保存");
+        let r = request(&args(&["get-app-state", "--app", "test", "--wait-for-gone", "Saving", "--timeout-ms", "2500"]), "a").unwrap();
+        assert_eq!(r["params"]["waitForGone"], "Saving");
         assert_eq!(r["params"]["timeoutMs"], 2500);
         assert!(request(&args(&["list-apps", "--wait-for-gone", "x"]), "a").is_err());
     }

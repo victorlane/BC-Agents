@@ -1,6 +1,6 @@
-//! 标签栏（tmux 状态栏）：页名、每页的状态圆点、右侧「在等你」计数。
+//! The tab bar (tmux status line): page names, each page's status dots, and the waiting count on the right.
 
-/// 一页的名字：1 个 agent 写名字，2 个用 ` + ` 连起来，更多写「第一个名字 +N」。没有 agent 的页是 `home`。
+/// A page's name: one agent's name, two joined with ` + `, more as "first name +N". A page with no agent is `home`.
 pub fn page_name(names: &[String]) -> String {
     match names {
         [] => "home".to_string(),
@@ -10,9 +10,9 @@ pub fn page_name(names: &[String]) -> String {
     }
 }
 
-/// 一个 agent 窗格的圆点。`#{@bca_status}` 是 `bca hook` 写在窗格上的选项；
-/// 没有这个选项的窗格（侧栏、home 的 shell）什么都不画。
-/// 格式里的逗号只能是 `#{?}` 的分隔符，所以颜色一次只写一个属性。
+/// One dot per agent pane. `#{@bca_status}` is the option `bca hook` sets on the pane;
+/// a pane without it (the sidebar, the home shell) draws nothing.
+/// Commas in the format can only be `#{?}` separators, so each colour sets one attribute at a time.
 fn status_dots() -> String {
     let by_status = |status: &str, mark: &str, otherwise: &str| format!("#{{?#{{==:#{{@bca_status}},{status}}},{mark},{otherwise}}}");
     let dot = by_status(
@@ -27,21 +27,21 @@ fn status_dots() -> String {
     format!("#{{P:#{{?#{{@bca_status}},#{{?pane_dead,#[fg=colour240]×,{dot}}},}}}}")
 }
 
-/// `window-status-format`：这一页每个 agent 窗格一个圆点，后面是页名。
+/// `window-status-format`: one dot per agent pane on the page, then the page name.
 pub fn window_status_format() -> String {
     format!("{}#[fg=colour244] #W", status_dots())
 }
 
-/// `window-status-current-format`：同上，当前页的页名加粗变亮。
+/// `window-status-current-format`: the same, with the current page's name bold and bright.
 pub fn window_status_current_format() -> String {
     format!("{}#[fg=colour255,bold] #W", status_dots())
 }
 
-/// `bca tally` 的输出：等批准和等回复各自的数量，带 tmux 颜色标记；都没有就是空。
+/// What `bca tally` prints: the counts needing approval and needing a reply, with tmux colour marks; empty when both are zero.
 pub fn tally_text(approval: usize, reply: usize) -> String {
     let parts: Vec<String> = [
-        (approval, "yellow", crate::lang::tr("等你批准", "Needs approval")),
-        (reply, "brightblue", crate::lang::tr("等你回复", "Needs reply")),
+        (approval, "yellow", "Needs approval"),
+        (reply, "brightblue", "Needs reply"),
     ]
         .into_iter()
         .filter(|(count, _, _)| *count > 0)
@@ -71,10 +71,10 @@ mod tests {
         assert_eq!(page_name(&[]), "home");
     }
 
-    /// 在格式串里找 `#{==:#{@bca_status},<状态>},<分支>` 的分支文字。
+    /// The branch text of `#{==:#{@bca_status},<status>},<branch>` in a format string.
     fn branch_after<'a>(format: &'a str, status: &str) -> &'a str {
         let marker = format!("#{{==:#{{@bca_status}},{status}}},");
-        let start = format.find(&marker).unwrap_or_else(|| panic!("格式里没有 {status} 分支")) + marker.len();
+        let start = format.find(&marker).unwrap_or_else(|| panic!("no {status} branch in the format")) + marker.len();
         format[start..].split(',').next().unwrap()
     }
 
@@ -85,7 +85,7 @@ mod tests {
             assert_eq!(branch_after(&format, "needs_reply"), "#[fg=brightblue]●");
             assert_eq!(branch_after(&format, "running"), "#[fg=green]●");
             assert_eq!(branch_after(&format, "exited"), "#[fg=colour240]×");
-            // 启动中和空闲没有单独分支，落在默认的灰色空心圆；窗格已死排在最前面
+            // Starting and idle have no branch of their own and fall to the default grey hollow dot; a dead pane comes first
             assert!(format.contains("#{?pane_dead,#[fg=colour240]×,"), "{format}");
             assert!(format.contains("#[fg=colour245]○"), "{format}");
             assert!(format.starts_with("#{P:"), "{format}");
@@ -110,8 +110,8 @@ mod tests {
     #[test]
     fn tally_cases() {
         assert_eq!(tally_text(0, 0), "");
-        assert_eq!(tally_text(2, 0), "#[fg=yellow]等你批准 2#[default]");
-        assert_eq!(tally_text(0, 3), "#[fg=brightblue]等你回复 3#[default]");
-        assert_eq!(tally_text(1, 4), "#[fg=yellow]等你批准 1#[default]  #[fg=brightblue]等你回复 4#[default]");
+        assert_eq!(tally_text(2, 0), "#[fg=yellow]Needs approval 2#[default]");
+        assert_eq!(tally_text(0, 3), "#[fg=brightblue]Needs reply 3#[default]");
+        assert_eq!(tally_text(1, 4), "#[fg=yellow]Needs approval 1#[default]  #[fg=brightblue]Needs reply 4#[default]");
     }
 }

@@ -1,5 +1,5 @@
 #![cfg(unix)] // drives tmux and fake sh agents
-//! `bca hook` 作为子进程跑：喂 stdin，检查 agent 文件和 stdout。
+//! `bca hook` runs as a subprocess: feed stdin, check the agent file and stdout.
 
 use std::fs;
 use std::io::Write;
@@ -26,7 +26,7 @@ fn read_agent(home: &Path, name: &str) -> serde_json::Value {
     serde_json::from_str(&text).unwrap()
 }
 
-/// 返回 (退出码, stdout, stderr)。不带 TMUX 环境，所以不会碰任何 tmux。
+/// Returns (exit code, stdout, stderr). Runs without the TMUX environment, so no tmux is touched.
 fn run_hook(home: &Path, bca_id: Option<&str>, event: &str, stdin: &str) -> (i32, Vec<u8>, Vec<u8>) {
     run_hook_env(home, bca_id, event, stdin, &[])
 }
@@ -60,8 +60,8 @@ fn permission_request_sets_needs_approval_silently() {
     write_agent(&home, "claude-p", "running");
     let (code, stdout, stderr) = run_hook(&home, Some("claude-p"), "PermissionRequest", r#"{"tool_name":"Bash","session_id":"s-1"}"#);
     assert_eq!(code, 0);
-    assert!(stdout.is_empty(), "stdout 必须为空");
-    assert!(stderr.is_empty(), "stderr 必须为空");
+    assert!(stdout.is_empty(), "stdout must be empty");
+    assert!(stderr.is_empty(), "stderr must be empty");
     let a = read_agent(&home, "claude-p");
     assert_eq!(a["status"], "needs_approval");
     assert_eq!(a["session_id"], "s-1");
@@ -72,12 +72,12 @@ fn permission_request_sets_needs_approval_silently() {
 fn stop_records_last_message() {
     let home = temp_home("stop");
     write_agent(&home, "claude-p", "running");
-    let (code, stdout, _) = run_hook(&home, Some("claude-p"), "Stop", r#"{"last_assistant_message":"README 改好了"}"#);
+    let (code, stdout, _) = run_hook(&home, Some("claude-p"), "Stop", r#"{"last_assistant_message":"README is fixed"}"#);
     assert_eq!(code, 0);
     assert!(stdout.is_empty());
     let a = read_agent(&home, "claude-p");
     assert_eq!(a["status"], "needs_reply");
-    assert_eq!(a["last_message"], "README 改好了");
+    assert_eq!(a["last_message"], "README is fixed");
 }
 
 #[test]
@@ -105,7 +105,7 @@ fn full_event_sequence_through_processes() {
         let (code, stdout, _) = run_hook(&home, Some("claude-p"), event, stdin);
         assert_eq!(code, 0);
         assert!(stdout.is_empty());
-        assert_eq!(read_agent(&home, "claude-p")["status"], want, "{event} 之后");
+        assert_eq!(read_agent(&home, "claude-p")["status"], want, "after {event}");
     }
 }
 
@@ -156,7 +156,7 @@ fn unsafe_bca_id_is_refused() {
     assert!(!home.join("evil.json").exists());
 }
 
-/// 假 tmux：把收到的参数一行一行记到 `calls`，`exit_code` 不是 0 时往 stderr 写字并失败。
+/// A fake tmux: logs its arguments one per line to `calls`; with a nonzero `exit_code` it writes to stderr and fails.
 fn fake_tmux(home: &Path, exit_code: i32) -> (PathBuf, PathBuf) {
     let calls = home.join("tmux-calls.txt");
     let script = home.join("fake-tmux");
@@ -184,7 +184,7 @@ fn status_change_sets_the_pane_option_through_the_servers_socket() {
     assert_eq!((code, stdout.is_empty(), stderr.is_empty()), (0, true, true));
     assert_eq!(fs::read_to_string(&calls).unwrap(), "-S /tmp/fake-sock set-option -p -t %7 @bca_status needs_reply\n");
 
-    // 状态没变（Stop 之后再来一个 Stop）就不再调 tmux
+    // No tmux call when the status did not change (a Stop after a Stop)
     let (code, _, _) = run_hook_env(&home, Some("claude-p"), "Stop", "{}", &envs);
     assert_eq!(code, 0);
     assert_eq!(fs::read_to_string(&calls).unwrap().lines().count(), 1);
@@ -201,7 +201,7 @@ fn no_tmux_call_without_tmux_or_pane_variables() {
     write_agent(&home, "claude-p", "running");
     let (code, _, _) = run_hook_env(&home, Some("claude-p"), "Stop", "{}", &only_tmux);
     assert_eq!(code, 0);
-    assert!(!calls.exists(), "没有 TMUX 和 TMUX_PANE 两个变量时不该调 tmux");
+    assert!(!calls.exists(), "without both TMUX and TMUX_PANE, tmux must not be called");
     assert_eq!(read_agent(&home, "claude-p")["status"], "needs_reply");
 }
 
@@ -213,7 +213,7 @@ fn failing_tmux_is_logged_and_hook_still_succeeds_silently() {
     let envs = with_tmux(&script, Path::new("/tmp/fake-sock,123,0"), Path::new("%7"));
     let (code, stdout, stderr) = run_hook_env(&home, Some("claude-p"), "Stop", "{}", &envs);
     assert_eq!((code, stdout.is_empty(), stderr.is_empty()), (0, true, true));
-    assert_eq!(read_agent(&home, "claude-p")["status"], "needs_reply", "状态文件照样写");
+    assert_eq!(read_agent(&home, "claude-p")["status"], "needs_reply", "the status file is written all the same");
     let log = fs::read_to_string(home.join("hook-errors.log")).unwrap();
     assert!(log.contains("no server"), "{log}");
 }
@@ -234,12 +234,12 @@ fn a_hook_waits_for_another_writer_of_the_record_and_keeps_its_change() {
     let lock = fs::OpenOptions::new().create(true).truncate(false).write(true).open(home.join("agents").join(".lock")).unwrap();
     lock.lock().unwrap();
     let mut renamed = read_agent(&home, "claude-p");
-    renamed["label"] = "改简历".into();
+    renamed["label"] = "Edit the resume".into();
 
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_bca"));
     cmd.args(["hook", "claude", "Stop"]).env("BCA_HOME", &home).env("BCA_ID", "claude-p").env_remove("TMUX").env_remove("TMUX_PANE");
     let mut hook = cmd.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
-    hook.stdin.take().unwrap().write_all(r#"{"last_assistant_message":"README 改好了"}"#.as_bytes()).unwrap();
+    hook.stdin.take().unwrap().write_all(r#"{"last_assistant_message":"README is fixed"}"#.as_bytes()).unwrap();
     std::thread::sleep(std::time::Duration::from_millis(400));
     assert_eq!(read_agent(&home, "claude-p")["status"], "running", "the hook wrote while another writer held the record");
 
@@ -247,5 +247,5 @@ fn a_hook_waits_for_another_writer_of_the_record_and_keeps_its_change() {
     lock.unlock().unwrap();
     assert!(hook.wait().unwrap().success());
     let a = read_agent(&home, "claude-p");
-    assert_eq!((a["label"].as_str(), a["status"].as_str(), a["last_message"].as_str()), (Some("改简历"), Some("needs_reply"), Some("README 改好了")));
+    assert_eq!((a["label"].as_str(), a["status"].as_str(), a["last_message"].as_str()), (Some("Edit the resume"), Some("needs_reply"), Some("README is fixed")));
 }

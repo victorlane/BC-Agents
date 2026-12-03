@@ -26,10 +26,7 @@ pub fn setup_problem() -> Option<&'static str> {
 
 /// `setup_problem` for the runtime at `runtime` (`bca new` passes the path it gives the new pane).
 pub fn runtime_problem(runtime: &Path) -> Option<&'static str> {
-    (!runtime.is_file()).then(|| crate::lang::tr(
-        "StepFun 会话引擎尚未准备，请按 integrations/stepfun/README.md 配置 Pi 0.73.1",
-        "The StepFun session engine is not set up yet; configure Pi 0.73.1 as integrations/stepfun/README.md says",
-    ))
+    (!runtime.is_file()).then_some("The StepFun session engine is not set up yet; configure Pi 0.73.1 as integrations/stepfun/README.md says")
 }
 
 pub fn run(args: &[String]) -> Res<()> {
@@ -75,7 +72,7 @@ fn agent_session(sessions: &Path, args: &[String], id: Option<String>, owner: Op
         return Ok(None);
     }
     let Some(id) = id else { return Ok(None) };
-    if !is_safe_name(&id) { return Err(crate::lang::tr("BCA_ID 不是合法名字", "BCA_ID is not a valid name").into()); }
+    if !is_safe_name(&id) { return Err("BCA_ID is not a valid name".into()); }
     Ok(Some(sessions.join(format!("{id}.jsonl"))))
 }
 
@@ -88,7 +85,7 @@ fn execute(mut cmd: Command) -> Res<()> {
     #[cfg(not(unix))]
     {
         let status = cmd.status().map_err(|e| e.to_string())?;
-        if status.success() { Ok(()) } else { Err(crate::trf!("StepFun 退出: {status}", "StepFun exited: {status}")) }
+        if status.success() { Ok(()) } else { Err(format!("StepFun exited: {status}")) }
     }
 }
 

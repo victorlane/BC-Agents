@@ -1,44 +1,9 @@
 use bca::{bridge, commands, computer, hook, sidebar};
 use std::process::ExitCode;
 
-const USAGE: &str = "bca — 多 agent 终端工作台
-
-用法:
-  bca                        打开桌面版（没有就打开终端工作台）
-  bca workbench              打开终端工作台（没有会话就建一个）
-  bca new <agent> [目录] [-- 额外参数...]
-                               开一个 agent：claude、codex 或任意命令名
-                               --focus 建好后切到它
-  bca ls                     列出所有 agent
-  bca agents [--json]        这台 Mac 上找到哪些 Agent CLI、是否登录、怎么回报状态（含 agents.json 里自己加的）
-  bca jump                   跳到最急的在等你的 agent（先批准，再提问，再做完的）
-  bca status [--json]        BC Agents 应用里每个对话在干什么、等了多久、在等什么、最后一句
-  bca tell <对话> [--from 谁] <话>
-                               往停着的对话发消息；加 --queue --id <ID> 可向原会话排队追加
-  bca ask <对话> [--wait 秒] <问题>
-                               问另一个对话并等它用 bca reply 回答；等不到时答复自动送回你的对话
-  bca reply <提问编号> <答复>   回答别的对话用 bca ask 问你的问题
-  bca read <对话> [行数]       看另一个对话最近显示的内容，不用去屏幕上打开它
-  bca inbox <对话> [消息ID] [--cancel]
-                               查看追加消息回执，或取消尚未送入的消息
-  bca stepfun                用 Step Plan 订阅开始或继续 StepFun 会话
-  bca qwen                   用百炼 Token Plan 开始或继续 Qwen Code 会话
-  bca resume <对话名>         恢复进程已退出的桌面会话
-  bca workspace help         Git 工作区、并行撞车提示、合并环节与只读回收计划
-  bca help                   显示这段
-  bca version                这份命令行的源码指纹，桌面应用用它核对两者是否配套
-  bca computer help          看窗口、点击、输入（macOS，不依赖 Orca）
-  bca find help              按用户的描述找本机文件：拖进 BC Agents 的、微信收到的、下载的、Spotlight
-  bca browser help           浏览器 DOM、标签页、截图（Playwright）
-  bca node help              没有 Node.js 时，BC Agents 自己下载一份（装 npm 类 Agent 和浏览器用）
-  bca web help               多个 Agent 并行查网页：按本机内存限额、排队、用完释放
-  bca remote help            从手机连接桌面应用里的现有会话
-
-快捷键（在 BC Agents 的 tmux 里，先按 Ctrl-b）:
-  j  跳到等你的 agent    s  光标回侧栏    n  新建 agent";
 
 
-const USAGE_EN: &str = "bca — a terminal workbench for many agents
+const USAGE: &str = "bca — a terminal workbench for many agents
 
 usage:
   bca                        open the desktop app (the terminal workbench if none is installed)
@@ -78,27 +43,24 @@ Shortcuts (in BC Agents' tmux, press Ctrl-b first):
 
 /// Restore an exited desktop agent without restarting the application or another live pane.
 fn cmd_resume(args: &[String]) -> Result<(), String> {
-    let name = args.first().ok_or(bca::lang::tr("用法：bca resume <对话名>", "usage: bca resume <conversation>"))?;
+    let name = args.first().ok_or("usage: bca resume <conversation>")?;
     let cfg = bca::app_session::cli_config();
     bca::app_session::resume_agent(&cfg, name)
 }
 
-/// 会建、改或发东西的子命令：第一个参数是 -h/--help 时只打印用法，不能把它当成对话名或 agent 名。
+/// Subcommands that create, change or send things: a first argument of -h/--help only prints the usage, never taken as a conversation or agent name.
 fn subcommand_usage(cmd: &str) -> Option<&'static str> {
     Some(match cmd {
-        "new" => bca::lang::tr(commands::NEW_USAGE, commands::NEW_USAGE_EN),
-        "tell" => bca::lang::tr(
-            "用法: bca tell <对话名或话题里的几个字> [--from 谁] <要说的话>\n  加 --queue --id <ID> [--expires-at 秒] [--stop-file 路径] 可向原会话排队追加",
-            "usage: bca tell <conversation name or words from its topic> [--from who] <message>\n  add --queue --id <ID> [--expires-at seconds] [--stop-file path] to queue it for that session",
-        ),
-        "resume" => bca::lang::tr("用法: bca resume <对话名>\n  恢复进程已退出的桌面会话", "usage: bca resume <conversation>\n  resume a desktop session whose process has exited"),
-        "inbox" => bca::lang::tr("用法: bca inbox <对话名> [消息ID] [--cancel]", "usage: bca inbox <conversation> [message id] [--cancel]"),
-        "act" => bca::lang::tr("用法: bca act jump|right|below|own|even|finder|resume|close <名字> [页]", "usage: bca act jump|right|below|own|even|finder|resume|close <name> [page]"),
-        "status" => bca::lang::tr("用法: bca status [--json]", "usage: bca status [--json]"),
-        "ask" => bca::lang::tr("用法: bca ask <对话> [--wait 秒] <问题>", "usage: bca ask <conversation> [--wait seconds] <question>"),
-        "reply" => bca::lang::tr("用法: bca reply <提问编号> <答复>", "usage: bca reply <question id> <answer>"),
-        "read" => bca::lang::tr("用法: bca read <对话> [行数]", "usage: bca read <conversation> [lines]"),
-        "agents" => bca::lang::tr(bca::clis::AGENTS_USAGE, bca::clis::AGENTS_USAGE_EN),
+        "new" => commands::NEW_USAGE,
+        "tell" => "usage: bca tell <conversation name or words from its topic> [--from who] <message>\n  add --queue --id <ID> [--expires-at seconds] [--stop-file path] to queue it for that session",
+        "resume" => "usage: bca resume <conversation>\n  resume a desktop session whose process has exited",
+        "inbox" => "usage: bca inbox <conversation> [message id] [--cancel]",
+        "act" => "usage: bca act jump|right|below|own|even|finder|resume|close <name> [page]",
+        "status" => "usage: bca status [--json]",
+        "ask" => "usage: bca ask <conversation> [--wait seconds] <question>",
+        "reply" => "usage: bca reply <question id> <answer>",
+        "read" => "usage: bca read <conversation> [lines]",
+        "agents" => bca::clis::AGENTS_USAGE,
         _ => return None,
     })
 }
@@ -181,10 +143,10 @@ fn dispatch(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         Some("help" | "-h" | "--help") => {
-            println!("{}", bca::lang::tr(USAGE, USAGE_EN));
+            println!("{}", USAGE);
             Ok(())
         }
-        Some(other) => Err(bca::trf!("不认识的命令 {other:?}。运行 bca help 看用法。", "Unknown command {other:?}. Run bca help for usage.")),
+        Some(other) => Err(format!("Unknown command {other:?}. Run bca help for usage.")),
     }
 }
 
@@ -203,8 +165,8 @@ mod tests {
             assert!(wants_help(&s(&[cmd, "--help"])));
             assert!(wants_help(&s(&[cmd, "-h"])));
         }
-        // 只有紧跟子命令的 --help 才算：发给对话的话里可以出现 --help
-        assert!(!wants_help(&s(&["tell", "codex-1", "试试", "--help"])));
+        // Only --help right after the subcommand counts: a message to a conversation may contain --help
+        assert!(!wants_help(&s(&["tell", "codex-1", "try", "--help"])));
     }
 
     #[test]
@@ -218,7 +180,7 @@ mod tests {
 fn main() -> ExitCode {
     bca::platform::ensure_home();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // hook 必须永远 exit 0 且不输出，单独走，不进统一的错误打印
+    // hook must always exit 0 with no output, so it runs on its own, outside the shared error printing
     if args.first().map(String::as_str) == Some("hook") {
         hook::run(args.get(1).map(String::as_str).unwrap_or(""), args.get(2).map(String::as_str).unwrap_or(""));
         return ExitCode::SUCCESS;

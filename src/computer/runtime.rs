@@ -16,7 +16,7 @@ const MAX_REQUEST: u64 = 6 * 1024 * 1024 + 64 * 1024;
 
 pub(super) fn home() -> Result<PathBuf, String> {
     if let Some(path) = std::env::var_os("BCA_COMPUTER_HOME") { return Ok(path.into()); }
-    let user = std::env::var_os("HOME").ok_or(crate::lang::tr("找不到用户目录", "Cannot find the home folder"))?;
+    let user = std::env::var_os("HOME").ok_or("Cannot find the home folder")?;
     Ok(PathBuf::from(user).join(".bca/computer"))
 }
 
@@ -29,16 +29,15 @@ fn helper() -> Result<PathBuf, String> {
         }
         let installed = install()?;
         let helper = installed["result"]["helper"].as_str().unwrap_or_default();
-        eprintln!("{}", crate::trf!("已安装 BC Agents Computer Use：{helper}；首次使用还需本人授权：bca computer permissions", "Installed BC Agents Computer Use: {helper}; on first use the person still needs to grant access: bca computer permissions"));
+        eprintln!("Installed BC Agents Computer Use: {helper}; on first use the person still needs to grant access: bca computer permissions");
     }
     Ok(path)
 }
 
 const HELPER_APP: &str = "BC Agents Computer Use.app";
-const MISSING: &str = "还没安装 BC Agents Computer Use 辅助程序，这份 BC Agents 也没带它；从下载包的 helpers/ 拖到 ~/Applications，或在 BC Agents 仓库运行 bash scripts/install-computer.sh";
-const MISSING_EN: &str = "The BC Agents Computer Use helper is not installed, and this copy of BC Agents does not include it; drag it from helpers/ in the download into ~/Applications, or run bash scripts/install-computer.sh in the BC Agents repository";
+const MISSING: &str = "The BC Agents Computer Use helper is not installed, and this copy of BC Agents does not include it; drag it from helpers/ in the download into ~/Applications, or run bash scripts/install-computer.sh in the BC Agents repository";
 
-fn missing() -> &'static str { crate::lang::tr(MISSING, MISSING_EN) }
+fn missing() -> &'static str { MISSING }
 
 /// The helper BC Agents ships: `BC Agents.app/Contents/Resources/helpers` beside the bundled CLI (or the app itself), the
 /// download package's `helpers/` beside its `bin/bca`, else an installed BC Agents.app's.
@@ -57,29 +56,29 @@ fn bundled_helper() -> Option<PathBuf> {
 /// in step. Permissions are the person's to grant afterwards (`permissions`).
 pub fn install() -> Result<Value, String> {
     let path = helper_path();
-    let app = path.parent().and_then(Path::parent).and_then(Path::parent).ok_or(crate::lang::tr("辅助程序路径不在 .app 中", "The helper path is not inside an .app"))?.to_path_buf();
+    let app = path.parent().and_then(Path::parent).and_then(Path::parent).ok_or("The helper path is not inside an .app")?.to_path_buf();
     if path.is_file() {
         return Ok(json!({"ok":true,"result":{"helper":path,"application":app,"installed":"already","nextStep":"bca computer doctor"}}));
     }
     let source = bundled_helper().ok_or(missing())?;
-    let parent = app.parent().ok_or(crate::lang::tr("没有安装目录", "No install folder"))?;
-    fs::create_dir_all(parent).map_err(|e| crate::trf!("创建 {} 失败：{e}", "Could not create {}: {e}", parent.display()))?;
+    let parent = app.parent().ok_or("No install folder")?;
+    fs::create_dir_all(parent).map_err(|e| format!("Could not create {}: {e}", parent.display()))?;
     let stage = parent.join(format!(".bca-computer-install.{}", std::process::id()));
     let _ = fs::remove_dir_all(&stage);
     fs::create_dir_all(&stage).map_err(|e| e.to_string())?;
     let staged = stage.join(HELPER_APP);
     let result = (|| -> Result<(), String> {
         let copied = crate::platform::command("/usr/bin/ditto").arg(&source).arg(&staged).stdin(Stdio::null()).status().map_err(|e| e.to_string())?;
-        if !copied.success() { return Err(crate::lang::tr("复制辅助程序失败", "Copying the helper failed").into()); }
+        if !copied.success() { return Err("Copying the helper failed".into()); }
         let signed = crate::platform::command("/usr/bin/codesign").args(["--verify", "--deep", "--strict"]).arg(&staged)
             .stdin(Stdio::null()).stderr(Stdio::null()).status().map_err(|e| e.to_string())?;
-        if !signed.success() { return Err(crate::trf!("{} 的签名无效，未安装", "{} has an invalid signature; not installed", source.display())); }
-        fs::rename(&staged, &app).map_err(|e| crate::trf!("放到 {} 失败：{e}", "Could not move it to {}: {e}", app.display()))
+        if !signed.success() { return Err(format!("{} has an invalid signature; not installed", source.display())); }
+        fs::rename(&staged, &app).map_err(|e| format!("Could not move it to {}: {e}", app.display()))
     })();
     let _ = fs::remove_dir_all(&stage);
     result?;
     Ok(json!({"ok":true,"result":{"helper":path,"application":app,"installed":"now","source":source,
-        "nextStep":crate::lang::tr("运行 bca computer permissions，由本人在系统设置里授权", "Run bca computer permissions, and the person grants access in System Settings")}}))
+        "nextStep":"Run bca computer permissions, and the person grants access in System Settings"}}))
 }
 
 fn helper_path() -> PathBuf {
@@ -94,22 +93,22 @@ pub fn doctor() -> Result<Value, String> {
     let path = helper_path();
     if !path.is_file() {
         let next = if bundled_helper().is_some() {
-            crate::lang::tr("运行 bca computer install（任何 bca computer 操作也会自动安装）；之后运行 bca computer permissions，由本人授权", "Run bca computer install (any bca computer action also installs it); then run bca computer permissions, and the person grants access")
+            "Run bca computer install (any bca computer action also installs it); then run bca computer permissions, and the person grants access"
         } else {
-            crate::lang::tr("在 BC Agents 仓库运行 bash scripts/install-computer.sh；之后运行 bca computer permissions，由本人授权", "Run bash scripts/install-computer.sh in the BC Agents repository; then run bca computer permissions, and the person grants access")
+            "Run bash scripts/install-computer.sh in the BC Agents repository; then run bca computer permissions, and the person grants access"
         };
         return Ok(json!({"ok":false,"result":{"installed":false,"helper":path,"nextStep":next}}));
     }
-    let app = path.parent().and_then(Path::parent).and_then(Path::parent).ok_or(crate::lang::tr("辅助程序不在 .app 中", "The helper is not inside an .app"))?;
+    let app = path.parent().and_then(Path::parent).and_then(Path::parent).ok_or("The helper is not inside an .app")?;
     let signature = crate::platform::command("/usr/bin/codesign").args(["--verify", "--deep", "--strict"]).arg(app)
         .output().map_err(|e| e.to_string())?;
     if !signature.status.success() {
-        return Ok(json!({"ok":false,"result":{"installed":true,"signatureValid":false,"helper":path,"nextStep":crate::lang::tr("重新运行 scripts/install-computer.sh 修复辅助程序签名", "Run scripts/install-computer.sh again to repair the helper's signature")}}));
+        return Ok(json!({"ok":false,"result":{"installed":true,"signatureValid":false,"helper":path,"nextStep":"Run scripts/install-computer.sh again to repair the helper's signature"}}));
     }
     let permissions = permission_status(app)?;
     let ready = permissions["accessibility"] == "granted" && permissions["screenshots"] == "granted";
     Ok(json!({"ok":ready,"result":{"installed":true,"signatureValid":true,"helper":path,"application":app,"permissions":permissions,
-        "nextStep":if ready { crate::lang::tr("已就绪；先列应用和窗口，再选择目标", "Ready; list apps and windows first, then choose a target") } else { crate::lang::tr("运行 bca computer permissions；在系统设置中亲自授权 application 指定的 BC Agents Computer Use.app，而非 BC Agents 主程序或旧副本。若已勾选仍未就绪，可用＋重新添加该路径并启用", "Run bca computer permissions; in System Settings the person grants access to the BC Agents Computer Use.app named by application, not the main BC Agents app or an old copy. If it is already checked but still not ready, add that path again with + and turn it on") }}}))
+        "nextStep":if ready { "Ready; list apps and windows first, then choose a target" } else { "Run bca computer permissions; in System Settings the person grants access to the BC Agents Computer Use.app named by application, not the main BC Agents app or an old copy. If it is already checked but still not ready, add that path again with + and turn it on" }}}))
 }
 
 /// macOS attributes a child process's Accessibility and Screen Recording to whoever launched it:
@@ -131,8 +130,8 @@ fn permission_status(app: &Path) -> Result<Value, String> {
         .stdin(Stdio::null()).stdout(Stdio::null()).status().map_err(|e| e.to_string())?;
     let text = fs::read_to_string(&path);
     let _ = fs::remove_file(&path);
-    if !status.success() { return Err(crate::lang::tr("辅助程序没能报告权限状态", "The helper could not report its permission status").into()); }
-    serde_json::from_str(&text.map_err(|e| crate::trf!("无法读取辅助程序权限状态：{e}", "Cannot read the helper's permission status: {e}"))?).map_err(|e| crate::trf!("无法读取辅助程序权限状态：{e}", "Cannot read the helper's permission status: {e}"))
+    if !status.success() { return Err("The helper could not report its permission status".into()); }
+    serde_json::from_str(&text.map_err(|e| format!("Cannot read the helper's permission status: {e}"))?).map_err(|e| format!("Cannot read the helper's permission status: {e}"))
 }
 
 fn private_dir(path: &Path) -> Result<(), String> {
@@ -146,17 +145,17 @@ fn private_file(path: &Path) -> std::io::Result<File> {
 
 pub fn permissions() -> Result<(), String> {
     let binary = helper()?;
-    let app = binary.parent().and_then(Path::parent).and_then(Path::parent).ok_or(crate::lang::tr("辅助程序不在 .app 中", "The helper is not inside an .app"))?;
+    let app = binary.parent().and_then(Path::parent).and_then(Path::parent).ok_or("The helper is not inside an .app")?;
     let status = crate::platform::command("/usr/bin/open").arg("-n").arg(app).args(["--args", "--permissions"])
         .status().map_err(|e| e.to_string())?;
-    if !status.success() { return Err(crate::lang::tr("打不开 BC Agents Computer Use 权限窗口", "Cannot open the BC Agents Computer Use permissions window").into()); }
-    println!("{}", crate::lang::tr("已打开 BC Agents Computer Use 权限窗口；请在系统设置中亲自授权辅助功能和屏幕录制。", "Opened the BC Agents Computer Use permissions window; the person grants Accessibility and Screen Recording in System Settings."));
+    if !status.success() { return Err("Cannot open the BC Agents Computer Use permissions window".into()); }
+    println!("Opened the BC Agents Computer Use permissions window; the person grants Accessibility and Screen Recording in System Settings.");
     Ok(())
 }
 
 pub fn call(request: Value) -> Result<Value, String> {
     if request.to_string().len() as u64 + 1 > MAX_REQUEST {
-        return Err(crate::lang::tr("请求超过传输上限，未执行任何操作", "The request is over the transfer limit; nothing was done").into());
+        return Err("The request is over the transfer limit; nothing was done".into());
     }
     let home = home()?;
     private_dir(&home)?;
@@ -179,7 +178,7 @@ pub fn call(request: Value) -> Result<Value, String> {
                 match UnixStream::connect(&socket) {
                     Ok(s) => break s,
                     Err(_) if Instant::now() < until => std::thread::sleep(Duration::from_millis(50)),
-                    Err(e) => return Err(crate::trf!("辅助程序没能启动：{e}；见 {}", "The helper did not start: {e}; see {}", home.join("runtime.log").display())),
+                    Err(e) => return Err(format!("The helper did not start: {e}; see {}", home.join("runtime.log").display())),
                 }
             }
         }
@@ -210,7 +209,7 @@ pub fn serve() -> Result<(), String> {
     }
     let socket = home.join("bridge.sock");
     if let Ok(meta) = fs::symlink_metadata(&socket) {
-        if !meta.file_type().is_socket() { return Err(crate::lang::tr("bridge.sock 不是 socket，未覆盖该文件", "bridge.sock is not a socket; the file was left alone").into()); }
+        if !meta.file_type().is_socket() { return Err("bridge.sock is not a socket; the file was left alone".into()); }
         fs::remove_file(&socket).map_err(|e| e.to_string())?;
     }
     let listener = UnixListener::bind(&socket).map_err(|e| e.to_string())?;
@@ -224,7 +223,7 @@ pub fn serve() -> Result<(), String> {
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                 if last.elapsed() > Duration::from_secs(300) { break Ok(()); }
                 if let Some(status) = native.child.try_wait().map_err(|e| e.to_string())? {
-                    break Err(crate::trf!("原生辅助程序已退出：{status}", "The native helper exited: {status}"));
+                    break Err(format!("The native helper exited: {status}"));
                 }
                 std::thread::sleep(Duration::from_millis(50));
                 continue;
@@ -273,10 +272,10 @@ struct Native {
 fn read_request(reader: impl Read) -> Result<Value, String> {
     let mut line = String::new();
     BufReader::new(reader).take(MAX_REQUEST + 1).read_line(&mut line).map_err(|e| e.to_string())?;
-    if line.len() as u64 > MAX_REQUEST { return Err(crate::lang::tr("请求超过传输上限，未执行任何操作", "The request is over the transfer limit; nothing was done").into()); }
-    let request: Value = serde_json::from_str(&line).map_err(|e| crate::trf!("请求 JSON 无效，未执行任何操作：{e}", "Invalid request JSON; nothing was done: {e}"))?;
+    if line.len() as u64 > MAX_REQUEST { return Err("The request is over the transfer limit; nothing was done".into()); }
+    let request: Value = serde_json::from_str(&line).map_err(|e| format!("Invalid request JSON; nothing was done: {e}"))?;
     if !request.is_object() || !request["method"].is_string() {
-        return Err(crate::lang::tr("请求缺少 method，未执行任何操作", "The request has no method; nothing was done").into());
+        return Err("The request has no method; nothing was done".into());
     }
     Ok(request)
 }
@@ -292,7 +291,7 @@ impl Native {
         private_file(&token_path).and_then(|mut f| f.write_all(token.as_bytes())).map_err(|e| e.to_string())?;
         let socket = directory.join("provider.sock");
         let binary = helper()?;
-        let app = binary.parent().and_then(Path::parent).and_then(Path::parent).ok_or(crate::lang::tr("辅助程序不在 .app 中", "The helper is not inside an .app"))?;
+        let app = binary.parent().and_then(Path::parent).and_then(Path::parent).ok_or("The helper is not inside an .app")?;
         let owner = std::process::id().to_string();
         // `open -W` stays alive while the helper runs, so `child` still tracks the helper's lifetime.
         let mut child = open_helper(app, &[std::ffi::OsStr::new("--agent"), socket.as_os_str(), std::ffi::OsStr::new("--token-file"),
@@ -305,7 +304,7 @@ impl Native {
                 Err(_) if Instant::now() < until && child.try_wait().map_err(|e| e.to_string())?.is_none() => {
                     std::thread::sleep(Duration::from_millis(50));
                 }
-                Err(e) => break Err(crate::trf!("连接原生辅助程序失败：{e}", "Could not connect to the native helper: {e}")),
+                Err(e) => break Err(format!("Could not connect to the native helper: {e}")),
             }
         };
         let _ = fs::remove_file(&token_path);
@@ -340,12 +339,12 @@ fn exchange(stream: &mut UnixStream, request: &Value) -> Result<Value, String> {
     stream.set_write_timeout(Some(TIMEOUT)).map_err(|e| e.to_string())?;
     writeln!(stream, "{request}").map_err(|e| e.to_string())?;
     let mut line = String::new();
-    BufReader::new(stream).take(MAX_RESPONSE + 1).read_line(&mut line).map_err(|e| crate::trf!("读取操作结果失败，操作可能已发生，请先重新观察：{e}", "Could not read the result; the action may have happened, observe again first: {e}"))?;
-    if line.len() as u64 > MAX_RESPONSE { return Err(crate::lang::tr("操作结果超过 64 MB，请使用 --no-screenshot", "The result is over 64 MB; use --no-screenshot").into()); }
-    if line.is_empty() { return Err(crate::lang::tr("辅助程序断开，操作结果未知；请先重新观察", "The helper disconnected and the result is unknown; observe again first").into()); }
-    let response: Value = serde_json::from_str(&line).map_err(|e| crate::trf!("操作结果不完整或格式错误，请先重新观察窗口：{e}", "The result is incomplete or malformed; observe the window again first: {e}"))?;
-    if response["ok"].as_bool().is_none() { return Err(crate::lang::tr("辅助程序返回的结果缺少状态", "The helper's result has no status").into()); }
-    if !response["id"].is_null() && response["id"] != request["id"] { return Err(crate::lang::tr("操作结果编号不匹配", "The result ID does not match the request").into()); }
+    BufReader::new(stream).take(MAX_RESPONSE + 1).read_line(&mut line).map_err(|e| format!("Could not read the result; the action may have happened, observe again first: {e}"))?;
+    if line.len() as u64 > MAX_RESPONSE { return Err("The result is over 64 MB; use --no-screenshot".into()); }
+    if line.is_empty() { return Err("The helper disconnected and the result is unknown; observe again first".into()); }
+    let response: Value = serde_json::from_str(&line).map_err(|e| format!("The result is incomplete or malformed; observe the window again first: {e}"))?;
+    if response["ok"].as_bool().is_none() { return Err("The helper's result has no status".into()); }
+    if !response["id"].is_null() && response["id"] != request["id"] { return Err("The result ID does not match the request".into()); }
     Ok(response)
 }
 
@@ -354,12 +353,12 @@ fn save_screenshot(response: &mut Value, home: &Path) -> Result<(), String> {
     let extension = match response["result"]["screenshot"]["format"].as_str() {
         None | Some("png") => "png",
         Some("jpeg") => "jpg",
-        Some(_) => return Err(crate::lang::tr("截图格式无法识别", "Unknown screenshot format").into()),
+        Some(_) => return Err("Unknown screenshot format".into()),
     };
     let directory = home.join("screenshots");
     private_dir(&directory)?;
     // Decoded here, not by a `base64` child: nothing to deadlock on, and no file at all for bad data.
-    let bytes = decode_base64(encoded).ok_or_else(|| crate::lang::tr("截图解码失败", "Decoding the screenshot failed"))?;
+    let bytes = decode_base64(encoded).ok_or("Decoding the screenshot failed")?;
     let (path, mut file) = unique_file(&directory, extension)?;
     if let Err(e) = file.write_all(&bytes).and_then(|()| file.sync_all()) {
         let _ = fs::remove_file(&path);
@@ -513,7 +512,7 @@ mod tests {
     #[test]
     fn oversized_request_is_explicitly_rejected_before_dispatch() {
         let bytes = vec![b' '; MAX_REQUEST as usize + 1];
-        assert_eq!(read_request(bytes.as_slice()).unwrap_err(), "请求超过传输上限，未执行任何操作");
+        assert_eq!(read_request(bytes.as_slice()).unwrap_err(), "The request is over the transfer limit; nothing was done");
     }
 
     #[test]
