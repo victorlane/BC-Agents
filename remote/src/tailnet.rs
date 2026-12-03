@@ -84,23 +84,9 @@ fn save(home: &Path, exposure: &Exposure) -> crate::Result<()> {
     crate::private_write(&path(home), &serde_json::to_vec_pretty(exposure).map_err(|e| e.to_string())?)
 }
 
-/// The `tailscale` command: on the PATH, else where the macOS app, the usual packages and the Windows installer put it.
+/// The `tailscale` command (`bca::platform::tailscale_bin`).
 pub fn tailscale() -> Option<PathBuf> {
-    let exe = format!("tailscale{}", std::env::consts::EXE_SUFFIX);
-    let on_path = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).map(|d| d.join(&exe)).collect::<Vec<_>>()).unwrap_or_default();
-    let program_files = ["ProgramFiles", "ProgramW6432"]
-        .iter()
-        .filter_map(std::env::var_os)
-        .map(|d| PathBuf::from(d).join("Tailscale").join("tailscale.exe"))
-        .collect::<Vec<_>>();
-    on_path
-        .into_iter()
-        .chain(
-            ["/opt/homebrew/bin/tailscale", "/usr/local/bin/tailscale", "/usr/bin/tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"]
-                .map(PathBuf::from),
-        )
-        .chain(program_files)
-        .find(|p| p.is_file())
+    bca::platform::tailscale_bin()
 }
 
 /// What Serve proxies to: the Unix socket, or on Windows the loopback port with its secret path.
@@ -127,7 +113,7 @@ fn proxy_for(old: &Exposure) -> crate::Result<(Option<u16>, Option<String>)> {
 }
 
 fn run(tailscale: &Path, args: &[&str]) -> crate::Result<String> {
-    let out = Command::new(tailscale).args(args).output().map_err(|e| format!("Cannot run tailscale: {e}"))?;
+    let out = bca::platform::command(tailscale).args(args).output().map_err(|e| format!("Cannot run tailscale: {e}"))?;
     if !out.status.success() {
         return Err(format!("tailscale {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim()));
     }

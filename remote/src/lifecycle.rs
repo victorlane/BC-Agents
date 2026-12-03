@@ -133,16 +133,17 @@ fn write_job(path: &std::path::Path) -> super::Result<()> {
 
 #[cfg(any(target_os = "macos", windows))]
 fn managed_options() -> super::Result<(u16, PathBuf)> {
-    let port = std::env::var("BCA_REMOTE_PORT").unwrap_or_else(|_| "3842".into());
+    // The app passes both; a restart from a terminal (`bca remote expose …`) has neither and reuses what the
+    // managed gateway last ran with, so it does not lose the app's web pages.
+    let last: Option<(String, String)> = std::fs::read(super::home().join("managed.json")).ok().and_then(|b| serde_json::from_slice(&b).ok());
+    let port = std::env::var("BCA_REMOTE_PORT").ok().or_else(|| last.as_ref().map(|l| l.0.clone())).unwrap_or_else(|| "3842".into());
     let web = std::env::var_os("BCA_REMOTE_WEB")
         .map(PathBuf::from)
+        .or_else(|| last.as_ref().map(|l| PathBuf::from(&l.1)))
         .unwrap_or_else(|| super::home().join("web"));
-    super::options(&[
-        "--port".into(),
-        port,
-        "--web-root".into(),
-        web.to_string_lossy().into_owned(),
-    ])
+    let options = super::options(&["--port".into(), port, "--web-root".into(), web.to_string_lossy().into_owned()])?;
+    let _ = super::private_write(&super::home().join("managed.json"), &serde_json::to_vec(&(options.0.to_string(), options.1.to_string_lossy())).unwrap_or_default());
+    Ok(options)
 }
 
 pub(crate) fn start() -> super::Result<()> {

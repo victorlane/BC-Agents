@@ -301,10 +301,14 @@ fn run() -> Result<()> {
                 Some(_) => return Err("Usage: bca remote expose [tailnet|lan|off]".into()),
             };
             let was_running = running().is_ok();
+            let managed = was_running && lifecycle::loaded().unwrap_or(false);
             let e = tailnet::set(&home(), mode)?;
-            if was_running {
-                // The gateway binds by the mode it starts with.
-                lifecycle::stop(true)?;
+            if managed {
+                // The gateway binds by the mode it starts with. The app's (managed) one comes back the same way,
+                // with its port, web pages and start at login.
+                lifecycle::start()?;
+            } else if was_running {
+                lifecycle::stop(false)?;
                 let status = Command::new(std::env::current_exe().map_err(|e| e.to_string())?).arg("start").status().map_err(|e| e.to_string())?;
                 if !status.success() {
                     return Err("Restarting the remote gateway failed".into());

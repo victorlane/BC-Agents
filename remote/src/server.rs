@@ -466,15 +466,9 @@ async fn fleet_join_state(headers: HeaderMap, Path(device): Path<String>) -> Res
     Json(json!({"state": word})).into_response()
 }
 
-/// This computer's name as people know it (`scutil --get ComputerName` on macOS, the host name elsewhere).
+/// This computer's name as people know it (`bca::platform::computer_name`).
 fn machine_name() -> String {
-    let run = |program: &str, args: &[&str]| {
-        std::process::Command::new(program).args(args).output().ok().filter(|o| o.status.success())
-            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|n| !n.is_empty())
-    };
-    (if cfg!(target_os = "macos") { run("scutil", &["--get", "ComputerName"]) } else { None })
-        .or_else(|| run("hostname", &[]))
-        .unwrap_or_else(|| "BC Agents".into())
+    bca::platform::computer_name().unwrap_or_else(|| "BC Agents".into())
 }
 
 /// A controller on the tailnet (or this computer) reaching this gateway directly, the way it reaches a remote one

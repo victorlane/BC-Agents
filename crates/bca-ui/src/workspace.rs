@@ -554,9 +554,13 @@ impl Workspace {
             cx.notify();
             return;
         };
-        let (program, args) = bca_app_core::fleet::attach_command(&self.core.cfg.home, &remote, mac, name);
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        match Session::spawn(&program, &args, GridSize { cols: 120, rows: 34 }) {
+        let (program, args, env) = bca_app_core::fleet::attach_command(&self.core.cfg.home, &remote, mac, name);
+        let mut command = bca_term::CommandBuilder::new(&program);
+        command.args(&args);
+        for (key, value) in &env {
+            command.env(key, value);
+        }
+        match Session::spawn_command(command, GridSize { cols: 120, rows: 34 }) {
             Ok(s) => {
                 let view = cx.new(|cx| TerminalView::new(s, window, cx));
                 let watched = key.clone();
