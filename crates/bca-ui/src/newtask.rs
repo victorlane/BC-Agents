@@ -260,7 +260,8 @@ impl NewTaskSheet {
             .unwrap_or_default()
     }
 
-    /// Starts the conversation on `mac`, in its checkout of the same repository as `path` (found by git origin).
+    /// Starts the conversation on `mac`, in its checkout of the same repository as `path` (found by git origin), or
+    /// in a copy made there for it.
     fn start_on(&mut self, mac: bca_app_core::remote::RemoteMac, path: String, kind: String, cx: &mut Context<Self>) {
         if !matches!(kind.as_str(), "claude" | "codex") {
             self.error = Some("Another machine can start Claude or Codex; pick one of those.".into());
@@ -269,6 +270,7 @@ impl NewTaskSheet {
         }
         self.busy = true;
         self.error = None;
+        self.status = Some(format!("Getting the project ready on {}…", mac.name).into());
         cx.notify();
         let home = self.core.cfg.home.clone();
         let machine = mac.clone();
@@ -277,24 +279,15 @@ impl NewTaskSheet {
                 .background_executor()
                 .spawn(async move {
                     let remote = bca_app_core::fleet::remote_bin().ok_or("bca-remote was not found.")?;
-                    let origin = std::process::Command::new("git")
-                        .args(["remote", "get-url", "origin"])
-                        .current_dir(&path)
-                        .output()
-                        .ok()
-                        .filter(|o| o.status.success())
-                        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-                        .ok_or("This project has no git origin, so its checkout on the other machine cannot be found.")?;
-                    let catalog = bca_app_core::fleet::remote_projects(&home, &remote, &machine)?;
-                    let there = bca_app_core::fleet::machine_project(&catalog, &origin).ok_or_else(|| {
-                        format!("{} has no checkout of {origin} among its projects. Open it there once, then try again.", machine.name)
-                    })?;
+                    // Its own checkout, or one cloned or copied there now.
+                    let there = bca_app_core::fleet::provision(&home, &remote, &machine, std::path::Path::new(&path))?;
                     bca_app_core::fleet::start_on(&home, &remote, &machine, &there, &kind)
                 })
                 .await;
             let Some(this) = this.upgrade() else { return };
             this.update(cx, |sheet, cx| {
                 sheet.busy = false;
+                sheet.status = None;
                 match started {
                     Ok(name) => cx.emit(NewTaskEvent::StartedOn(mac, name)),
                     Err(e) => {

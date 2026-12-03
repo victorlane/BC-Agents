@@ -361,6 +361,24 @@ enum Operation {
         agent: String,
         file: String,
     },
+    /// A project another machine has and this one does not: a folder for it here, cloned from `origin` when given
+    /// (`session_creation::prepare`).
+    Prepare {
+        id: u32,
+        name: String,
+        #[serde(default)]
+        origin: Option<String>,
+        #[serde(default)]
+        branch: Option<String>,
+    },
+    /// Files for a prepared folder: a tar archive in parts, unpacked into it after the last.
+    Upload {
+        id: u32,
+        path: String,
+        part: u32,
+        more: bool,
+        data: String,
+    },
 }
 
 /// Raw bytes per `checkpoint_part`: base64 makes it 4/3 larger, and the envelope must still fit one frame.
@@ -464,7 +482,7 @@ pub(crate) async fn client(
             tokio::select! {message=input.recv()=>{if message.is_none(){return Ok(())}},_=tokio::time::sleep(Duration::from_millis(300))=>{}}
         }
     }
-    encrypted(&output, id, &mut cipher, json!({"type":"authenticated","capabilities":["session_create","join_requests","checkpoints"]})).await?;
+    encrypted(&output, id, &mut cipher, json!({"type":"authenticated","capabilities":["session_create","join_requests","checkpoints","prepare"]})).await?;
     let mut local: Option<
         tokio_tungstenite::WebSocketStream<
             tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
@@ -560,6 +578,22 @@ pub(crate) async fn client(
                             }
                         }
                     }
+                },
+                Operation::Prepare{id:request,name,origin,branch}=>{
+                    let result=tokio::task::spawn_blocking(move||super::session_creation::prepare(&name,origin.as_deref(),branch.as_deref())).await.map_err(|e|e.to_string())?;
+                    let reply=match result {
+                        Ok((path,cloned))=>json!({"type":"prepared","id":request,"path":path,"cloned":cloned}),
+                        Err(message)=>json!({"type":"request_error","id":request,"message":message}),
+                    };
+                    encrypted(&output,id,&mut cipher,reply).await?;
+                },
+                Operation::Upload{id:request,path,part,more,data}=>{
+                    let result=match STANDARD.decode(data.as_bytes()) {
+                        Ok(bytes)=>tokio::task::spawn_blocking(move||super::session_creation::upload(&path,part,more,&bytes)).await.map_err(|e|e.to_string())?,
+                        Err(_)=>Err("The upload part is not base64".to_string()),
+                    };
+                    let reply=match result {Ok(())=>json!({"type":"done","id":request}),Err(message)=>json!({"type":"request_error","id":request,"message":message})};
+                    encrypted(&output,id,&mut cipher,reply).await?;
                 },
                 _=>return Err("Unsupported request".into()),
             }

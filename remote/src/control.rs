@@ -17,7 +17,7 @@ type Result<T> = super::Result<T>;
 type Socket = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
 
 pub fn help() -> &'static str {
-    "Control a paired remote machine (the BC Agents window on this computer is left alone)\n\nbca remote macs                                       list the remote Macs the desktop app saved\nbca remote agents [--all] [--json]                    list remote sessions and their state (--all includes exited ones)\nbca remote new PROJECT [claude|codex]                 start a session in a project the remote already has\nbca remote tell SESSION TEXT… [--done [SECONDS]]      send text and press Enter; --done waits for it to stop, then shows the screen (- reads stdin)\nbca remote keys SESSION KEY… [--done [SECONDS]]       press keys: enter esc tab up down left right space backspace ctrl-c, or one character\nbca remote wait SESSION… [--all] [--timeout SECONDS]  wait until sessions stop (waiting for you, needing approval, or exited), then show their screens; stopped ones return at once; by default the first to stop returns\nbca remote read SESSION [--wait SECONDS]              read a remote session's current screen\nbca remote close SESSION                              make the agent in that session exit\nbca remote attach SESSION                             use a remote session in this terminal (the desktop app's terminal tabs run it)\nbca remote requests [--json]                          devices waiting to join that machine, with the code each shows\nbca remote allow REQUEST-ID / refuse REQUEST-ID       approve or turn down one of them from this already-approved device\nbca remote checkpoints [--json]                       the checkpoints on that machine (what a conversation needs to continue elsewhere)\nbca remote checkpoint-pull DIR                        copy its newer checkpoints into DIR/<conversation>/\nbca remote pair-with ADDRESS [NAME]                   ask the machine of a pairing address to approve this computer, then save it\nbca remote projects [--json]                          the projects that machine knows, with their git origin, and the agents it can start\nbca remote mcp                                        offer all of the above as an MCP server (stdio)\n\nCommon: --mac NAME or --mac-id HOST-ID (both optional when only one Mac is saved; for Macs with the same name use --mac-id, the third column of bca remote macs; its first 6 or more characters are enough). A session can be given by name (claude-Workspace-7) or title."
+    "Control a paired remote machine (the BC Agents window on this computer is left alone)\n\nbca remote macs                                       list the remote Macs the desktop app saved\nbca remote agents [--all] [--json]                    list remote sessions and their state (--all includes exited ones)\nbca remote new PROJECT [claude|codex]                 start a session in a project the remote already has\nbca remote tell SESSION TEXT… [--done [SECONDS]]      send text and press Enter; --done waits for it to stop, then shows the screen (- reads stdin)\nbca remote keys SESSION KEY… [--done [SECONDS]]       press keys: enter esc tab up down left right space backspace ctrl-c, or one character\nbca remote wait SESSION… [--all] [--timeout SECONDS]  wait until sessions stop (waiting for you, needing approval, or exited), then show their screens; stopped ones return at once; by default the first to stop returns\nbca remote read SESSION [--wait SECONDS]              read a remote session's current screen\nbca remote close SESSION                              make the agent in that session exit\nbca remote attach SESSION                             use a remote session in this terminal (the desktop app's terminal tabs run it)\nbca remote requests [--json]                          devices waiting to join that machine, with the code each shows\nbca remote allow REQUEST-ID / refuse REQUEST-ID       approve or turn down one of them from this already-approved device\nbca remote checkpoints [--json]                       the checkpoints on that machine (what a conversation needs to continue elsewhere)\nbca remote checkpoint-pull DIR                        copy its newer checkpoints into DIR/<conversation>/\nbca remote pair-with ADDRESS [NAME]                   ask the machine of a pairing address to approve this computer, then save it\nbca remote projects [--json]                          the projects that machine knows, with their git origin, and the agents it can start\nbca remote provision FOLDER                           that machine's copy of this folder's project: its own checkout, else cloned or copied there; prints the path\nbca remote mcp                                        offer all of the above as an MCP server (stdio)\n\nCommon: --mac NAME or --mac-id HOST-ID (both optional when only one Mac is saved; for Macs with the same name use --mac-id, the third column of bca remote macs; its first 6 or more characters are enough). A session can be given by name (claude-Workspace-7) or title."
 }
 
 /// What `frame` says when the remote does not answer in time; `settle` and `tell` tell it from other errors.
@@ -208,9 +208,13 @@ impl Link {
     }
 
     async fn request(&mut self, op: Value, reply: &str) -> Result<Value> {
+        self.request_within(op, reply, Duration::from_secs(30)).await
+    }
+
+    async fn request_within(&mut self, op: Value, reply: &str, limit: Duration) -> Result<Value> {
         self.send(op).await?;
         loop {
-            let v = self.next(Duration::from_secs(30)).await?;
+            let v = self.next(limit).await?;
             if v["id"] == 2 && v["type"] == reply { return Ok(v); }
             if v["id"] == 2 && v["type"] == "request_error" { return Err(v["message"].as_str().unwrap_or("The remote request failed").to_string()); }
         }
@@ -572,6 +576,10 @@ async fn act(link: &mut Link, command: &str, o: &Options) -> Result<String> {
                 out.push(format!("== {name}: {}\n{screen}", label(&status)));
             }
             Ok(out.join("\n\n"))
+        }
+        "provision" => {
+            let local = o.rest.first().ok_or("Usage: bca remote provision LOCAL_FOLDER [--mac NAME]")?;
+            provision(link, std::path::Path::new(local)).await
         }
         "projects" => {
             let reply = link.request(json!({"op": "catalog", "id": 2}), "catalog").await?;
@@ -1069,6 +1077,105 @@ async fn attach(mut link: Link, name: &str) -> Result<()> {
     }
     link.close().await;
     Ok(())
+}
+
+/// `origin` written the same way for any form of one address (`git@host:a/b.git`, `https://host/a/b`).
+fn same_origin(a: &str, b: &str) -> bool {
+    let norm = |o: &str| {
+        let s = o.trim().trim_end_matches('/').trim_end_matches(".git");
+        let s = s.split_once("://").map_or(s, |(_, rest)| rest);
+        let s = s.split_once('@').map_or(s, |(_, rest)| rest);
+        s.replacen(':', "/", 1).to_lowercase()
+    };
+    norm(a) == norm(b)
+}
+
+fn git_out(dir: &std::path::Path, args: &[&str]) -> Option<String> {
+    std::process::Command::new("git").args(args).current_dir(dir).output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim_end().to_string())
+}
+
+/// Folders never copied to another machine: rebuilt there, and large.
+const NOT_COPIED: [&str; 6] = ["node_modules", "target", ".venv", "venv", "__pycache__", ".next"];
+
+/// Every file under `dir` (relative, `/`-separated), leaving out `NOT_COPIED` folders.
+fn all_files(dir: &std::path::Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut stack = vec![std::path::PathBuf::new()];
+    while let Some(rel) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(dir.join(&rel)) else { continue };
+        for e in entries.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let path = rel.join(&name);
+            match e.file_type() {
+                Ok(t) if t.is_dir() => {
+                    if !NOT_COPIED.contains(&name.as_str()) {
+                        stack.push(path);
+                    }
+                }
+                Ok(t) if t.is_file() => out.push(path.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/")),
+                _ => {}
+            }
+        }
+    }
+    out
+}
+
+/// The folder on the linked machine for the project in `local`: its own checkout of the same repository when it has
+/// one; else one made for it, cloned from the same origin with this checkout's uncommitted and untracked files on
+/// top, or for a folder without a remote (or a clone that failed), a copy of the whole folder (its Git history
+/// included). Prints the path there.
+async fn provision(link: &mut Link, local: &std::path::Path) -> Result<String> {
+    if !local.is_dir() {
+        return Err(format!("{} is not a folder", local.display()));
+    }
+    let origin = git_out(local, &["remote", "get-url", "origin"]).filter(|o| !o.is_empty());
+    let catalog = link.request(json!({"op": "catalog", "id": 2}), "catalog").await?;
+    if let Some(origin) = &origin {
+        let there = catalog["catalog"]["projects"].as_array().into_iter().flatten().find(|p| p["origin"].as_str().is_some_and(|o| same_origin(o, origin)));
+        if let Some(path) = there.and_then(|p| p["path"].as_str()) {
+            return Ok(path.to_string());
+        }
+    }
+    let name = local.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "project".into());
+    let branch = git_out(local, &["rev-parse", "--abbrev-ref", "HEAD"]).filter(|b| b != "HEAD");
+    let prepared = link
+        .request_within(json!({"op": "prepare", "id": 2, "name": name, "origin": origin, "branch": branch}), "prepared", Duration::from_secs(600))
+        .await?;
+    let path = prepared["path"].as_str().ok_or("The remote did not say where it put the project")?.to_string();
+    let cloned = prepared["cloned"].as_bool().unwrap_or(false);
+    let is_git = git_out(local, &["rev-parse", "--is-inside-work-tree"]).as_deref() == Some("true");
+    let files: Vec<String> = if cloned {
+        git_out(local, &["ls-files", "-m", "-o", "--exclude-standard"]).map(|s| s.lines().map(str::to_string).collect()).unwrap_or_default()
+    } else if is_git {
+        let mut f: Vec<String> = git_out(local, &["ls-files", "-c", "-o", "--exclude-standard"]).map(|s| s.lines().map(str::to_string).collect()).unwrap_or_default();
+        f.push(".git".into());
+        f
+    } else {
+        all_files(local)
+    };
+    let files: Vec<String> = files.into_iter().filter(|f| local.join(f).exists()).collect();
+    if files.is_empty() {
+        return Ok(path);
+    }
+    // One tar archive of the files, sent in parts the remote appends and then unpacks.
+    let scratch = std::env::temp_dir().join(format!("bca-provision-{}", std::process::id()));
+    std::fs::create_dir_all(&scratch).map_err(|e| e.to_string())?;
+    let list = scratch.join("files.txt");
+    let archive = scratch.join("project.tar");
+    std::fs::write(&list, files.join("\n")).map_err(|e| e.to_string())?;
+    let packed = super::session_creation::tar().arg("-cf").arg(&archive).arg("-T").arg(&list).current_dir(local).output().map_err(|e| format!("Cannot run tar: {e}"));
+    let bytes = packed.and_then(|out| {
+        if out.status.success() { std::fs::read(&archive).map_err(|e| e.to_string()) } else { Err(format!("Packing the project failed: {}", String::from_utf8_lossy(&out.stderr).trim())) }
+    });
+    let _ = std::fs::remove_dir_all(&scratch);
+    let bytes = bytes?;
+    const PART: usize = 45 * 1024;
+    let parts: Vec<&[u8]> = bytes.chunks(PART).collect();
+    let last = parts.len().saturating_sub(1);
+    for (i, part) in parts.into_iter().enumerate() {
+        link.request_within(json!({"op": "upload", "id": 2, "path": path, "part": i, "more": i < last, "data": STANDARD.encode(part)}), "done", Duration::from_secs(120)).await?;
+    }
+    Ok(path)
 }
 
 /// Copies every checkpoint of the linked machine that is newer than the copy in `into` (`into/<agent>/`), file by

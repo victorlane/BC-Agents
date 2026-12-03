@@ -378,6 +378,12 @@ pub fn machine_project(catalog: &Value, origin: &str) -> Option<String> {
     })
 }
 
+/// The folder on `mac` for the project in `local`: its own checkout of the same repository, else one cloned or
+/// copied there now (`bca-remote provision`), so a conversation can start there whatever that machine had.
+pub fn provision(home: &Path, remote: &Path, mac: &RemoteMac, local: &Path) -> Result<String, String> {
+    remote_cli(home, remote, &["provision", &local.to_string_lossy(), "--mac-id", &mac.host])
+}
+
 /// Starts a `kind` conversation (claude or codex) in `project` (a path from the catalog) on `mac`; returns its name
 /// there.
 pub fn start_on(home: &Path, remote: &Path, mac: &RemoteMac, project: &str, kind: &str) -> Result<String, String> {
