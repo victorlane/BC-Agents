@@ -21,6 +21,10 @@ pub enum PageEvent {
     Close(&'static str),
     /// Open the New Goal sheet (the Goals page's button).
     NewGoal,
+    /// Open the Start Lead sheet (the Leads page's button).
+    StartLead,
+    /// Show this conversation's Changes tab.
+    OpenChanges(String),
 }
 
 pub const WARNING: u32 = 0xc2410c;
