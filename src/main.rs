@@ -13,6 +13,8 @@ usage:
                                --focus switch to it once it is up
   bca ls                     list all agents
   bca agents [--json]        which agent CLIs this Mac has, whether they are logged in, how they report status (including your own in agents.json)
+  bca added [--context] [--json]
+                               show what BC Agents adds to agent launches and conversations: hooks, launch flags, memory, checkpoints, startup notes
   bca jump                   jump to the most urgent agent waiting for you (approvals, then questions, then finished ones)
   bca status [--json]        what each conversation in the BC Agents app is doing, how long it has waited, what for, its last line
   bca tell <conversation> [--from who] <message>
@@ -72,7 +74,7 @@ fn wants_help(args: &[String]) -> bool {
 /// Commands that work on the desktop app's conversations and settings. They choose its home before anything else,
 /// in particular before any text is put into a language: `bca::lang` decides once, from the home in effect, so
 /// the app's own language choice counts.
-const APP_COMMANDS: [&str; 10] = ["agents", "status", "tell", "resume", "inbox", "ask", "reply", "read", "remote", "checkpoint"];
+const APP_COMMANDS: [&str; 11] = ["added", "agents", "status", "tell", "resume", "inbox", "ask", "reply", "read", "remote", "checkpoint"];
 
 /// Picks the home for this run, once, at the real entry point (it sets environment variables, which is only safe
 /// while the process is single-threaded; `dispatch` itself never does, so tests can call it). App commands use the
@@ -100,6 +102,7 @@ fn dispatch(args: &[String]) -> Result<(), String> {
         None => commands::cmd_app(),
         Some("workbench") => commands::cmd_open(),
         Some("new") => commands::cmd_new(&args[1..]),
+        Some("added") => bca::added::run(&args[1..]),
         Some("ls") => commands::cmd_ls(),
         Some("agents") => {
             bca::clis::cmd_agents(&args[1..])

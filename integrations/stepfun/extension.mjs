@@ -59,7 +59,9 @@ export default function (pi) {
     return queue;
   }
 
-  pi.on("session_start", (_event, ctx) => hook("SessionStart", ctx));
+  // Why the session started (Pi's `reason`: startup, reload, new, resume, fork), passed on as `source`: a session
+  // picked with /resume or forked has history to reopen even before the next prompt.
+  pi.on("session_start", (event, ctx) => hook("SessionStart", ctx, typeof event?.reason === "string" ? { source: event.reason } : {}));
   pi.on("agent_start", (_event, ctx) => hook("UserPromptSubmit", ctx));
   pi.on("agent_end", (event, ctx) => {
     const messages = Array.isArray(event?.messages) ? event.messages : [];

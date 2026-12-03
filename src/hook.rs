@@ -186,6 +186,11 @@ fn closing_line(message: &str) -> Option<String> {
     })
 }
 
+/// The events that come only from a turn the user started: a prompt, a tool call, an approval, a turn that ended
+/// or was stopped. They mark the agent `prompted`.
+pub const TURN_EVENTS: [&str; 9] =
+    ["UserPromptSubmit", "PreInvocation", "PreToolUse", "PostToolUse", "PermissionRequest", "PermissionResult", "Stop", "StopFailure", "Interrupt"];
+
 /// Applies an event to the agent and returns the new record. `status_since` changes only when the status does.
 pub fn apply_event(agent: &Agent, event: &str, input: &HookInput, now: u64) -> Agent {
     // A sub-agent working in the background says nothing about whether the agent itself waits for you.
@@ -229,6 +234,15 @@ pub fn apply_event(agent: &Agent, event: &str, input: &HookInput, now: u64) -> A
     } else {
         agent.approval.clone()
     };
+    // Only a turn sends these, a sub-agent's included: from now on it has a conversation to resume. A startup hook
+    // (SessionStart) or the end of the process is not one. A native resume, compaction or fork (Pi's /fork copies
+    // the history) that names its conversation is: that conversation has history to reopen.
+    let reopened = event == "SessionStart"
+        && matches!(input.source.as_deref(), Some("resume" | "compact" | "fork"))
+        && input.session_id.as_deref().is_some_and(|id| !id.trim().is_empty());
+    if TURN_EVENTS.contains(&event) || (reopened && !input.from_sub_agent) {
+        next.prompted = Some(true);
+    }
     // A sub-agent's events never name the conversation (a Codex sub-agent runs as a thread of its own).
     if input.session_id.is_some() && !input.from_sub_agent {
         next.session_id = input.session_id.clone();
@@ -384,7 +398,7 @@ fn guide_context(kind: &str, event: &str, name: &str, registered: &Agent, input:
     }}).to_string()))
 }
 
-fn computer_note() -> Res<String> {
+pub(crate) fn computer_note() -> Res<String> {
     // `bca` is spelled out once, at the start of the context (`talk_note`).
     let (command, browser, find) = ("bca computer guide", "bca browser guide", "bca find");
     Ok(format!("Prefer existing APIs and CLIs; for web pages read {browser} first, for windows on this Mac {command}; when the user mentions a file they sent, an earlier one or one from WeChat, look for candidates with {find} first. BC Agents has its own background screenshots, clicks, typing and scrolling, without Orca; when a foreground action meets user_active, switch to the background, do not work around it. --background-only allows only reading and setting text fields; do not retry without the limit. Open every screenshot path to look at it; do not widen foreground takeover, sending or transaction permission."))
@@ -393,8 +407,13 @@ fn computer_note() -> Res<String> {
 /// How to reach the other conversations. Without it agents opened them by clicking through the window.
 fn talk_note() -> Res<String> {
     let executable = std::env::current_exe().map_err(|e| e.to_string())?;
-    let bca = crate::launch::sh_quote(executable.to_str().ok_or("the BC Agents program path is not UTF-8")?);
-    Ok(format!("Below, bca means {bca}. Reach the other conversations in BC Agents with commands, not by screenshots and clicks: bca status shows who is there; bca read <conversation> shows its recent output; bca ask <conversation> <question> asks and waits for the answer; bca tell <conversation> <message> only tells. When a question comes with \"id ask-…\", answer it with bca reply <id> <answer>."))
+    Ok(talk_note_for(executable.to_str().ok_or("the BC Agents program path is not UTF-8")?))
+}
+
+/// `talk_note` for the BC Agents program at `path`.
+pub(crate) fn talk_note_for(path: &str) -> String {
+    let bca = crate::launch::sh_quote(path);
+    format!("Below, bca means {bca}. Reach the other conversations in BC Agents with commands, not by screenshots and clicks: bca status shows who is there; bca read <conversation> shows its recent output; bca ask <conversation> <question> asks and waits for the answer; bca tell <conversation> <message> only tells. When a question comes with \"id ask-…\", answer it with bca reply <id> <answer>.")
 }
 
 #[derive(serde::Deserialize)]
@@ -502,7 +521,39 @@ mod tests {
             model: None,
             effort: None,
             label: None,
+            prompted: None,
         }
+    }
+
+    #[test]
+    fn only_a_turn_marks_the_agent_prompted_and_nothing_takes_it_back() {
+        let fresh = Agent { prompted: Some(false), ..agent(Status::Starting) };
+        // opencode's startup hook names no session and makes it idle: still no turn.
+        let started = apply_event(&fresh, "SessionStart", &HookInput::default(), 2);
+        assert_eq!((started.status, started.prompted), (Status::Idle, Some(false)));
+        let ended = apply_event(&started, "SessionEnd", &HookInput::default(), 3);
+        assert_eq!(ended.prompted, Some(false));
+        for event in TURN_EVENTS {
+            assert_eq!(apply_event(&fresh, event, &HookInput::default(), 2).prompted, Some(true), "{event}");
+        }
+        // An ID-less prompt, then a startup and an end: it keeps its turn.
+        let mut later = apply_event(&fresh, "UserPromptSubmit", &HookInput::default(), 2);
+        for event in ["SessionStart", "SessionEnd", "Notification"] {
+            later = apply_event(&later, event, &HookInput::default(), 3);
+            assert_eq!(later.prompted, Some(true), "{event}");
+        }
+        // A native resume of a named conversation has history even before a new prompt; a plain startup does not.
+        let input = |source: &str, id: Option<&str>| HookInput { source: Some(source.into()), session_id: id.map(Into::into), ..Default::default() };
+        let picked = apply_event(&fresh, "SessionStart", &input("resume", Some("old-conversation")), 2);
+        assert_eq!((picked.prompted, picked.session_id.as_deref()), (Some(true), Some("old-conversation")));
+        assert_eq!(apply_event(&fresh, "SessionStart", &input("compact", Some("c")), 2).prompted, Some(true));
+        // Pi's /fork starts a session that carries the history over.
+        assert_eq!(apply_event(&fresh, "SessionStart", &input("fork", Some("/s/forked.jsonl")), 2).prompted, Some(true));
+        assert_eq!(apply_event(&fresh, "SessionStart", &input("new", Some("/s/new.jsonl")), 2).prompted, Some(false));
+        assert_eq!(apply_event(&fresh, "SessionStart", &input("resume", None), 2).prompted, Some(false));
+        assert_eq!(apply_event(&fresh, "SessionStart", &input("startup", Some("new")), 2).prompted, Some(false));
+        // A record from before the field gains it from its next turn only.
+        assert_eq!(apply_event(&agent(Status::Idle), "SessionStart", &HookInput::default(), 2).prompted, None);
     }
 
     #[test]

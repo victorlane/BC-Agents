@@ -6,7 +6,7 @@
 
 use crate::agent::{self, Agent, PaneInfo, Res, now_secs};
 use crate::commands::{open_agent_window, write_claude_hooks};
-use crate::launch::{model_flags, resume_command};
+use crate::launch::model_flags;
 use crate::status::Status;
 use crate::tabs::page_name;
 use crate::tmux::{SIDEBAR_WIDTH, Tmux, page_panes};
@@ -245,21 +245,40 @@ fn resume(tmux: &Tmux, bca: &str, agent: &Agent) -> Res<()> {
         return Err(format!("{} is still running", agent.name));
     }
     let settings = write_claude_hooks(agent.kind, bca)?;
-    let pick = model_flags(agent.kind, agent.model.as_deref(), agent.effort.as_deref());
     let memory = crate::hindsight::for_dir(&agent.cwd);
-    let launch = resume_command(agent.kind, &agent.command, bca, &settings, agent.session_id.as_deref(), &pick, crate::launch::permissions(), memory.as_ref());
-    // Write the file before starting the process, so this write cannot overwrite the new process's first hook
-    let restarted = Agent { status: Status::Starting, status_since: now_secs(), ..agent.clone() };
-    agent::save(&restarted)?;
-    match agent.pane_id.as_ref().filter(|p| panes.contains_key(*p)) {
-        Some(pane) => {
-            tmux.run(["set-option", crate::tmux::USER_PANE_SCOPE, "-t", pane, "@bca_status", agent::initial_tab_status(agent.kind).name()])?;
-            let id = format!("BCA_ID={}", agent.name);
-            tmux.run(["respawn-pane", "-k", "-t", pane, "-c", &agent.cwd, "-e", &id, &launch])?;
-            Ok(())
+    // Decided and written on the record as it is now, under the lock every hook takes: a hook that finished while
+    // tmux was asked (a prompt, the id of its conversation) is part of the decision and is kept.
+    let (launch, before, written) = {
+        let _lock = agent::lock()?;
+        let current = agent::load(&agent.name)?.ok_or_else(|| format!("{} is gone", agent.name))?;
+        let pick = model_flags(current.kind, current.model.as_deref(), current.effort.as_deref());
+        // What it opens, decided as in the app (`Agent::launch_intent`).
+        let intent = current.launch_intent(false);
+        let launch = crate::app_session::launch_for(&intent, &current, bca, &settings, &pick, memory.as_ref());
+        // Write the file before starting the process, so this write cannot overwrite the new process's first hook
+        let written = current.relaunching(Status::Starting, intent == agent::LaunchIntent::Fresh);
+        agent::save(&written)?;
+        (launch, current, written)
+    };
+    let launched = match written.pane_id.as_ref().filter(|p| panes.contains_key(*p)) {
+        Some(pane) => tmux
+            .run(["set-option", crate::tmux::USER_PANE_SCOPE, "-t", pane, "@bca_status", agent::initial_tab_status(written.kind).name()])
+            .and_then(|_| {
+                let id = format!("BCA_ID={}", written.name);
+                tmux.run(["respawn-pane", "-k", "-t", pane, "-c", &written.cwd, "-e", &id, &launch]).map(|_| ())
+            }),
+        None => open_agent_window(tmux, bca, &written, &launch, &[]).map(|_| ()),
+    };
+    if launched.is_err() {
+        // Nothing was started: reconciled field by field as in the app (`Agent::after_failed_relaunch`), so a hook's
+        // newer id and any turn stay, and otherwise the identity it would have replaced comes back.
+        let _lock = agent::lock()?;
+        if let Some(current) = agent::load(&written.name)? {
+            let kept = current.after_failed_relaunch(&before, &written);
+            agent::save(&Agent { status: Status::Exited, status_since: now_secs(), ..kept })?;
         }
-        None => open_agent_window(tmux, bca, &restarted, &launch, &[]).map(|_| ()),
     }
+    launched
 }
 
 /// Keep the record until the pane is gone, then close the window if only the sidebar remains.

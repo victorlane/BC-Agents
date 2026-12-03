@@ -52,7 +52,7 @@ Every existing agent's launch and resume commands have verbatim unit tests; movi
 ## Pi (`@mariozechner/pi-coding-agent`, command `pi`, verified on 0.73.1)
 
 - Uses your own `pi`, providers, extensions and settings. BC Agents does not set `PI_CODING_AGENT_DIR` or add `--no-extensions`; it only adds `--extension BCA_HOME/pi/bca-status.mjs`.
-- **Status:** same scheme as the StepFun extension: `session_start` -> `SessionStart`, `agent_start` -> `UserPromptSubmit`, `agent_end` -> `Stop` (with the last reply, or the error on failure); `SessionEnd` is sent only on a real exit (`reason: quit`), and `/new` or `/resume` follow the new session file.
+- **Status:** same scheme as the StepFun extension: `session_start` -> `SessionStart` with Pi's `reason` as `source` (a session picked with `/resume` or forked counts as one with history), `agent_start` -> `UserPromptSubmit`, `agent_end` -> `Stop` (with the last reply, or the error on failure); `SessionEnd` is sent only on a real exit (`reason: quit`), and `/new` or `/resume` follow the new session file.
 - **Resume:** the session id the extension reports is the session file path, so resume uses `--session <file>`; without one, `--continue`. **Model:** `--model provider/model`, reasoning effort `--thinking`; the app lists models that have keys with `pi --offline --list-models`.
 - **Permissions:** Pi has no approval prompts, so the permission switch does nothing (both settings produce the same launch command).
 
@@ -96,6 +96,10 @@ Gemini CLI is also a plain agent but belongs to the core list (`extra: false`), 
 ## `bca agents [--json]`
 
 One line per agent: display name, the path found or `not installed`, whether logged in (`yes` / `no` / `unknown`; only determinable for Claude, Codex and Gemini CLI), how status is reported (hook type, or `none`), and source (`built-in` with hooks, `plain` for plain agents in the table, `agents.json` for user-added). The last line says which agents.json was read; invalid entries go to stderr. PATH lookup works like the app's: ask the login shell on the spot (10-second timeout; on failure use the `shell-path` the app last saved), plus the current PATH and common install directories; files are only checked, never run. Without `BCA_HOME` it looks at the desktop app's `~/.bca/app`. `--json` prints `{agents, agents_json, warnings}`, where each item in `agents` matches the app's `clis_detect`.
+
+## `bca added [--context] [--json]`
+
+A read-only list of what BC Agents adds: the hook files it generates under `BCA_HOME`, its hooks in the user's own Kimi and Antigravity settings (with the first backup, if any), the custom agents file, the default launch command of every installed agent, the project memory MCP server for the current folder (only while memory is on: the bank, its endpoint and how Claude, Codex and opencode are given it), the checkpoint a finished turn saves, and the notes injected at a conversation's start (the conversation commands, the computer guide, task notes and, with memory on, the memory note). `--context` prints the static notes in full. Nothing is set up, settled or run: no hooks are written, the permission choice is not saved, the memory server is not started, and agents are only looked up on PATH. Without `BCA_HOME` it looks at the desktop app's `~/.bca/app`.
 
 ## Deferred: zcode
 

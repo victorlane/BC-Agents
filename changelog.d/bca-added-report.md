@@ -1,0 +1,1 @@
+- The read-only `bca added` command lists what BC Agents adds to agent launches and conversations: generated hook files, its hooks in user settings, default launch commands, the project memory server and memory note (while memory is on), the checkpoint taken when a turn ends, and the startup notes. Use `--context` for the full static notes or `--json` for structured output.
