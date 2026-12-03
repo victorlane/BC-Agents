@@ -1,8 +1,7 @@
 /** Updating BC Agents from inside the app: a quiet check soon after launch (at most once a day, `update_check: false`
- *  in settings.json turns it off) and 「检查更新…」 in the BC Agents menu. Text follows the system language (i18n.ts). */
+ *  in settings.json turns it off) and Check for Updates… in the BC Agents menu. */
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { isChinese, tr } from "./i18n";
 
 export interface UpdateCheck {
   status: "available" | "latest" | "skipped" | "unsupported";
@@ -17,12 +16,11 @@ type Progress = { phase: "download"; downloaded: number; total: number | null } 
 
 const LAUNCH_DELAY_MS = 20_000;
 
-/** Release notes are written Chinese first, then English after a `---` line; each language gets its half. */
-export function notesFor(notes: string | null, zh: boolean): string {
+/** The English part of release notes: older releases put a Chinese half first, then the English after a `---` line. */
+export function notesFor(notes: string | null): string {
   if (!notes) return "";
   const parts = notes.split(/\r?\n-{3,}\r?\n/);
-  const text = parts.length > 1 ? (zh ? parts[0] : parts.slice(1).join("\n")) : notes;
-  return text.trim();
+  return (parts.length > 1 ? parts.slice(1).join("\n") : notes).trim();
 }
 
 /** A run of text inside a note line: plain, `code` or **bold**. */
@@ -41,8 +39,8 @@ export function parseInline(line: string): Inline[] {
   return spans;
 }
 
-/** Wrapped lines join with a space, except between two Chinese characters. */
-const joinLine = (a: string, b: string): string => (/[\u3000-\u9fff\uff00-\uffef]$/.test(a) && /^[\u3000-\u9fff\uff00-\uffef]/.test(b) ? a + b : `${a} ${b}`);
+/** Wrapped lines join with a space. */
+const joinLine = (a: string, b: string): string => `${a} ${b}`;
 
 /** Blank lines separate paragraphs; "- " (or "* ") lines make a list, an indented line continues the item above.
  *  A "#" heading becomes a bold paragraph. */
@@ -106,13 +104,11 @@ export function renderNotes(text: string, doc: Pick<Document, "createElement"> =
 }
 
 export function progressText(p: Progress): string {
-
-  if (p.phase === "install") return tr("正在安装…", "Installing…");
-  if (p.phase === "restart") return tr("正在重启…", "Restarting…");
+  if (p.phase === "install") return "Installing…";
+  if (p.phase === "restart") return "Restarting…";
   const mb = (n: number) => (n / 1048576).toFixed(1);
-  if (p.total) return tr(`正在下载 ${Math.floor((p.downloaded / p.total) * 100)}%（${mb(p.downloaded)} / ${mb(p.total)} MB）`,
-    `Downloading ${Math.floor((p.downloaded / p.total) * 100)}% (${mb(p.downloaded)} / ${mb(p.total)} MB)`);
-  return tr(`正在下载 ${mb(p.downloaded)} MB`, `Downloading ${mb(p.downloaded)} MB`);
+  if (p.total) return `Downloading ${Math.floor((p.downloaded / p.total) * 100)}% (${mb(p.downloaded)} / ${mb(p.total)} MB)`;
+  return `Downloading ${mb(p.downloaded)} MB`;
 }
 
 let card: HTMLElement | null = null;
@@ -153,9 +149,9 @@ function showCard(heading: string, fill: (body: HTMLElement) => void): void {
   title.className = "update-title";
   title.id = "update-card-title";
   title.textContent = heading;
-  const collapse = button(tr("收起", "Minimize"), false, () => setCardOpen(false));
+  const collapse = button("Minimize", false, () => setCardOpen(false));
   collapse.classList.add("update-collapse");
-  collapse.title = tr("收起到左侧工具栏", "Minimize to the left toolbar");
+  collapse.title = "Minimize to the left toolbar";
   head.append(title, collapse);
   card.append(head);
   card.addEventListener("keydown", (event) => {
@@ -171,13 +167,13 @@ function showCard(heading: string, fill: (body: HTMLElement) => void): void {
 
 function showMessage(text: string): void {
   availableVersion = null;
-  showCard(tr("BC Agents 更新", "BC Agents Updates"), (body) => {
+  showCard("BC Agents Updates", (body) => {
     const p = document.createElement("p");
     p.className = "update-message";
     p.textContent = text;
     const row = document.createElement("div");
     row.className = "update-actions";
-    row.append(button(tr("好", "OK"), true, () => {
+    row.append(button("OK", true, () => {
       body.remove();
       card = null;
       paintEntry();
@@ -189,17 +185,16 @@ function showMessage(text: string): void {
 
 function showAvailable(check: UpdateCheck): void {
   availableVersion = check.version;
-  showCard(tr(`BC Agents ${check.version} 可以更新了`, `BC Agents ${check.version} is available`), (body) => {
+  showCard(`BC Agents ${check.version} is available`, (body) => {
     const sub = document.createElement("div");
     sub.className = "update-sub";
-    sub.textContent = tr(`现在是 ${check.current}`, `You have ${check.current}`) + (check.date ? ` · ${check.date}` : "");
+    sub.textContent = `You have ${check.current}` + (check.date ? ` · ${check.date}` : "");
     body.append(sub);
-    const notes = notesFor(check.notes, isChinese());
+    const notes = notesFor(check.notes);
     if (notes) body.append(renderNotes(notes));
     const safe = document.createElement("p");
     safe.className = "update-hint";
-    safe.textContent = tr("更新时 BC Agents 会重启。Agent 对话在 tmux 里继续运行，重启后照常接上，不会中断。",
-      "BC Agents restarts to update. Agent conversations keep running in tmux and reconnect after the restart.");
+    safe.textContent = "BC Agents restarts to update. Agent conversations keep running in tmux and reconnect after the restart.";
     const status = document.createElement("p");
     status.className = "update-status";
     status.hidden = true;
@@ -208,7 +203,7 @@ function showAvailable(check: UpdateCheck): void {
     bar.hidden = true;
     const row = document.createElement("div");
     row.className = "update-actions";
-    const go = button(tr("更新并重启", "Update and Restart"), true, () => void install());
+    const go = button("Update and Restart", true, () => void install());
     row.append(go);
     body.append(safe, bar, status, row);
 
@@ -218,7 +213,7 @@ function showAvailable(check: UpdateCheck): void {
       row.hidden = true;
       status.hidden = bar.hidden = false;
       status.classList.remove("error");
-      status.textContent = tr("正在连接…", "Connecting…");
+      status.textContent = "Connecting…";
       let stop: UnlistenFn | undefined;
       try {
         stop = await listen<Progress>("update-progress", ({ payload }) => {
@@ -233,9 +228,8 @@ function showAvailable(check: UpdateCheck): void {
         row.hidden = false;
         bar.hidden = true;
         status.classList.add("error");
-        status.textContent = tr(`更新没有完成：${String(error)}。BC Agents 还是原来的版本，可以再试一次。`,
-          `The update did not finish: ${String(error)}. BC Agents is unchanged; you can try again.`);
-        go.textContent = tr("再试一次", "Try Again");
+        status.textContent = `The update did not finish: ${String(error)}. BC Agents is unchanged; you can try again.`;
+        go.textContent = "Try Again";
       } finally {
         stop?.();
       }
@@ -263,7 +257,7 @@ async function check(manual: boolean): Promise<void> {
   if (!result || superseded()) return;
   if (result.status === "available") showAvailable(result);
   else if (manual && result.status === "latest")
-    showMessage(tr(`BC Agents ${result.current} 已是最新版本。`, `BC Agents ${result.current} is up to date.`));
+    showMessage(`BC Agents ${result.current} is up to date.`);
   else if (manual && result.message) showMessage(result.message);
   if (manual && card !== previous) setCardOpen(true);
 }
@@ -275,11 +269,11 @@ function paintEntry(): void {
   entry.setAttribute("aria-expanded", String(open));
   if (card) entry.setAttribute("aria-controls", card.id);
   else entry.removeAttribute("aria-controls");
-  if (open) entry.title = tr("收起更新卡", "Minimize update card");
-  else if (installing) entry.title = tr("查看更新进度", "Show update progress");
-  else if (availableVersion) entry.title = tr(`BC Agents ${availableVersion} 可以更新了`, `BC Agents ${availableVersion} is available`);
-  else if (card) entry.title = tr("显示更新信息", "Show update information");
-  else entry.title = tr("检查更新…", "Check for Updates…");
+  if (open) entry.title = "Minimize update card";
+  else if (installing) entry.title = "Show update progress";
+  else if (availableVersion) entry.title = `BC Agents ${availableVersion} is available`;
+  else if (card) entry.title = "Show update information";
+  else entry.title = "Check for Updates…";
   entry.setAttribute("aria-label", entry.title);
 }
 

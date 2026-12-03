@@ -306,7 +306,7 @@ button {
   color: var(--text-2);
 }
 
-/* "另有 2 家暂无数据": unfolds the vendors without numbers. */
+/* "2 more without data": unfolds the vendors without numbers. */
 .limit-nodata {
   align-self: flex-start;
   padding: 0;
@@ -435,7 +435,7 @@ body.sidebar-resizing * {
   user-select: none !important;
 }
 
-/* 外观… text size: everything under the header scales; the header keeps the traffic lights where macOS draws them. */
+/* Appearance… text size: everything under the header scales; the header keeps the traffic lights where macOS draws them. */
 .sidebar > :not(.sidebar-head) {
   zoom: var(--sidebar-zoom, 1);
 }
@@ -666,7 +666,7 @@ body.fullscreen.side-hidden .under-lights .dv-tabs-and-actions-container {
   margin-bottom: 8px;
 }
 
-/* 在等你's urgency groups (等你批准, 待回复, 做完了): quieter than the section label above them. */
+/* Waiting for you's urgency groups (Needs your approval, Needs reply, Done): quieter than the section label above them. */
 .wait-group {
   padding: 4px 10px 0;
   font-size: 11px;
@@ -921,7 +921,7 @@ body.fullscreen.side-hidden .under-lights .dv-tabs-and-actions-container {
 }
 
 /* A task's agents sit under it: each dot lines up with the start of the task's name (24px + 8px dot + 8px gap),
-   so they read as its children, not as more tasks (11-09 用户). */
+   so they read as its children, not as more tasks (user, 11-09). */
 .task-agents {
   padding-left: 30px;
 }
@@ -1582,7 +1582,7 @@ body.fullscreen.side-hidden .under-lights .dv-tabs-and-actions-container {
 
 .new-pop {
   width: 330px;
-  /* A short window scrolls the form instead of hiding 建立 below the edge. */
+  /* A short window scrolls the form instead of hiding Create below the edge. */
   max-height: calc(100vh - 8px);
   overflow-y: auto;
 }
@@ -1646,7 +1646,7 @@ body.fullscreen.side-hidden .under-lights .dv-tabs-and-actions-container {
   color: var(--text);
 }
 
-/* Same inset as the agent dropdown under 类型. */
+/* Same inset as the agent dropdown under Agent. */
 .dir-select {
   margin: 2px 10px 4px;
 }
@@ -1884,7 +1884,7 @@ body.fullscreen.side-hidden .under-lights .dv-tabs-and-actions-container {
   position: absolute;
   inset: 0;
   padding: 10px 10px 8px 14px;
-  /* Maple Mono's italic l is a cursive loop; Kimi prints its thinking in italic and 用户 read it as a broken L. */
+  /* Maple Mono's italic l is a cursive loop; Kimi prints its thinking in italic and the user read it as a broken L. */
   font-feature-settings: "cv35";
 }
 
@@ -2007,22 +2007,6 @@ body.fullscreen.side-hidden .under-lights .dv-tabs-and-actions-container {
 
 .theme-pop {
   width: 260px;
-}
-
-.language-seg {
-  padding: 2px 6px 4px;
-}
-
-.language-restart {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
-  padding: 2px 10px 4px;
-}
-
-.language-restart[hidden] {
-  display: none;
 }
 
 .theme-presets {
@@ -2157,7 +2141,7 @@ body.fullscreen.side-hidden .under-lights .dv-tabs-and-actions-container {
   border: 1px solid var(--text-3);
 }
 
-/* 我的 Bot displays its avatars separately from conversation rows. */
+/* My Bots displays its avatars separately from conversation rows. */
 .resident-section {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -2473,7 +2457,7 @@ body.fullscreen.side-hidden .under-lights .dv-tabs-and-actions-container {
   padding: 2px 0 8px 24px;
 }
 
-/* A task card's 终点 and 重点 under its title. */
+/* A task card's Goal and Focus under its title. */
 .goal-line {
   display: flex;
   gap: 8px;
@@ -2933,7 +2917,7 @@ body.fullscreen.side-hidden .under-lights .dv-tabs-and-actions-container {
   color: var(--text-3);
 }
 
-/* 外观… text size rows: name on the left, − value + on the right, like the color rows. */
+/* Appearance… text size rows: name on the left, − value + on the right, like the color rows. */
 .font-size-controls {
   display: inline-flex;
   align-items: center;
@@ -2951,7 +2935,7 @@ body.fullscreen.side-hidden .under-lights .dv-tabs-and-actions-container {
   font-variant-numeric: tabular-nums;
 }
 
-/* 权限 in the new-task popover: the choice, then one line on what it means. */
+/* Permissions in the new-task popover: the choice, then one line on what it means. */
 .perm-picker {
   display: flex;
   flex-direction: column;

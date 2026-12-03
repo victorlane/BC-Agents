@@ -1,4 +1,4 @@
-/** 准备情况: what a new Mac still needs (docs/ONBOARDING.md, 第 5 阶段), one row each with one action: tmux (shipped
+/** Setup Checklist: what a new Mac still needs (docs/ONBOARDING.md, stage 5), one row each with one action: tmux (shipped
  *  inside BC Agents.app, so normally just a tick), the agent CLIs found on the PATH (`clis_detect`, file checks only)
  *  with Install or Sign in, browser use, Computer Use and notifications. Install, Sign in and browser setup type
  *  their command into a visible BC Agents terminal tab (setup.rs), so the person sees it run and can answer it; the
@@ -9,7 +9,6 @@ import { type CliFound, type CliReport, type SetupExtras, type SetupTabAction, c
 import { getClis, onClisChange, refreshClis, splitAgents } from "./models";
 import { missingLine } from "./newpopover";
 import { reportError } from "./store";
-import { tr } from "./i18n";
 
 export type CheckState = "ok" | "missing" | "note" | "info";
 
@@ -57,16 +56,16 @@ const canInstall = (report: CliReport, agent: CliFound): boolean =>
 
 /** A row for an agent that is not installed: Install when BC Agents can run its installer here. */
 export function missingItem(report: CliReport, agent: CliFound): CheckItem {
-  const base = { label: agent.name, state: "missing" as const, detail: tr("没装", "Not installed"), url: agent.install_url || undefined };
+  const base = { label: agent.name, state: "missing" as const, detail: "Not installed", url: agent.install_url || undefined };
   return canInstall(report, agent) ? { ...base, action: { do: "install", kind: agent.kind, name: agent.name } } : base;
 }
 
 function agentItem(report: CliReport, agent: CliFound): CheckItem {
   if (agent.path === null) return missingItem(report, agent);
   if (agent.signed_in === false) {
-    return { label: agent.name, state: "note", detail: tr("需登录", "Sign-in needed"), action: { do: "login", kind: agent.kind, name: agent.name } };
+    return { label: agent.name, state: "note", detail: "Sign-in needed", action: { do: "login", kind: agent.kind, name: agent.name } };
   }
-  return { label: agent.name, state: "ok", detail: agent.signed_in ? tr("已装，已登录", "Installed, signed in") : tr("已装", "Installed") };
+  return { label: agent.name, state: "ok", detail: agent.signed_in ? "Installed, signed in" : "Installed" };
 }
 
 /** The agents not installed that are offered (extra plain agents and the user's own only once found). */
@@ -85,8 +84,8 @@ export function installItems(report: CliReport): CheckItem[] {
   if (waiting.length > 0) {
     const first = waiting[0].name;
     const detail = waiting.length === 1
-      ? tr(`${first} 需要它`, `${first} needs it`)
-      : tr(`${first} 等 ${waiting.length} 个 Agent 需要它`, `Needed by ${first} and ${waiting.length - 1} more`);
+      ? `${first} needs it`
+      : `Needed by ${first} and ${waiting.length - 1} more`;
     items.push({ label: "Node.js", state: "note", detail, url: NODE_URL });
   }
   return items;
@@ -107,8 +106,8 @@ export function nodeItem(report: CliReport): CheckItem | null {
   if (node.version) {
     const own = Boolean(report.npm && node.dir && !report.npm.startsWith(node.dir));
     const detail = own
-      ? tr(`${node.version}，BC Agents 自带；你自己的 Node 优先`, `${node.version}, BC Agents' own; your own Node comes first`)
-      : tr(`${node.version}，BC Agents 自带`, `${node.version}, BC Agents' own`);
+      ? `${node.version}, BC Agents' own; your own Node comes first`
+      : `${node.version}, BC Agents' own`;
     return {
       label: "Node.js",
       state: "ok",
@@ -121,33 +120,33 @@ export function nodeItem(report: CliReport): CheckItem | null {
   return {
     label: "Node.js",
     state: "info",
-    detail: tr("没装；装 npm 类 Agent 时 BC Agents 会自己下载", "Not installed; BC Agents downloads it when an npm-based agent needs it"),
+    detail: "Not installed; BC Agents downloads it when an npm-based agent needs it",
     action: { do: "node", kind: "", name: "Node.js" },
     url: NODE_URL,
   };
 }
 
 function tmuxItem(report: CliReport): CheckItem {
-  if (report.tmux) return { label: "tmux", state: "ok", detail: report.tmux_bundled ? tr("内置", "Built in") : tr("已装", "Installed") };
-  return { label: "tmux", state: "missing", detail: tr("必需。在终端里运行：", "Required. Run in Terminal:"), command: "brew install tmux", url: TMUX_URL };
+  if (report.tmux) return { label: "tmux", state: "ok", detail: report.tmux_bundled ? "Built in" : "Installed" };
+  return { label: "tmux", state: "missing", detail: "Required. Run in Terminal:", command: "brew install tmux", url: TMUX_URL };
 }
 
 /** Browser use, Computer Use and notifications; `null` extras while they are being checked. */
 export function extraItems(report: CliReport, extras: SetupExtras | null): CheckItem[] {
-  const browser: CheckItem = { label: tr("浏览器", "Browser use"), state: "info", detail: tr("正在检查…", "Checking…") };
-  const computer: CheckItem = { label: tr("电脑操作", "Computer use"), state: "info", detail: tr("正在检查…", "Checking…") };
+  const browser: CheckItem = { label: "Browser use", state: "info", detail: "Checking…" };
+  const computer: CheckItem = { label: "Computer use", state: "info", detail: "Checking…" };
   if (extras) {
-    if (extras.browser) Object.assign(browser, { state: "ok", detail: tr("可用", "Ready") });
-    else if (report.npm || report.node?.supported) Object.assign(browser, { state: "note", detail: tr("未设置", "Not set up"), action: { do: "browser", kind: "", name: "" } });
-    else Object.assign(browser, { state: "note", detail: tr("需要 Node.js", "Needs Node.js"), url: NODE_URL });
-    if (extras.computer === "ready") Object.assign(computer, { state: "ok", detail: tr("可用", "Ready") });
-    else if (extras.computer === "permissions") Object.assign(computer, { state: "note", detail: tr("需授权", "Needs permission"), action: { do: "allow", kind: "", name: "" } });
-    else if (extras.computer === "install") Object.assign(computer, { state: "note", detail: tr("未设置", "Not set up"), action: { do: "computer", kind: "", name: "" } });
+    if (extras.browser) Object.assign(browser, { state: "ok", detail: "Ready" });
+    else if (report.npm || report.node?.supported) Object.assign(browser, { state: "note", detail: "Not set up", action: { do: "browser", kind: "", name: "" } });
+    else Object.assign(browser, { state: "note", detail: "Needs Node.js", url: NODE_URL });
+    if (extras.computer === "ready") Object.assign(computer, { state: "ok", detail: "Ready" });
+    else if (extras.computer === "permissions") Object.assign(computer, { state: "note", detail: "Needs permission", action: { do: "allow", kind: "", name: "" } });
+    else if (extras.computer === "install") Object.assign(computer, { state: "note", detail: "Not set up", action: { do: "computer", kind: "", name: "" } });
   }
   const notifications: CheckItem = {
-    label: tr("通知", "Notifications"),
+    label: "Notifications",
     state: "info",
-    detail: tr("后台时提醒", "When in background"),
+    detail: "When in background",
     action: { do: "notifications", kind: "", name: "" },
   };
   // A build without the helper (a local one) has no Computer Use row.
@@ -161,7 +160,7 @@ export function setupChecks(report: CliReport, extras: SetupExtras | null = null
   const items: CheckItem[] = [tmuxItem(report)];
   const installed = agentsOf(report).filter((a) => a.path !== null);
   if (installed.length > 0) items.push(...installed.map((a) => agentItem(report, a)));
-  else items.push({ label: "Agent", state: "missing", detail: tr("没找到，装一个：", "None found. Install one:") }, ...installItems(report));
+  else items.push({ label: "Agent", state: "missing", detail: "None found. Install one:" }, ...installItems(report));
   const node = nodeItem(report);
   if (node) items.push(node);
   return [...items, ...extraItems(report, extras)];
@@ -179,30 +178,30 @@ export function actionText(action: SetupAction): string {
   switch (action.do) {
     case "install":
     case "node":
-      return tr("安装", "Install");
+      return "Install";
     case "node-update":
-      return tr("更新", "Update");
+      return "Update";
     case "node-remove":
-      return tr("移除…", "Remove…");
+      return "Remove…";
     case "login":
-      return tr("登录", "Sign In");
+      return "Sign In";
     case "allow":
-      return tr("授权", "Allow");
+      return "Allow";
     case "browser":
     case "computer":
-      return tr("设置", "Set Up");
+      return "Set Up";
     case "notifications":
-      return tr("设置…", "Settings…");
+      return "Settings…";
   }
 }
 
 /** The tab (and, with no task yet, the task) a terminal action opens in. */
 export function tabLabel(action: SetupAction): string {
-  if (action.do === "install") return tr(`安装 ${action.name}`, `Install ${action.name}`);
-  if (action.do === "login") return tr(`登录 ${action.name}`, `Sign in to ${action.name}`);
-  if (action.do === "node") return tr("安装 Node.js", "Install Node.js");
-  if (action.do === "node-update") return tr("更新 Node.js", "Update Node.js");
-  return tr("设置浏览器", "Browser Setup");
+  if (action.do === "install") return `Install ${action.name}`;
+  if (action.do === "login") return `Sign in to ${action.name}`;
+  if (action.do === "node") return "Install Node.js";
+  if (action.do === "node-update") return "Update Node.js";
+  return "Browser Setup";
 }
 
 /** Opens a terminal action's tab (main.ts: setup_run, then shows it); the tab's agent name. */
@@ -243,7 +242,7 @@ export function installStalled(idle: boolean | null, seenBusy: boolean, elapsedM
   return idle === true && (seenBusy || elapsedMs >= START_GRACE_MS);
 }
 
-/** One terminal action's run. Its polls answer late: one may land after 返回 and a newer action has started. */
+/** One terminal action's run. Its polls answer late: one may land after Back and a newer action has started. */
 export interface SetupRun {
   /** Still the latest run and not finished: its poll results still count. */
   live(): boolean;
@@ -267,9 +266,9 @@ export function startSetupRun(end: (latest: boolean) => void): SetupRun {
   };
 }
 
-const STALLED = (): string => tr("没装完，见标签页", "Install didn't finish — see the tab");
+const STALLED = (): string => "Install didn't finish — see the tab";
 
-/** Runs `action`. Terminal ones hide `overlay` behind a small 返回 button and check every few seconds; once the
+/** Runs `action`. Terminal ones hide `overlay` behind a small Back button and check every few seconds; once the
  *  agent is found (signed in, the runtime installed) the overlay comes back by itself. */
 export async function runAction(action: SetupAction, overlay: HTMLElement, repaint: () => void): Promise<void> {
   if (action.do === "computer" || action.do === "allow" || action.do === "notifications") {
@@ -294,7 +293,7 @@ export async function runAction(action: SetupAction, overlay: HTMLElement, repai
   running = action;
   stalled = null;
   overlay.hidden = true;
-  const backText = tr("返回准备情况", "Back to Setup");
+  const backText = "Back to Setup";
   const run = startSetupRun((latest) => {
     window.clearInterval(timer);
     back.remove();
@@ -309,13 +308,13 @@ export async function runAction(action: SetupAction, overlay: HTMLElement, repai
   let seenBusy = false;
   const timer = window.setInterval(() => {
     if (!run.live()) return window.clearInterval(timer);
-    // Given up: bring the overlay back rather than leave the row "in progress" and the 返回 button up for good.
+    // Given up: bring the overlay back rather than leave the row "in progress" and the Back button up for good.
     if (Date.now() - started > POLL_FOR_MS) return run.finish();
     const extras = action.do === "browser" ? setupExtras().catch(() => null) : Promise.resolve(null);
     // Asked before the detection, so a command that exited after installing is seen installed, not stalled.
     const idle = watchesTab(action) && tab ? setupTabIdle(tab).catch(() => null) : Promise.resolve(null);
     void idle.then((i) => Promise.all([i, refreshClis(), extras])).then(([i, , e]) => {
-      // A poll that answers after 返回 (or after a newer action started) changes nothing.
+      // A poll that answers after Back (or after a newer action started) changes nothing.
       if (!run.live()) return;
       if (done(action, e)) return run.finish();
       if (i === false) seenBusy = true;
@@ -334,7 +333,7 @@ function row(item: CheckItem, overlay: HTMLElement | null, repaint: () => void):
   const head = document.createElement("div");
   head.className = "setup-item-head";
   const same = (a: SetupAction | null): boolean => Boolean(item.action && a?.do === item.action.do && a.kind === item.action.kind);
-  const detail = same(stalled) ? STALLED() : same(running) ? tr("进行中…", "In progress…") : item.detail;
+  const detail = same(stalled) ? STALLED() : same(running) ? "In progress…" : item.detail;
   head.append(
     Object.assign(document.createElement("span"), { className: "setup-mark", textContent: MARKS[item.state], ariaHidden: "true" }),
     Object.assign(document.createElement("span"), { className: "setup-label", textContent: item.label }),
@@ -347,7 +346,7 @@ function row(item: CheckItem, overlay: HTMLElement | null, repaint: () => void):
       // Removing takes the agents installed with it too: a second click confirms, after saying so.
       if (action.do === "node-remove" && !go.dataset.armed) {
         go.dataset.armed = "1";
-        go.textContent = tr("确认移除", "Confirm Remove");
+        go.textContent = "Confirm Remove";
         detailEl.textContent = removeWarning(getClis()?.node?.agents ?? []);
         return;
       }
@@ -359,7 +358,7 @@ function row(item: CheckItem, overlay: HTMLElement | null, repaint: () => void):
   // nodejs.org stays next to BC Agents' own Install: the way to do it by hand when the download cannot be made.
   if (item.url && (!item.action || !overlay || item.action.do === "node")) {
     const url = item.url;
-    const link = button(item.url === NODE_URL ? "nodejs.org" : tr("安装说明", "Install guide"), "link-btn", () => pathOpen(url).catch(reportError));
+    const link = button(item.url === NODE_URL ? "nodejs.org" : "Install guide", "link-btn", () => pathOpen(url).catch(reportError));
     link.title = url;
     head.append(link);
   }
@@ -368,8 +367,8 @@ function row(item: CheckItem, overlay: HTMLElement | null, repaint: () => void):
     const command = item.command;
     const line = document.createElement("div");
     line.className = "setup-command";
-    const copy = button(tr("复制", "Copy"), "btn", () => {
-      clipboardWrite(command).then(() => (copy.textContent = tr("已复制", "Copied"))).catch(reportError);
+    const copy = button("Copy", "btn", () => {
+      clipboardWrite(command).then(() => (copy.textContent = "Copied")).catch(reportError);
     });
     line.append(Object.assign(document.createElement("code"), { textContent: command }), copy);
     li.append(line);
@@ -379,9 +378,9 @@ function row(item: CheckItem, overlay: HTMLElement | null, repaint: () => void):
 
 /** What removing BC Agents' Node also removes. */
 export function removeWarning(agents: string[]): string {
-  if (agents.length === 0) return tr("移除 BC Agents 自带的 Node.js？", "Remove BC Agents' own Node.js?");
-  const names = agents.join(tr("、", ", "));
-  return tr(`连同用它装的 ${names} 一起移除？`, `Remove it along with ${names}, installed with it?`);
+  if (agents.length === 0) return "Remove BC Agents' own Node.js?";
+  const names = agents.join(", ");
+  return `Remove it along with ${names}, installed with it?`;
 }
 
 /** A list of rows; buttons act and hide `overlay` while a terminal action runs. */
@@ -406,12 +405,12 @@ export function checklistElement(report: CliReport, overlay: HTMLElement | null,
 export function setupNotes(report: CliReport | null): HTMLElement[] {
   if (!report) return [];
   if (!setupReady(report)) {
-    const open = button(tr("准备情况…", "Setup Checklist…"), "btn primary", () => showSetupChecklist());
-    return [Object.assign(document.createElement("div"), { className: "empty-note", textContent: tr("还没有 Agent。", "No agent yet.") }), open];
+    const open = button("Setup Checklist…", "btn primary", () => showSetupChecklist());
+    return [Object.assign(document.createElement("div"), { className: "empty-note", textContent: "No agent yet." }), open];
   }
   const note = document.createElement("div");
   note.className = "empty-note";
-  note.textContent = `${tr("找到：", "Found: ")}${agentsOf(report).filter((a) => a.path !== null).map((a) => a.name).join(tr("、", ", "))}`;
+  note.textContent = `Found: ${agentsOf(report).filter((a) => a.path !== null).map((a) => a.name).join(", ")}`;
   const notes: HTMLElement[] = [note];
   const line = missingLine(splitAgents(report).missing);
   if (line) notes.push(line);
@@ -421,7 +420,7 @@ export function setupNotes(report: CliReport | null): HTMLElement[] {
 let openClose: (() => void) | null = null;
 
 /** The checklist over the window, from the menu or at start while something is missing. Repainted whenever the
- *  detection answers again (重新检查, coming back to the window, an action finishing). */
+ *  detection answers again (Check Again, coming back to the window, an action finishing). */
 export function showSetupChecklist(): void {
   if (openClose) return;
   const overlay = document.createElement("div");
@@ -429,7 +428,7 @@ export function showSetupChecklist(): void {
   const card = document.createElement("div");
   card.className = "guide-card";
   card.setAttribute("role", "dialog");
-  card.setAttribute("aria-label", tr("准备情况", "Setup Checklist"));
+  card.setAttribute("aria-label", "Setup Checklist");
   const body = document.createElement("div");
   body.className = "guide-body";
   const lead = Object.assign(document.createElement("p"), { className: "guide-lead" });
@@ -437,10 +436,10 @@ export function showSetupChecklist(): void {
   const paint = () => {
     const report = getClis();
     lead.textContent = setupReady(report)
-      ? tr("可以开始了。", "Ready to go.")
+      ? "Ready to go."
       : report?.tmux === null
-        ? tr("需要 tmux 和一个 Agent。", "Needs tmux and one agent.")
-        : tr("装一个 Agent 就能开始。", "Install one agent to start.");
+        ? "Needs tmux and one agent."
+        : "Install one agent to start.";
     body.replaceChildren(...(report ? [checklistElement(report, overlay, extras, refresh)] : []));
   };
   const refresh = () => {
@@ -467,15 +466,15 @@ export function showSetupChecklist(): void {
     overlay.remove();
     openClose = null;
   };
-  const recheck = button(tr("重新检查", "Check Again"), "btn", () => {
+  const recheck = button("Check Again", "btn", () => {
     void refreshClis().catch(reportError);
     checkExtras();
   });
-  const doneBtn = button(tr("关闭", "Close"), "btn primary", close);
+  const doneBtn = button("Close", "btn primary", close);
   const foot = document.createElement("div");
   foot.className = "guide-foot";
   foot.append(recheck, doneBtn);
-  card.append(Object.assign(document.createElement("h1"), { className: "guide-title", textContent: tr("准备情况", "Setup Checklist") }), lead, body, foot);
+  card.append(Object.assign(document.createElement("h1"), { className: "guide-title", textContent: "Setup Checklist" }), lead, body, foot);
   overlay.append(card);
   window.addEventListener("keydown", onKey, true);
   paint();

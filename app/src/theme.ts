@@ -1,5 +1,4 @@
 import type { ITheme } from "@xterm/xterm";
-import { tr } from "./i18n";
 
 /** Three picked colors; every other interface color is mixed from them so any choice stays consistent. */
 export interface Theme {
@@ -15,22 +14,16 @@ export const BCA: Theme = { bg: "#0e1511", text: "#e9efe9", accent: "#00a651" };
 export const BCA_LIGHT: Theme = { bg: "#faf9f5", text: "#17160f", accent: "#006838" };
 const MOCHA: Theme = { bg: "#1e1e2e", text: "#cdd6f4", accent: "#89b4fa" };
 
-/** `name` is read when shown, so it follows the system language set after this module loads. */
-const preset = (zh: string, en: string, theme: Theme): { readonly name: string; theme: Theme } => ({
-  get name() { return tr(zh, en); },
-  theme,
-});
-
-export const PRESETS: { readonly name: string; theme: Theme }[] = [
+export const PRESETS: { name: string; theme: Theme }[] = [
   // The default: BC Agents green on a green-black ground.
   { name: "BC Agents", theme: BCA },
   { name: "BC Agents Light", theme: BCA_LIGHT },
-  preset("夜灰", "Night Gray", { bg: "#1e1f24", text: "#dcdee3", accent: "#5b9cf5" }),
-  preset("纯黑", "Pure Black", { bg: "#0f0f10", text: "#e4e4e6", accent: "#43a5a5" }),
+  { name: "Night Gray", theme: { bg: "#1e1f24", text: "#dcdee3", accent: "#5b9cf5" } },
+  { name: "Pure Black", theme: { bg: "#0f0f10", text: "#e4e4e6", accent: "#43a5a5" } },
   // Upstream's default: near-black with a blue accent.
-  preset("墨黑", "Ink Black", INK),
-  preset("暖棕", "Warm Brown", { bg: "#24201c", text: "#e3dcd2", accent: "#c9785d" }),
-  preset("浅色", "Light", { bg: "#f6f5f2", text: "#26272b", accent: "#2f6fd6" }),
+  { name: "Ink Black", theme: INK },
+  { name: "Warm Brown", theme: { bg: "#24201c", text: "#e3dcd2", accent: "#c9785d" } },
+  { name: "Light", theme: { bg: "#f6f5f2", text: "#26272b", accent: "#2f6fd6" } },
   // Catppuccin Mocha, a Ghostty theme; the previous default.
   { name: "Mocha", theme: MOCHA },
 ];

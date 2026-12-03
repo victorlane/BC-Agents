@@ -58,17 +58,17 @@ describe("progress reads", () => {
 
 describe("parseGoals", () => {
   it("takes the first heading and every checkbox line, nested or not", () => {
-    const g = parseGoals("intro\n# BC Agents 代替 Orca\n\n## 已做\n- [x] **A1** 桌面版\n  - [X] 子项\n* [ ] `C2` 花园\n- 普通列表\n", "/w/bca");
-    expect(g.title).toBe("BC Agents 代替 Orca");
+    const g = parseGoals("intro\n# BC Agents replaces Orca\n\n## Done\n- [x] **A1** desktop app\n  - [X] sub-item\n* [ ] `C2` garden\n- plain list\n", "/w/bca");
+    expect(g.title).toBe("BC Agents replaces Orca");
     expect(g.items).toEqual([
-      { done: true, text: "A1 桌面版" },
-      { done: true, text: "子项" },
-      { done: false, text: "C2 花园" },
+      { done: true, text: "A1 desktop app" },
+      { done: true, text: "sub-item" },
+      { done: false, text: "C2 garden" },
     ]);
   });
 
   it("falls back to the folder name", () => {
-    expect(parseGoals("- [ ] x", "/w/01_项目/notes").title).toBe("notes");
+    expect(parseGoals("- [ ] x", "/w/01_projects/notes").title).toBe("notes");
   });
 });
 
@@ -77,7 +77,7 @@ describe("projectProgress", () => {
     files: [
       { dir: "/w/a", text: "- [x] 1\n- [ ] 2\n- [ ] 3" },
       { dir: "/w/b", text: "- [x] 1" },
-      { dir: "/w/prose", text: "# 只有文字\n没有勾选框" },
+      { dir: "/w/prose", text: "# Only prose\nno checkboxes" },
     ],
     agents: { one: "/w/b", gone: "/w/b", two: "/w/a" },
   };
@@ -99,12 +99,12 @@ describe("WorkBuddy", () => {
   it("marks what it is doing; with nothing in progress the first pending step is next", () => {
     expect(wbRows([t("a", "completed"), t("b", "in_progress"), t("c", "pending")]).map((r) => [r.done, r.tag])).toEqual([
       [true, undefined],
-      [false, "正在做"],
+      [false, "In progress"],
       [false, undefined],
     ]);
-    expect(wbRows([t("a", "completed"), t("b", "pending"), t("c", "pending")]).map((r) => r.tag)).toEqual([undefined, "下一步", undefined]);
-    expect(wbRows([t("a", "completed"), t("b", "in_progress"), t("c", "in_progress")], true).map((r) => r.tag)).toEqual([undefined, "停在这", undefined]);
-    expect(goalRows([{ done: true, text: "x" }, { done: false, text: "y" }]).map((r) => r.tag)).toEqual([undefined, "下一步"]);
+    expect(wbRows([t("a", "completed"), t("b", "pending"), t("c", "pending")]).map((r) => r.tag)).toEqual([undefined, "Next", undefined]);
+    expect(wbRows([t("a", "completed"), t("b", "in_progress"), t("c", "in_progress")], true).map((r) => r.tag)).toEqual([undefined, "Stopped here", undefined]);
+    expect(goalRows([{ done: true, text: "x" }, { done: false, text: "y" }]).map((r) => r.tag)).toEqual([undefined, "Next"]);
   });
 
   it("shows conversations with a task list or still running, at most five", () => {
@@ -115,8 +115,8 @@ describe("WorkBuddy", () => {
 
   it("dates: clock time today, day otherwise", () => {
     const now = new Date(2026, 10, 9, 15, 0).getTime();
-    expect(wbWhen(new Date(2026, 10, 9, 14, 5).getTime(), now)).toBe("今天 14:05");
-    expect(wbWhen(new Date(2026, 7, 13, 9, 0).getTime(), now)).toBe("8月13日");
+    expect(wbWhen(new Date(2026, 10, 9, 14, 5).getTime(), now)).toBe("Today 14:05");
+    expect(wbWhen(new Date(2026, 7, 13, 9, 0).getTime(), now)).toBe("Aug 13");
   });
 });
 
@@ -139,10 +139,10 @@ describe("todoProjects", () => {
       ["Gamma", 0, 1, null],
     ]);
     expect(p[1].rows.map((x) => [x.text, x.tag ?? null])).toEqual([
-      ["d", "正在做"],
-      ["c", "卡住"],
-      ["e  11-20 截止", null],
-      ["b  12-01 截止", null],
+      ["d", "In progress"],
+      ["c", "Blocked"],
+      ["e  due 11-20", null],
+      ["b  due 12-01", null],
     ]);
   });
 
@@ -212,7 +212,7 @@ describe("progress cards", () => {
     page.setGoals(goals);
     // The GOALS.md list and the to-dos fold into one line until it is opened.
     expect(root.find("goal-head").map((h) => h.attributes.get("aria-expanded"))).toEqual(["false"]);
-    expect(root.find("goal-frac")[0].textContent).toBe("项目清单 1　待办 1");
+    expect(root.find("goal-frac")[0].textContent).toBe("Project lists 1   To-dos 1");
     root.find("goal-head")[0].listeners.get("click")!();
     expect(root.find("goal-head").map((h) => h.attributes.get("aria-expanded"))).toEqual(["true", "false", "false"]);
     expect(root.find("goal-items")).toHaveLength(0);
@@ -220,13 +220,13 @@ describe("progress cards", () => {
     root.find("goal-head")[2].focus();
     root.find("goal-head")[2].listeners.get("click")!();
     expect(root.find("goal-head").map((h) => h.attributes.get("aria-expanded"))).toEqual(["true", "false", "true"]);
-    expect(root.find("goal-text").map((n) => n.textContent)).toEqual(["Next  12-01 截止"]);
+    expect(root.find("goal-text").map((n) => n.textContent)).toEqual(["Next  due 12-01"]);
     expect(dom.activeElement).toBe(root.find("goal-head")[2]);
 
     page.setGoals({ ...goals, todos: [{ ...goals.todos[0], title: "Updated" }] });
     page.setAgents([]);
     expect(root.find("goal-head").map((h) => h.attributes.get("aria-expanded"))).toEqual(["true", "false", "true"]);
-    expect(root.find("goal-text").map((n) => n.textContent)).toEqual(["Updated  12-01 截止"]);
+    expect(root.find("goal-text").map((n) => n.textContent)).toEqual(["Updated  due 12-01"]);
     expect(dom.activeElement).toBe(root.find("goal-head")[2]);
     root.find("goal-head")[2].listeners.get("click")!();
     expect(dom.activeElement).toBe(root.find("goal-head")[2]);
@@ -263,46 +263,46 @@ describe("task cards", () => {
     const task = (id: string) => ({ id, name: id, project: "/w", auto_name: false, created_at: 0, agents: [] });
     const page = new ProgressPage(() => {}, () => [task("one"), task("two")]);
     const root = page.element as unknown as Element;
-    const valid = { path: "/goals/two.md", text: "# 重点\nReview\n" };
-    page.setTaskGoals({ one: { path: "/goals/one.md", text: "", read_error: "无法读取 /goals/one.md" }, two: valid });
+    const valid = { path: "/goals/two.md", text: "# Focus\nReview\n" };
+    page.setTaskGoals({ one: { path: "/goals/one.md", text: "", read_error: "cannot read /goals/one.md" }, two: valid });
     expect(root.find("goal-head")).toHaveLength(2);
     root.find("goal-head")[0].listeners.get("click")!();
     expect(root.find("goal-sub")[0].textContent).toContain("one.md");
     expect(root.find("goal-action")).toHaveLength(0);
     expect(root.find("goal-gist")[0].textContent).toBe("Review");
-    page.setTaskGoals({ one: { path: "/goals/one.md", text: "# 清单\n- [ ] Fixed\n" }, two: valid });
+    page.setTaskGoals({ one: { path: "/goals/one.md", text: "# Checklist\n- [ ] Fixed\n" }, two: valid });
     expect(root.find("goal-text")[0].textContent).toBe("Fixed");
-    expect(root.find("goal-action")[0].textContent).toBe("编辑");
+    expect(root.find("goal-action")[0].textContent).toBe("Edit");
   });
 
-  it("folded: one line with the count and one with the 重点, tasks without a file after, together as one line", () => {
+  it("folded: one line with the count and one with the focus, tasks without a file after, together as one line", () => {
     vi.stubGlobal("document", { activeElement: null, createElement: () => new Element() });
     const task = (id: string, name: string) => ({ id, project: "/w", name, auto_name: false, created_at: 0, agents: ["claude-a"] });
-    const page = new ProgressPage(() => {}, () => [task("t-1", "随手问"), task("t-2", "求职")]);
+    const page = new ProgressPage(() => {}, () => [task("t-1", "Quick question"), task("t-2", "Job search")]);
     const root = page.element as unknown as Element;
     page.setAgents([agent("claude-a")]);
     page.setTaskGoals({
       "t-1": { path: "/h/goals/t-1.md", text: GOAL_TEMPLATE },
-      "t-2": { path: "/h/goals/t-2.md", text: "# 终点\n拿到 offer\n\n# 重点\n今天投完帆软\n\n# 清单\n- [x] 改简历\n- [ ] 投十家\n\n# 记录\n- 11-19 A 公司不招了\n" },
+      "t-2": { path: "/h/goals/t-2.md", text: "# Goal\nLand an offer\n\n# Focus\nSend the last applications today\n\n# Checklist\n- [x] Update CV\n- [ ] Apply to ten\n\n# Notes\n- 11-19 Company A stopped hiring\n" },
     });
     const heads = () => root.find("goal-name").map((n) => n.children.at(-1));
-    expect(heads()).toEqual(["求职", "1 个任务还没写终点"]);
+    expect(heads()).toEqual(["Job search", "1 task has no goal yet"]);
     expect(root.find("goal-frac").map((n) => n.textContent)).toEqual(["1/2"]);
-    expect(root.find("goal-gist").map((n) => n.textContent)).toEqual(["今天投完帆软"]);
+    expect(root.find("goal-gist").map((n) => n.textContent)).toEqual(["Send the last applications today"]);
     // No conversation chips, notes or checklist until a card is opened.
     expect(root.find("goal-person")).toHaveLength(0);
     expect(root.find("goal-note")).toHaveLength(0);
 
     root.find("goal-head")[0].listeners.get("click")!();
     expect(root.find("goal-gist")).toHaveLength(0);
-    expect(root.find("goal-line-label").map((n) => n.textContent)).toEqual(["终点", "重点"]);
-    expect(root.find("goal-note").map((n) => n.textContent)).toEqual(["11-19 A 公司不招了"]);
-    expect(root.find("goal-action").map((n) => n.textContent)).toEqual(["编辑", "告诉这个任务的会话"]);
+    expect(root.find("goal-line-label").map((n) => n.textContent)).toEqual(["Goal", "Focus"]);
+    expect(root.find("goal-note").map((n) => n.textContent)).toEqual(["11-19 Company A stopped hiring"]);
+    expect(root.find("goal-action").map((n) => n.textContent)).toEqual(["Edit", "Tell This Task's Conversations"]);
 
     root.find("goal-head")[1].listeners.get("click")!();
-    expect(heads()).toEqual(["求职", "1 个任务还没写终点", "随手问"]);
+    expect(heads()).toEqual(["Job search", "1 task has no goal yet", "Quick question"]);
     root.find("goal-head")[2].listeners.get("click")!();
-    expect(root.find("goal-action").map((n) => n.textContent)).toEqual(["编辑", "告诉这个任务的会话", "自己写", "让会话起草"]);
+    expect(root.find("goal-action").map((n) => n.textContent)).toEqual(["Edit", "Tell This Task's Conversations", "Write It Myself", "Ask a Conversation to Draft"]);
   });
 });
 
@@ -311,33 +311,33 @@ describe("handing a checklist line to a conversation", () => {
 
   it("lists the task's conversations under the line, asks for that line by position and text, and shows who has it", async () => {
     vi.stubGlobal("document", { activeElement: null, createElement: () => new Element() });
-    const text = "# 终点\n拿到 offer\n\n# 清单\n- [x] 改简历\n- [ ] 投十家\n- [ ] 约内推 @codex-a\n";
-    const task = { id: "t-1", project: "/w", name: "求职", auto_name: false, created_at: 0, agents: ["codex-a", "claude-b", "kimi-c"] };
+    const text = "# Goal\nLand an offer\n\n# Checklist\n- [x] Update CV\n- [ ] Apply to ten\n- [ ] Ask for referrals @codex-a\n";
+    const task = { id: "t-1", project: "/w", name: "Job search", auto_name: false, created_at: 0, agents: ["codex-a", "claude-b", "kimi-c"] };
     const page = new ProgressPage(() => {}, () => [task]);
     const root = page.element as unknown as Element;
-    page.setAgents([agent("codex-a", { kind: "codex", title: "筛岗位" }), agent("claude-b", { title: "改简历" }), agent("kimi-c", { kind: "kimi" })]);
+    page.setAgents([agent("codex-a", { kind: "codex", title: "Screen roles" }), agent("claude-b", { title: "Update CV" }), agent("kimi-c", { kind: "kimi" })]);
     page.setTaskGoals({ "t-1": { path: "/h/goals/t-1.md", text } });
     root.find("goal-head")[0].listeners.get("click")!();
 
     // The finished line offers nothing; the open ones offer the button, the third already naming its conversation.
-    expect(root.find("goal-text").map((n) => n.textContent)).toEqual(["改简历", "投十家", "约内推"]);
-    expect(root.find("goal-give").map((n) => n.textContent)).toEqual(["交给…", "筛岗位"]);
+    expect(root.find("goal-text").map((n) => n.textContent)).toEqual(["Update CV", "Apply to ten", "Ask for referrals"]);
+    expect(root.find("goal-give").map((n) => n.textContent)).toEqual(["Assign…", "Screen roles"]);
     expect(root.find("goal-pick")).toHaveLength(0);
 
     root.find("goal-give")[0].listeners.get("click")!();
     // Only conversations that can be sent a queued message are offered.
     const chips = root.find("goal-pick")[0].find("goal-person");
-    expect(chips.map((c) => c.find("goal-person-name")[0].textContent)).toEqual(["改简历", "筛岗位"]);
+    expect(chips.map((c) => c.find("goal-person-name")[0].textContent)).toEqual(["Update CV", "Screen roles"]);
 
-    const saved = { path: "/h/goals/t-1.md", text: text.replace("投十家", "投十家 @claude-b") };
+    const saved = { path: "/h/goals/t-1.md", text: text.replace("Apply to ten", "Apply to ten @claude-b") };
     vi.mocked(taskGoalAssign).mockResolvedValue({ goal: saved, notifications: [{ agent: "claude-b", state: "queued", previous: false }] });
     chips[0].listeners.get("click")!();
     await Promise.resolve();
     await Promise.resolve();
-    expect(taskGoalAssign).toHaveBeenCalledWith("t-1", 1, "投十家", "claude-b");
+    expect(taskGoalAssign).toHaveBeenCalledWith("t-1", 1, "Apply to ten", "claude-b");
     expect(root.find("goal-pick")).toHaveLength(0);
-    expect(root.find("goal-give").map((n) => n.textContent)).toEqual(["改简历", "筛岗位"]);
-    expect(root.find("goal-told")[0].textContent).toBe("已保存分工。「投十家」由改简历负责。claude-b 已排队，等待发送");
+    expect(root.find("goal-give").map((n) => n.textContent)).toEqual(["Update CV", "Screen roles"]);
+    expect(root.find("goal-told")[0].textContent).toBe('Assignment saved: "Apply to ten" goes to Update CV. claude-b queued, waiting to send');
   });
 });
 
@@ -348,7 +348,7 @@ describe("goal notification feedback", () => {
     const task = { id: "t-1", project: "/w", name: "task", auto_name: false, created_at: 0, agents: ["codex-a", "claude-b"] };
     const view = new ProgressPage(() => {}, () => [task]);
     view.setAgents([agent("codex-a", { kind: "codex" }), agent("claude-b")]);
-    view.setTaskGoals({ "t-1": { path: "/h/t-1.md", text: "# 清单\n- [ ] work\n" } });
+    view.setTaskGoals({ "t-1": { path: "/h/t-1.md", text: "# Checklist\n- [ ] work\n" } });
     const root = view.element as unknown as Element;
     root.find("goal-head")[0].listeners.get("click")!();
     return { view, root };
@@ -360,9 +360,9 @@ describe("goal notification feedback", () => {
       { agent: "claude-b", state: "unavailable", previous: false },
     ] });
     const { root } = page();
-    root.find("goal-action").find(b => b.textContent === "告诉这个任务的会话")!.listeners.get("click")!();
+    root.find("goal-action").find(b => b.textContent === "Tell This Task's Conversations")!.listeners.get("click")!();
     await Promise.resolve(); await Promise.resolve();
-    expect(root.find("goal-told")[0].textContent).toBe("codex-a 已排队，等待发送。claude-b 当前收不到消息");
+    expect(root.find("goal-told")[0].textContent).toBe("codex-a queued, waiting to send. claude-b can't receive messages right now");
     expect(taskGoalTell).toHaveBeenCalledTimes(1);
   });
   it("submits one notification across a double click and a page refresh", async () => {
@@ -388,7 +388,7 @@ describe("goal notification feedback", () => {
     let finish!: () => void;
     vi.mocked(taskGoalAssign).mockClear();
     vi.mocked(taskGoalAssign).mockImplementationOnce(() => new Promise(resolve => {
-      finish = () => resolve({ goal: { path: "/h/t-1.md", text: "# 清单\n- [ ] work @claude-b\n" }, notifications: [] });
+      finish = () => resolve({ goal: { path: "/h/t-1.md", text: "# Checklist\n- [ ] work @claude-b\n" }, notifications: [] });
     }));
     root.find("goal-give")[0].listeners.get("click")!();
     root.find("goal-person")[0].listeners.get("click")!();
@@ -399,7 +399,7 @@ describe("goal notification feedback", () => {
     await vi.waitFor(() => expect(root.find("goal-give")[0].textContent).toBe("claude-b"));
   });
   it("keeps saved ownership while showing uncertain direct send and failed previous-owner notice", async () => {
-    vi.mocked(taskGoalAssign).mockResolvedValue({ goal: { path: "/h/t-1.md", text: "# 清单\n- [ ] work @codex-a\n" }, notifications: [
+    vi.mocked(taskGoalAssign).mockResolvedValue({ goal: { path: "/h/t-1.md", text: "# Checklist\n- [ ] work @codex-a\n" }, notifications: [
       { agent: "codex-a", state: "unknown", previous: false },
       { agent: "claude-b", state: "unavailable", previous: true },
     ] });
@@ -408,9 +408,9 @@ describe("goal notification feedback", () => {
     root.find("goal-person")[0].listeners.get("click")!();
     await Promise.resolve(); await Promise.resolve();
     expect(root.find("goal-give")[0].textContent).toBe("codex-a");
-    expect(root.find("goal-told")[0].textContent).toContain("已保存");
-    expect(root.find("goal-told")[0].textContent).toContain("发送结果未确认");
-    expect(root.find("goal-told")[0].textContent).toContain("原负责人 claude-b 当前收不到消息");
+    expect(root.find("goal-told")[0].textContent).toContain("Assignment saved");
+    expect(root.find("goal-told")[0].textContent).toContain("delivery not confirmed");
+    expect(root.find("goal-told")[0].textContent).toContain("Previous owner claude-b can't receive messages right now");
   });
 });
 
@@ -418,7 +418,7 @@ describe("saving a task's file while its conversations edit it", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("recognizes only complete appended notes when every draft preserves the original section", () => {
-    const base = "# 重点\nDraft\n# 记录\n- Old\n";
+    const base = "# Focus\nDraft\n# Notes\n- Old\n";
     const draft = base.replace("Draft", "Verify");
     const notes = "- Result one\n\n* Result two\n";
     expect(appendedTaskNotes(base, base + notes, draft)).toBe(notes);
@@ -429,7 +429,7 @@ describe("saving a task's file while its conversations edit it", () => {
     }
     expect(appendedTaskNotes(base, base.replace("Old", "Changed") + notes, draft)).toBeUndefined();
     expect(appendedTaskNotes(base, base + notes, draft, draft.replace("Old", "My edit"))).toBeUndefined();
-    const checklistLast = base + "# 清单\n";
+    const checklistLast = base + "# Checklist\n";
     expect(appendedTaskNotes(checklistLast, checklistLast + notes, checklistLast)).toBeUndefined();
   });
 
@@ -439,7 +439,7 @@ describe("saving a task's file while its conversations edit it", () => {
     const task = { id: "t", project: "/w", name: "Shared", auto_name: false, created_at: 0, agents: [] };
     const page = new ProgressPage(() => {}, () => [task]);
     const root = page.element as unknown as Element;
-    const base = "# 重点\nFirst\n# 清单\n- [ ] Check\n# 记录\n";
+    const base = "# Focus\nFirst\n# Checklist\n- [ ] Check\n# Notes\n";
     const note = "- Another conversation verified the result.\n";
     const submitted = base.replace("First", "Second");
     const typed = submitted.replace("Second", "Third");
@@ -465,7 +465,7 @@ describe("saving a task's file while its conversations edit it", () => {
     const task = { id: "t", project: "/w", name: "Drafts", auto_name: false, created_at: 0, agents: [] };
     const page = new ProgressPage(() => {}, () => [task]);
     const root = page.element as unknown as Element;
-    const original = "# 重点\nOriginal\n";
+    const original = "# Focus\nOriginal\n";
     page.setTaskGoals({ t: { path: "/goals/t.md", text: original } });
     root.find("goal-head")[0].listeners.get("click")!();
     root.find("goal-action")[0].listeners.get("click")!();
@@ -473,7 +473,7 @@ describe("saving a task's file while its conversations edit it", () => {
     const area = root.find("goal-editor-text")[0] as unknown as { value: string };
     const send = form.listeners.get("submit") as unknown as (e: { preventDefault(): void }) => void;
     const submit = () => send({ preventDefault() {} });
-    const saved = "# 重点\nFirst";
+    const saved = "# Focus\nFirst";
     const more = saved + " and second";
     let finish!: () => void;
     vi.mocked(taskGoalSave).mockClear();
@@ -499,17 +499,17 @@ describe("saving a task's file while its conversations edit it", () => {
   it("keeps the typing, shows the file as it is now, and saves on top of that the second time", async () => {
     vi.stubGlobal("document", { activeElement: null, createElement: () => new Element() });
     vi.stubGlobal("queueMicrotask", () => {});
-    const opened = "# 清单\n- [ ] 投十家\n";
-    const ticked = "# 清单\n- [x] 投十家\n";
-    const task = { id: "t-1", project: "/w", name: "求职", auto_name: false, created_at: 0, agents: [] };
+    const opened = "# Checklist\n- [ ] Apply to ten\n";
+    const ticked = "# Checklist\n- [x] Apply to ten\n";
+    const task = { id: "t-1", project: "/w", name: "Job search", auto_name: false, created_at: 0, agents: [] };
     const page = new ProgressPage(() => {}, () => [task]);
     const root = page.element as unknown as Element;
     page.setTaskGoals({ "t-1": { path: "/h/goals/t-1.md", text: opened } });
     root.find("goal-head")[0].listeners.get("click")!();
-    root.find("goal-action").find((b) => b.textContent === "编辑")!.listeners.get("click")!();
+    root.find("goal-action").find((b) => b.textContent === "Edit")!.listeners.get("click")!();
 
     const area = root.find("goal-editor-text")[0] as unknown as { value: string };
-    const mine = "# 终点\n拿到 offer\n\n" + opened;
+    const mine = "# Goal\nLand an offer\n\n" + opened;
     area.value = mine;
     // A slow project scan finishes independently from the task-file and agent polls.
     page.setGoals({ files: [], agents: {} });
@@ -543,54 +543,55 @@ describe("conversations with the same topic", () => {
 
   it("are told apart by name on the card, on the line and in the list to pick from, which keeps its order", () => {
     vi.stubGlobal("document", { activeElement: null, createElement: () => new Element() });
-    const task = { id: "t-1", project: "/w", name: "小结", auto_name: false, created_at: 0, agents: ["codex-3", "codex-2", "claude-1"] };
+    const task = { id: "t-1", project: "/w", name: "Summary", auto_name: false, created_at: 0, agents: ["codex-3", "codex-2", "claude-1"] };
     const page = new ProgressPage(() => {}, () => [task]);
     const root = page.element as unknown as Element;
     const agents = [
-      agent("codex-3", { kind: "codex", title: "等待分工", status: "running" }),
-      agent("codex-2", { kind: "codex", title: "等待分工", status: "idle" }),
-      agent("claude-1", { title: "合稿", status: "idle" }),
+      agent("codex-3", { kind: "codex", title: "Awaiting split", status: "running" }),
+      agent("codex-2", { kind: "codex", title: "Awaiting split", status: "idle" }),
+      agent("claude-1", { title: "Merge drafts", status: "idle" }),
     ];
     page.setAgents(agents);
-    page.setTaskGoals({ "t-1": { path: "/h/goals/t-1.md", text: "# 清单\n- [ ] 算总额 @codex-3\n- [ ] 算排名\n" } });
+    page.setTaskGoals({ "t-1": { path: "/h/goals/t-1.md", text: "# Checklist\n- [ ] Sum totals @codex-3\n- [ ] Rank\n" } });
     root.find("goal-head")[0].listeners.get("click")!();
-    expect(root.find("goal-give").map((n) => n.textContent)).toEqual(["等待分工 · codex-3", "交给…"]);
+    expect(root.find("goal-give").map((n) => n.textContent)).toEqual(["Awaiting split · codex-3", "Assign…"]);
 
     root.find("goal-give")[1].listeners.get("click")!();
     const offered = () => root.find("goal-pick")[0].find("goal-person-name").map((n) => n.textContent);
-    expect(offered()).toEqual(["合稿", "等待分工 · codex-2", "等待分工 · codex-3"]);
+    expect(offered()).toEqual(["Merge drafts", "Awaiting split · codex-2", "Awaiting split · codex-3"]);
     // The conversations change state while the list is open; it stays in the same order.
     page.setAgents(agents.map((a) => ({ ...a, status: a.name === "codex-2" ? "running" : "idle" })));
-    expect(offered()).toEqual(["合稿", "等待分工 · codex-2", "等待分工 · codex-3"]);
+    expect(offered()).toEqual(["Merge drafts", "Awaiting split · codex-2", "Awaiting split · codex-3"]);
   });
 });
 
 describe("parseTaskGoal", () => {
   it("takes a trailing @name off a checklist line as the conversation it was given to", () => {
-    const got = parseTaskGoal("# 清单\n- [ ] 投十家 @codex-Workspace-8\n- [x] 发给 a@b.com 的信\n- [ ] @只有名字\n");
+    const got = parseTaskGoal("# Checklist\n- [ ] Apply to ten @codex-Workspace-8\n- [x] Mail to a@b.com\n- [ ] @nameonly\n");
     expect(got.items).toEqual([
-      { done: false, text: "投十家", owner: "codex-Workspace-8" },
-      { done: true, text: "发给 a@b.com 的信" },
-      { done: false, text: "@只有名字" },
+      { done: false, text: "Apply to ten", owner: "codex-Workspace-8" },
+      { done: true, text: "Mail to a@b.com" },
+      { done: false, text: "@nameonly" },
     ]);
   });
 
-  it("reads 终点 and 重点 under their headings and the checklist anywhere", () => {
-    const got = parseTaskGoal("# 终点\n拿到 3 个上海 offer\n选定一个\n\n# 重点\n今天投完帆软\n\n# 清单\n- [x] 改简历\n- [ ] 投十家\n");
-    expect(got.end).toBe("拿到 3 个上海 offer 选定一个");
-    expect(got.focus).toBe("今天投完帆软");
-    expect(got.items).toEqual([{ done: true, text: "改简历" }, { done: false, text: "投十家" }]);
+  it("still reads the legacy Chinese headings of older files", () => {
+    const got = parseTaskGoal("# 终点\nLand 3 offers\npick one\n\n# 重点\nSend the last applications today\n\n# 清单\n- [x] Update CV\n- [ ] Apply to ten\n\n# 记录\n- 11-19 Company A stopped hiring\n");
+    expect(got.end).toBe("Land 3 offers pick one");
+    expect(got.focus).toBe("Send the last applications today");
+    expect(got.items).toEqual([{ done: true, text: "Update CV" }, { done: false, text: "Apply to ten" }]);
+    expect(got.notes).toEqual(["11-19 Company A stopped hiring"]);
   });
 
   it("an empty template has no end, focus, items or notes", () => {
     expect(parseTaskGoal(GOAL_TEMPLATE)).toEqual({ end: "", focus: "", items: [], notes: [] });
-    expect(GOAL_TEMPLATE).toContain("# 记录");
+    expect(GOAL_TEMPLATE).toContain("# Notes");
   });
 
-  it("reads what the task's conversations left for each other under 记录, one note per line", () => {
-    const got = parseTaskGoal("# 终点\n上线\n\n# 清单\n- [ ] 部署\n\n# 记录\n- 11-19 接口限流是每分钟 60 次，批量要分页\n* 11-20 **定了**：用 `staging` 库测\n\n11-21 没有列表符号的一行\n- [x] 勾选行算清单，不算记录\n");
-    expect(got.notes).toEqual(["11-19 接口限流是每分钟 60 次，批量要分页", "11-20 定了：用 staging 库测", "11-21 没有列表符号的一行"]);
-    expect(got.items).toEqual([{ done: false, text: "部署" }, { done: true, text: "勾选行算清单，不算记录" }]);
-    expect(got.end).toBe("上线");
+  it("reads what the task's conversations left for each other under Notes, one note per line", () => {
+    const got = parseTaskGoal("# Goal\nLaunch\n\n# Checklist\n- [ ] Deploy\n\n# Notes\n- 11-19 The API allows 60 calls a minute; page the batches\n* 11-20 **Decided**: test on the `staging` database\n\n11-21 A line without a bullet\n- [x] A ticked line belongs to the checklist, not the notes\n");
+    expect(got.notes).toEqual(["11-19 The API allows 60 calls a minute; page the batches", "11-20 Decided: test on the staging database", "11-21 A line without a bullet"]);
+    expect(got.items).toEqual([{ done: false, text: "Deploy" }, { done: true, text: "A ticked line belongs to the checklist, not the notes" }]);
+    expect(got.end).toBe("Launch");
   });
 });

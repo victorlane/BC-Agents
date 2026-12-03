@@ -84,7 +84,7 @@ export const dailyOpen = (kind: string, pick: { model: string | null; effort: st
 export const searchConversations = (query: string) => invoke<Hit[]>("search_conversations", { query });
 export const modelsList = () => invoke<AgentModels[]>("models_list");
 export const tasksLoad = () => invoke<TaskFile>("tasks_load");
-/** An empty `name` makes the backend call the task "任务 N". */
+/** An empty `name` makes the backend call the task "Task N". */
 /** `model`/`effort` null = the CLI's own default. */
 type PickArgs = { model: string | null; effort: string | null };
 export const taskNew = (project: string, name: string, kind: string, pick: PickArgs) =>
@@ -102,7 +102,7 @@ export const projectReorder = (paths: string[]) => invoke<TaskFile>("project_reo
 export const taskReorder = (project: string, ids: string[]) => invoke<TaskFile>("task_reorder", { project, ids });
 /** Drag a conversation within its task: the whole displayed order of that task is sent. */
 export const agentReorder = (task: string, names: string[]) => invoke<TaskFile>("agent_reorder", { task, names });
-/** Each task's 终点／重点／清单 file, by task id. */
+/** Each task's goal, focus and checklist file, by task id. */
 export const taskGoalsGet = () => invoke<Record<string, TaskGoal>>("task_goals_get");
 /** Saves an edit made on top of `expected`. `saved` is false when the file changed meanwhile: nothing was written
  *  and `goal` is the file as it is now. */
@@ -224,7 +224,7 @@ export interface CliFound {
   source?: string;
   /** How it reports status; "none" for plain agents. */
   hooks?: string;
-  /** Offered only when found; not named under 未安装 when missing. */
+  /** Offered only when found; not named under Not installed when missing. */
   extra?: boolean;
 }
 export interface CliReport {
@@ -278,16 +278,6 @@ export const permissionsSet = (mode: Permissions) => invoke<void>("permissions_s
 /** Whether the first-run guide was finished or skipped (`guide_done` in settings.json). */
 export const guideDoneGet = () => invoke<boolean>("guide_done_get");
 export const guideDoneSet = () => invoke<void>("guide_done_set");
-
-/** Whether the window is Chinese: the language chosen in BC Agents → Language, else the Mac's; see i18n.ts. */
-export const uiChinese = () => invoke<boolean>("ui_chinese");
-/** The stored language choice (language.ts): follow the Mac, English or Chinese. */
-export type LanguageChoice = "system" | "en" | "zh";
-export const languageGet = () => invoke<LanguageChoice>("language_get");
-/** Stores the choice; answers whether the window will be Chinese after a restart. */
-export const languageSet = (choice: LanguageChoice) => invoke<boolean>("language_set", { choice });
-/** Restarts BC Agents (agents keep running in tmux). */
-export const appRelaunch = () => invoke<void>("app_relaunch");
 
 /** A folder the first-run scan found (projectscan.rs): only names and times were read. */
 export interface FoundProject {

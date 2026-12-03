@@ -23,7 +23,7 @@ export function readStoredJson<T>(raw: string | null, valid: (value: unknown) =>
   }
 }
 
-/** The roles hidden from 我的 Bot: the saved list's known names, anything else dropped. */
+/** The roles hidden from My Bots: the saved list's known names, anything else dropped. */
 export function parseHiddenRoles<R extends string>(raw: string | null, roles: readonly R[]): Set<R> {
   const list = readStoredJson(raw, Array.isArray, []);
   return new Set(list.filter((r): r is R => roles.includes(r as R)));

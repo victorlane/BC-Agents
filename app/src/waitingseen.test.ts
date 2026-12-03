@@ -11,24 +11,24 @@ const task: Task = { id: "t", project: "/w", name: "T", auto_name: false, create
 
 describe("opening a waiting conversation", () => {
   it("removes only the opened state and keeps its source question and other conversation", () => {
-    const a = agent("a", { status: "needs_reply", mark: "parked", last_message: "继续吗？" });
-    const b = agent("b", { status: "needs_approval", waiting_for: "允许执行吗？" });
+    const a = agent("a", { status: "needs_reply", mark: "parked", last_message: "Continue?" });
+    const b = agent("b", { status: "needs_approval", waiting_for: "Allow this?" });
     const seen = recordWaitingOpened({}, a);
     expect(waitingList([task], [a, b], seen).map((row) => row.agent.name)).toEqual(["b"]);
-    expect(a.last_message).toBe("继续吗？");
+    expect(a.last_message).toBe("Continue?");
     expect(a.status).toBe("needs_reply");
     expect(waitingList([task], [a, b], seen).map((row) => row.agent.name)).toEqual(["b"]);
     expect(waitingList([task], [{ ...a, status_since: 2 }, b], seen).map((row) => row.agent.name)).toEqual(["b", "a"]);
   });
 
   it("keeps opened async questions hidden through partial answers and shows a same-text new call", () => {
-    const a = agent("a", { pending_questions: ["问题？", "另一问？"], pending_question_ids: ["call-a:0", "call-a:1"] });
+    const a = agent("a", { pending_questions: ["Question?", "Another question?"], pending_question_ids: ["call-a:0", "call-a:1"] });
     const seen = recordWaitingOpened({}, a);
-    const partial = { ...a, pending_questions: ["另一问？"], pending_question_ids: ["call-a:1"] };
+    const partial = { ...a, pending_questions: ["Another question?"], pending_question_ids: ["call-a:1"] };
     expect(unseenWaitingAgent(partial, seen)).toBeNull();
-    const fresh = { ...partial, pending_questions: ["另一问？", "问题？"], pending_question_ids: ["call-a:1", "call-b:0"] };
+    const fresh = { ...partial, pending_questions: ["Another question?", "Question?"], pending_question_ids: ["call-a:1", "call-b:0"] };
     const row = waitingList([task], [fresh], seen)[0];
-    expect(row.agent.pending_questions).toEqual(["问题？"]);
+    expect(row.agent.pending_questions).toEqual(["Question?"]);
     expect(row.agent.pending_question_ids).toEqual(["call-b:0"]);
   });
 
@@ -43,7 +43,7 @@ describe("opening a waiting conversation", () => {
 
   it("dismisses approvals and unread completions without changing attention marks", () => {
     for (const status of ["needs_approval", "needs_reply"] as const) {
-      const a = agent("a", { status, mark: "new", last_message: "已完成。" });
+      const a = agent("a", { status, mark: "new", last_message: "Done." });
       expect(waitingList([task], [a], recordWaitingOpened({}, a))).toEqual([]);
       expect(a.mark).toBe("new");
     }
@@ -58,8 +58,8 @@ describe("opening a waiting conversation", () => {
 describe("waiting store openings", () => {
   it("dismisses only on explicit opening and shows fresh questions on the active panel", async () => {
     const store = await import("./store");
-    const a = agent("a", { pending_questions: ["问题？"], pending_question_ids: ["call-a:0"] });
-    const b = agent("b", { pending_questions: ["别的问题？"], pending_question_ids: ["call-b:0"] });
+    const a = agent("a", { pending_questions: ["Question?"], pending_question_ids: ["call-a:0"] });
+    const b = agent("b", { pending_questions: ["A different question?"], pending_question_ids: ["call-b:0"] });
     const task: Task = { id: "t", project: "/w", name: "Task", auto_name: false, created_at: 1, agents: ["a", "b"] };
     store.initSeen({});
     store.initWaitingOpened({});
@@ -90,16 +90,16 @@ describe("waiting store openings", () => {
 
 describe("previously opened states", () => {
   it("shows a new question without reviving a previously opened approval", () => {
-    const approved = agent("a", { status: "needs_approval", waiting_for: "旧批准" });
+    const approved = agent("a", { status: "needs_approval", waiting_for: "Old approval" });
     const seen = recordWaitingOpened({}, approved);
-    const newQuestion = { ...approved, pending_questions: ["新问题？", "另一问？"], pending_question_ids: ["call-new:0", "call-new:1"] };
+    const newQuestion = { ...approved, pending_questions: ["New question?", "Another question?"], pending_question_ids: ["call-new:0", "call-new:1"] };
     const task: Task = { id: "t", project: "/w", name: "Task", auto_name: false, created_at: 1, agents: ["a", "b"] };
     const otherApproval = agent("b", { status: "needs_approval", status_since: 20 });
     const rows = waitingList([task], [newQuestion, otherApproval], seen);
     expect(rows.map((row) => row.agent.name)).toEqual(["b", "a"]);
     expect(rows[1].agent.status).toBe("needs_approval");
-    expect(waitingPresentation(rows[1].agent)).toEqual({ status: "asked", text: "新问题？\n另一问？" });
-    const partial = { ...newQuestion, pending_questions: ["另一问？"], pending_question_ids: ["call-new:1"] };
+    expect(waitingPresentation(rows[1].agent)).toEqual({ status: "asked", text: "New question?\nAnother question?" });
+    const partial = { ...newQuestion, pending_questions: ["Another question?"], pending_question_ids: ["call-new:1"] };
     const opened = recordWaitingOpened(seen, newQuestion);
     expect(waitingList([task], [partial], opened)).toEqual([]);
     expect(waitingList([task], [{ ...partial, pending_questions: [], pending_question_ids: [] }], opened)).toEqual([]);
@@ -108,13 +108,13 @@ describe("previously opened states", () => {
   it("keeps only identities present at the latest explicit opening", () => {
     let seen = {};
     for (let status_since = 1; status_since <= 100; status_since++) {
-      const current = agent("a", { status: "needs_reply", status_since, last_message: "完成" });
+      const current = agent("a", { status: "needs_reply", status_since, last_message: "Done" });
       seen = recordWaitingOpened(seen, current);
     }
     expect(Object.values(seen)[0]).toMatchObject({ keys: [expect.any(String)] });
-    const before = agent("a", { pending_questions: ["第一问", "第二问"], pending_question_ids: ["q:0", "q:1"] });
+    const before = agent("a", { pending_questions: ["First question", "Second question"], pending_question_ids: ["q:0", "q:1"] });
     const opened = recordWaitingOpened({}, before);
-    const partial = { ...before, pending_questions: ["第二问"], pending_question_ids: ["q:1"] };
+    const partial = { ...before, pending_questions: ["Second question"], pending_question_ids: ["q:1"] };
     const refreshed = recordWaitingOpened(opened, partial);
     expect(refreshed.a.keys).toEqual(["question:q:1"]);
     expect(unseenWaitingAgent(partial, refreshed)).toBeNull();

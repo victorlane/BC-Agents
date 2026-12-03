@@ -16,7 +16,6 @@ mod limits;
 mod quota;
 mod qwen;
 mod jev;
-mod language;
 mod notify;
 mod daily;
 mod pm;
@@ -284,25 +283,22 @@ async fn tasks_load(app: AppHandle) -> Result<TaskFile, String> {
 /// What to tell the user when the CLI the hooks call is not this app's match, given what `<bin> version` said.
 /// A CLI from before the command existed fails it, which is a mismatch too.
 fn cli_notice(bin: &str, reported: std::io::Result<std::process::Output>) -> Option<String> {
-    const FIX: &str = "请用和 App 同一个安装包里的 bin/bca 替换它，或从安装包重新把 BC Agents.app 拖进「应用程序」（App 里自带配套的命令行），然后重开 BC Agents。";
-    const FIX_EN: &str = "Replace it with bin/bca from the same package as the app, or drag BC Agents.app from the package into Applications again (the app carries its own command line), then reopen BC Agents.";
+    const FIX: &str = "Replace it with bin/bca from the same package as the app, or drag BC Agents.app from the package into Applications again (the app carries its own command line), then reopen BC Agents.";
     match reported {
         Ok(out) if out.status.success() && String::from_utf8_lossy(&out.stdout).trim() == bca::SOURCE => None,
-        Ok(_) => Some(trf!("命令行 {bin} 和这个 App 不是同一版：对话状态、提醒和项目经理可能出错。{FIX}",
-            "The command line {bin} is not the same version as this app: conversation status, alerts and the Project Manager may go wrong. {FIX_EN}")),
-        Err(e) => Some(trf!("命令行 {bin} 运行不了（{e}）：对话状态不会更新，不会有提醒，项目经理也开不了。{FIX}",
-            "The command line {bin} does not run ({e}): conversation status will not update, there will be no alerts, and the Project Manager cannot open. {FIX_EN}")),
+        Ok(_) => Some(format!("The command line {bin} is not the same version as this app: conversation status, alerts and the Project Manager may go wrong. {FIX}")),
+        Err(e) => Some(format!("The command line {bin} does not run ({e}): conversation status will not update, there will be no alerts, and the Project Manager cannot open. {FIX}")),
     }
 }
 
-/// Hooks and the 项目经理 run `cfg.bca_bin`: the CLI inside the app, or one installed apart from it. A missing
+/// Hooks and the Project Manager run `cfg.bca_bin`: the CLI inside the app, or one installed apart from it. A missing
 /// one, or one from another build, goes unnoticed until a status looks wrong. `None` when it runs and matches.
 #[tauri::command]
 async fn cli_mismatch(cfg: State<'_, Config>) -> Result<Option<String>, String> {
     let bin = cfg.bca_bin.clone();
     off_main(move || {
         if !bca::clis::bca_usable(&bin) {
-            return Some(tr(pm::NO_CLI, pm::NO_CLI_EN).into());
+            return Some(pm::NO_CLI.into());
         }
         cli_notice(&bin, cli_version(&bin))
     }).await
@@ -385,13 +381,13 @@ async fn pm_open(app: AppHandle, kind: String, model: Option<String>, effort: Op
     }).await?
 }
 
-/// The 每日分析 folder (its task is pinned under 项目经理).
+/// The Daily Analysis folder (its task is pinned under the Project Manager).
 #[tauri::command]
 fn daily_dir(cfg: State<Config>) -> Result<String, String> {
     daily::ensure_dir(&cfg)
 }
 
-/// The 每日分析 task with an agent in it, started like the project manager's. Scheduling is user-configured.
+/// The Daily Analysis task with an agent in it, started like the project manager's. Scheduling is user-configured.
 #[tauri::command]
 async fn daily_open(app: AppHandle, kind: String, model: Option<String>, effort: Option<String>) -> Result<Changed, String> {
     off_main(move || {
@@ -401,7 +397,7 @@ async fn daily_open(app: AppHandle, kind: String, model: Option<String>, effort:
     }).await?
 }
 
-/// `name` may be empty (the task is then called "任务 N").
+/// `name` may be empty (the task is then called "Task N").
 #[tauri::command]
 async fn task_new(app: AppHandle, project: String, name: String, kind: String, model: Option<String>, effort: Option<String>) -> Result<Changed, String> {
     off_main(move || app.state::<Tasks>().create(&app.state::<Config>(), &project, &name, &kind,
@@ -467,7 +463,7 @@ fn task_file(cfg: &Config) -> Result<TaskFile, String> {
     Ok(tasks::read(cfg)?.unwrap_or_default())
 }
 
-/// Each task's 终点／重点／清单 file, by task id.
+/// Each task's Goal / Focus / Checklist file, by task id.
 #[tauri::command]
 async fn task_goals_get(cfg: State<'_, Config>) -> Result<std::collections::BTreeMap<String, taskgoals::TaskGoal>, String> {
     let cfg = cfg.inner().clone();
@@ -554,7 +550,7 @@ fn file_save(path: String, expected: String, text: String) -> Result<(), String>
 /// Body: the dropped file's bytes; header `x-name`: its file name (percent-encoded, headers are ASCII).
 #[tauri::command]
 fn drop_save(cfg: State<Config>, request: tauri::ipc::Request) -> Result<String, String> {
-    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err(tr("没有收到文件内容", "No file content received").into()) };
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("No file content received".into()) };
     let name = request.headers().get("x-name").and_then(|v| v.to_str().ok()).unwrap_or("");
     let name = percent_decode(name);
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
@@ -697,76 +693,31 @@ fn layout_load(cfg: State<Config>, task_id: String) -> Result<Option<String>, St
     layout::load(&cfg, &task_id)
 }
 
-/// The first language in System Settings → Language & Region, e.g. "en-US" or "zh-Hans-CN".
-#[cfg(target_os = "macos")]
-fn preferred_language() -> Option<String> {
-    objc2_foundation::NSLocale::preferredLanguages().firstObject().map(|l| l.to_string())
-}
-
-#[cfg(not(target_os = "macos"))]
-fn preferred_language() -> Option<String> {
-    bca::platform::user_locale()
-}
-
-/// Chinese for a Chinese system, English for anything else, as macOS's own menu items (About, Hide, Quit) do: what
-/// "Follow the Mac" means for the window and the menu bar (`language::chinese_for`).
-fn menu_in_chinese(preferred: Option<&str>) -> bool {
-    preferred.is_some_and(|l| l.starts_with("zh"))
-}
-
-/// The language of the window (i18n.ts), the menu bar and the messages this side sends (`tr`, `trf!`): the choice
-/// in the app's home (BC Agents → Language), else the Mac's language; precedence in `bca::lang`. Read once per launch,
-/// so a new choice applies after a restart. Chinese in unit tests, whose expectations are written in Chinese.
-#[tauri::command]
-fn ui_chinese() -> bool {
-    if cfg!(test) { return true; }
-    static CHINESE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *CHINESE.get_or_init(|| {
-        language::chinese_for(bca::lang::choice_in(&bca::agent::bca_home()), preferred_language().as_deref())
-    })
-}
-
-/// A message the page shows, in the chosen language.
-pub(crate) fn tr(zh: &'static str, en: &'static str) -> &'static str {
-    if ui_chinese() { zh } else { en }
-}
-
-/// `format!` with a Chinese and an English template, picked like `tr`.
-#[macro_export]
-macro_rules! trf {
-    ($zh:literal, $en:literal $(, $arg:expr)* $(,)?) => {
-        if $crate::ui_chinese() { format!($zh $(, $arg)*) } else { format!($en $(, $arg)*) }
-    };
-}
-
 /// Cmd+N / Cmd+T / Cmd+W / Cmd+J / Cmd+O (and Cmd+K, Cmd+B, Cmd+D, Shift+Cmd+D) live in the native menu: macOS handles menu shortcuts before the page sees the key,
 /// and the stock menu would make Cmd+W close the whole window.
 fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
-    let chinese = ui_chinese();
-    let tr = |zh: &'static str, en: &'static str| if chinese { zh } else { en };
     let item = |id: &str, text: &str, accel: &str| MenuItemBuilder::with_id(id, text).accelerator(menu_accel(accel)).build(app);
     let app_menu = SubmenuBuilder::new(app, "BC Agents")
         .about(None)
-        .item(&MenuItemBuilder::with_id("check-update", tr("检查更新…", "Check for Updates…")).build(app)?)
+        .item(&MenuItemBuilder::with_id("check-update", "Check for Updates…").build(app)?)
         .separator()
-        .item(&item("appearance", tr("外观…", "Appearance…"), "CmdOrCtrl+,")?)
-        .item(&language::submenu(app, chinese)?)
-        .item(&MenuItemBuilder::with_id("setup-check", tr("准备情况…", "Setup Checklist…")).build(app)?)
+        .item(&item("appearance", "Appearance…", "CmdOrCtrl+,")?)
+        .item(&MenuItemBuilder::with_id("setup-check", "Setup Checklist…").build(app)?)
         .separator();
     // Hide, Hide Others and Show All are macOS's application menu; Windows has none of them.
     #[cfg(target_os = "macos")]
     let app_menu = app_menu.hide().hide_others().show_all().separator();
     let app_menu = app_menu.quit().build()?;
-    let file_menu = SubmenuBuilder::new(app, tr("文件", "File"))
-        .item(&item("new-task", tr("新建任务", "New Task"), "CmdOrCtrl+N")?)
-        .item(&item("new", tr("在当前任务里加 agent", "Add Agent to Current Task"), "CmdOrCtrl+T")?)
-        .item(&item("close", tr("关闭面板", "Close Panel"), "CmdOrCtrl+W")?)
-        .item(&item("reopen-closed", tr("重新打开关闭的标签", "Reopen Closed Tab"), "CmdOrCtrl+Shift+T")?)
-        .item(&item("open-file", tr("打开文件…", "Open File…"), "CmdOrCtrl+O")?)
+    let file_menu = SubmenuBuilder::new(app, "File")
+        .item(&item("new-task", "New Task", "CmdOrCtrl+N")?)
+        .item(&item("new", "Add Agent to Current Task", "CmdOrCtrl+T")?)
+        .item(&item("close", "Close Panel", "CmdOrCtrl+W")?)
+        .item(&item("reopen-closed", "Reopen Closed Tab", "CmdOrCtrl+Shift+T")?)
+        .item(&item("open-file", "Open File…", "CmdOrCtrl+O")?)
         .separator()
-        .item(&item("jump", tr("跳到最急的在等你的 agent", "Jump to Most Urgent Waiting Agent"), "CmdOrCtrl+J")?)
+        .item(&item("jump", "Jump to Most Urgent Waiting Agent", "CmdOrCtrl+J")?)
         .build()?;
-    let edit_menu = SubmenuBuilder::new(app, tr("编辑", "Edit"))
+    let edit_menu = SubmenuBuilder::new(app, "Edit")
         .undo()
         .redo()
         .separator()
@@ -775,21 +726,21 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         .paste()
         .select_all()
         .build()?;
-    let view_menu = SubmenuBuilder::new(app, tr("显示", "View"))
-        .item(&item("search", tr("搜索对话", "Search Conversations"), "CmdOrCtrl+K")?)
-        .item(&item("sidebar", tr("显示或隐藏侧栏", "Show or Hide Sidebar"), "CmdOrCtrl+B")?)
+    let view_menu = SubmenuBuilder::new(app, "View")
+        .item(&item("search", "Search Conversations", "CmdOrCtrl+K")?)
+        .item(&item("sidebar", "Show or Hide Sidebar", "CmdOrCtrl+B")?)
         .separator()
-        .item(&item("font-bigger", tr("终端字号放大", "Bigger Terminal Text"), "CmdOrCtrl+=")?)
-        .item(&item("font-smaller", tr("终端字号缩小", "Smaller Terminal Text"), "CmdOrCtrl+-")?)
-        .item(&item("font-default", tr("终端默认字号", "Default Terminal Text Size"), "CmdOrCtrl+0")?)
-        .item(&item("sidebar-font-bigger", tr("侧栏字号放大", "Bigger Sidebar Text"), "Alt+CmdOrCtrl+=")?)
-        .item(&item("sidebar-font-smaller", tr("侧栏字号缩小", "Smaller Sidebar Text"), "Alt+CmdOrCtrl+-")?)
-        .item(&item("sidebar-font-default", tr("侧栏默认字号", "Default Sidebar Text Size"), "Alt+CmdOrCtrl+0")?)
+        .item(&item("font-bigger", "Bigger Terminal Text", "CmdOrCtrl+=")?)
+        .item(&item("font-smaller", "Smaller Terminal Text", "CmdOrCtrl+-")?)
+        .item(&item("font-default", "Default Terminal Text Size", "CmdOrCtrl+0")?)
+        .item(&item("sidebar-font-bigger", "Bigger Sidebar Text", "Alt+CmdOrCtrl+=")?)
+        .item(&item("sidebar-font-smaller", "Smaller Sidebar Text", "Alt+CmdOrCtrl+-")?)
+        .item(&item("sidebar-font-default", "Default Sidebar Text Size", "Alt+CmdOrCtrl+0")?)
         .separator()
-        .item(&item("split-down", tr("上下分屏", "Split Down"), "CmdOrCtrl+Shift+D")?)
-        .item(&item("split-right", tr("左右分屏", "Split Right"), "CmdOrCtrl+D")?)
+        .item(&item("split-down", "Split Down", "CmdOrCtrl+Shift+D")?)
+        .item(&item("split-right", "Split Right", "CmdOrCtrl+D")?)
         .build()?;
-    let window_menu = SubmenuBuilder::new(app, tr("窗口", "Window")).minimize().maximize().build()?;
+    let window_menu = SubmenuBuilder::new(app, "Window").minimize().maximize().build()?;
     // On Windows the stock Edit items take Ctrl+C/V/X/A/Z from the terminals (Ctrl+C would never interrupt an
     // agent); the page copies and pastes itself there (terminal.ts), so the menu is left out.
     if cfg!(windows) {
@@ -829,7 +780,7 @@ fn main() {
     }
     if args.get(1).is_some_and(|a| a == "--power-watchdog") {
         if let Some(file) = args.get(2) {
-            if let Err(e) = lid::watchdog(Path::new(file)) { eprintln!("BC Agents 合盖恢复：{e}"); std::process::exit(1); }
+            if let Err(e) = lid::watchdog(Path::new(file)) { eprintln!("BC Agents lid-close recovery: {e}"); std::process::exit(1); }
         } else { std::process::exit(2); }
         return;
     }
@@ -845,12 +796,6 @@ fn main() {
         if fixed > 0 {
             eprintln!("bca-app: qualified the psmux ids of {fixed} conversation(s)");
         }
-    }
-    // Recorded for the CLI and the agents' hooks, which follow the Mac when no language is chosen (`bca::lang`).
-    if let Some(tag) = preferred_language()
-        && let Err(e) = bca::lang::save_system_language(&cfg.home, &tag)
-    {
-        eprintln!("bca-app: system language not recorded: {e}");
     }
     // Read before the window can start an agent: one new session and the tmux server no longer looks gone.
     let power = power::Power::new(&cfg.home);
@@ -966,10 +911,6 @@ fn main() {
             setup::setup_tab_idle,
             setup::setup_node_remove,
             projectscan::projects_scan,
-            ui_chinese,
-            language::language_get,
-            language::language_set,
-            language::app_relaunch,
             agent_new,
             agent_kill,
             seen_load,
@@ -1027,29 +968,23 @@ fn main() {
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit)
                 && let Err(e) = app.state::<power::Power>().shutdown() {
-                eprintln!("BC Agents 合盖恢复：{e}");
+                eprintln!("BC Agents lid-close recovery: {e}");
             }
         });
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{cli_notice, menu_in_chinese};
+    use super::cli_notice;
     use std::process::Command;
-
-    #[test]
-    fn the_menu_is_chinese_only_on_a_chinese_system() {
-        assert!(menu_in_chinese(Some("zh-Hans-CN")) && menu_in_chinese(Some("zh-Hant-TW")));
-        assert!(!menu_in_chinese(Some("en-US")) && !menu_in_chinese(Some("ja-JP")) && !menu_in_chinese(None));
-    }
 
     #[test]
     fn only_a_cli_built_from_this_source_passes_without_a_notice() {
         assert_eq!(cli_notice("bca", bca::platform::command("echo").arg(bca::SOURCE).output()), None);
         let other = cli_notice("/x/bca", bca::platform::command("echo").arg("0000000000000000").output()).unwrap();
-        assert!(other.contains("/x/bca") && other.contains("不是同一版"));
+        assert!(other.contains("/x/bca") && other.contains("not the same version"));
         // A CLI from before `version` existed rejects the command.
-        assert!(cli_notice("bca", bca::platform::command("false").output()).unwrap().contains("不是同一版"));
-        assert!(cli_notice("/no/such/bca", bca::platform::command("/no/such/bca").output()).unwrap().contains("运行不了"));
+        assert!(cli_notice("bca", bca::platform::command("false").output()).unwrap().contains("not the same version"));
+        assert!(cli_notice("/no/such/bca", bca::platform::command("/no/such/bca").output()).unwrap().contains("does not run"));
     }
 }

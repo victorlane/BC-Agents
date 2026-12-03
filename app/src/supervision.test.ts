@@ -12,35 +12,35 @@ describe("receipt progress on existing tasks", () => {
     expect(progressSummary([agent({ last_message: "all done" })])).toBeNull();
   });
   it("keeps the actual shortfall visible while the agent is running", () => {
-    expect(progressSummary([agent({ progress })])).toMatchObject({ text: "本轮 1/3，需调整", attention: true });
+    expect(progressSummary([agent({ progress })])).toMatchObject({ text: "This round 1/3, needs adjustment", attention: true });
   });
   it("shows missing evidence rather than a healthy zero", () => {
-    expect(progressSummary([agent({ progress: { ...progress, completed: null, phase: "invalid", error: "receipt changed" } })])).toMatchObject({ text: "成果待核", attention: true });
+    expect(progressSummary([agent({ progress: { ...progress, completed: null, phase: "invalid", error: "receipt changed" } })])).toMatchObject({ text: "Results unverified", attention: true });
   });
   it("does not sum separate agents' batch targets", () => {
     const summary = progressSummary([agent({ progress }), agent({ name: "second", progress: { ...progress, phase: "met", completed: 3 } })]);
-    expect(summary?.text).toBe("2 项托管，1 项需调整");
+    expect(summary?.text).toBe("2 supervised, 1 need adjustment");
   });
   it("distinguishes cutoff from meeting a target", () => {
-    expect(progressSummary([agent({ progress: { ...progress, phase: "stopped" } })])?.text).toBe("本轮 1/3，托管已结束");
+    expect(progressSummary([agent({ progress: { ...progress, phase: "stopped" } })])?.text).toBe("This round 1/3, supervision ended");
   });
   it("does not present the observation start as an actual new outcome", () => {
     const summary = progressSummary([agent({ progress: { ...progress, completed: 0, last_progress_at: 0 } })]);
-    expect(summary?.detail).toContain("尚无新增成果");
-    expect(summary?.detail).not.toContain("上次新增成果");
+    expect(summary?.detail).toContain("No new results yet");
+    expect(summary?.detail).not.toContain("Last new result");
   });
   it("labels review coverage and keeps cached tokens inside the input figure", () => {
     const review = { recorded_judgments: 3, reported_judgments: 2, input_tokens: 1200,
       cached_input_tokens: 400, output_tokens: 0 };
     const summary = progressSummary([agent({ progress: { ...progress, review } })]);
-    expect(summary?.text).toBe("本轮 1/3，需调整");
-    expect(summary?.detail).toContain("托管判断 3 次，2 次报告用量");
-    expect(summary?.detail).toContain("输入 1,200，其中缓存输入 400，输出 0");
+    expect(summary?.text).toBe("This round 1/3, needs adjustment");
+    expect(summary?.detail).toContain("3 supervision checks, 2 reported usage");
+    expect(summary?.detail).toContain("Input 1,200, Cached input 400, Output 0");
     const missing = progressSummary([agent({ progress: { ...progress, review: {
       recorded_judgments: 1, reported_judgments: 0, input_tokens: null, cached_input_tokens: null, output_tokens: null,
     } } })]);
-    expect(missing?.detail).toContain("用量尚未报告");
-    expect(missing?.detail).not.toContain("输入 0");
+    expect(missing?.detail).toContain("usage not reported yet");
+    expect(missing?.detail).not.toContain("Input 0");
   });
   it("links the counted receipt to its own conversation and drops it when evidence is invalid", () => {
     const sha256 = "ab".repeat(32);
@@ -58,12 +58,12 @@ describe("receipt progress on existing tasks", () => {
     const review = { recorded_judgments: 2, reported_judgments: 2, input_tokens: 100, cached_input_tokens: 40, output_tokens: 20 };
     const current = { ...progress, completed: 0, verified_total: 2, review };
     const detail = (p: NonNullable<AgentView["progress"]>) => progressSummary([agent({ progress: p })])?.detail;
-    expect(detail(current)).toContain("累计核实 2 项成果，平均每项约 60 个托管判断 token");
-    expect(detail({ ...current, review: { ...review, input_tokens: 0, output_tokens: 0, cached_input_tokens: null } })).toContain("平均每项约 0");
+    expect(detail(current)).toContain("This supervision verified 2 results, about 60 supervision tokens each");
+    expect(detail({ ...current, review: { ...review, input_tokens: 0, output_tokens: 0, cached_input_tokens: null } })).toContain("about 0 supervision tokens each");
     for (const p of [{ ...current, verified_total: undefined }, { ...current, verified_total: 0 },
       { ...current, phase: "invalid" as const, completed: null },
       { ...current, review: { ...review, reported_judgments: 1 } }, { ...current, review: { ...review, output_tokens: null } }]) {
-      expect(detail(p)).not.toContain("平均每项");
+      expect(detail(p)).not.toContain("tokens each");
     }
   });
 });

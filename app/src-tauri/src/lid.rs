@@ -69,10 +69,10 @@ impl Lid {
 
     pub fn begin(&mut self, until: Option<u64>) -> Result<(), String> {
         self.status.ready = self.platform.ready();
-        if !self.status.ready { return Err(crate::tr("合盖运行需要首次授权，请在杯子菜单中授权后开启", "Running with the lid closed needs a one-time permission; allow it in the cup menu, then turn it on").into()); }
+        if !self.status.ready { return Err("Running with the lid closed needs a one-time permission; allow it in the cup menu, then turn it on".into()); }
         let observation = self.platform.observe()?;
         if observation.disabled && !self.status.active {
-            return Err(crate::tr("合盖保持运行已由其他程序开启，请先关闭 Steamcup 的合盖模式或原有设置，再重试", "Another program already keeps the Mac running with the lid closed; turn off Steamcup's lid mode or the existing setting, then try again").into());
+            return Err("Another program already keeps the Mac running with the lid closed; turn off Steamcup's lid mode or the existing setting, then try again".into());
         }
         if let Some(stop) = observation.health.stop() {
             self.stop()?;
@@ -92,7 +92,7 @@ impl Lid {
 
     pub fn stop(&mut self) -> Result<(), String> {
         if self.status.active {
-            self.platform.switch(false).map_err(|e| crate::trf!("合盖睡眠尚未恢复：{e}。可在终端运行 sudo pmset -a disablesleep 0", "Lid-closed sleep is not restored yet: {e}. You can run sudo pmset -a disablesleep 0 in Terminal"))?;
+            self.platform.switch(false).map_err(|e| format!("Lid-closed sleep is not restored yet: {e}. You can run sudo pmset -a disablesleep 0 in Terminal"))?;
             self.write_record(false, None)?;
             self.status.active = false;
         }
@@ -126,7 +126,7 @@ impl Lid {
                     note["phase"] = "failed".into();
                     note["error"] = error.clone().into();
                     diagnostic(&self.file, &note);
-                    return Err(crate::trf!("合盖设置被其他程序覆盖，未能恢复：{error}", "Another program overwrote the lid setting and it could not be restored: {error}"));
+                    return Err(format!("Another program overwrote the lid setting and it could not be restored: {error}"));
                 }
                 note["phase"] = "applied".into();
                 diagnostic(&self.file, &note);
@@ -189,13 +189,13 @@ impl Platform for System {
         let battery = run("/usr/bin/pmset", &["-g", "batt"], true)?;
         let on_battery = battery.contains("'Battery Power'");
         let percent = battery.split_whitespace().find_map(|s| s.strip_suffix("%;").and_then(|s| s.parse::<u8>().ok()));
-        if on_battery && percent.is_none() { return Err(crate::tr("无法读取电池电量，合盖运行已暂停", "Could not read the battery level; lid-closed running is paused").into()); }
+        if on_battery && percent.is_none() { return Err("Could not read the battery level; lid-closed running is paused".into()); }
         Ok(Observation { disabled: Self::disabled()?, health: Health { thermal, on_battery, percent: percent.unwrap_or(100) } })
     }
 
     fn switch(&self, disabled: bool) -> Result<(), String> {
         run("/usr/bin/sudo", &["-n", "/usr/bin/pmset", "-a", "disablesleep", if disabled { "1" } else { "0" }], true)?;
-        if Self::disabled()? != disabled { return Err(crate::tr("系统未应用合盖睡眠设置，请重新读取状态", "macOS did not apply the lid sleep setting; read the status again").into()); }
+        if Self::disabled()? != disabled { return Err("macOS did not apply the lid sleep setting; read the status again".into()); }
         if !disabled {
             let lid = run("/usr/sbin/ioreg", &["-r", "-n", "IOPMrootDomain", "-d", "1"], true)?;
             let yes = |key: &str| lid.lines().any(|l| l.trim() == format!("\"{key}\" = Yes"));
@@ -213,7 +213,7 @@ impl Platform for System {
         let path = self.service_path();
         if !enabled {
             if loaded { run("/bin/launchctl", &["bootout", &target], true)?; }
-            if path.exists() { std::fs::remove_file(&path).map_err(|e| crate::trf!("无法移除合盖恢复任务：{e}", "Could not remove the lid recovery job: {e}"))?; }
+            if path.exists() { std::fs::remove_file(&path).map_err(|e| format!("Could not remove the lid recovery job: {e}"))?; }
             return Ok(());
         }
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -224,7 +224,7 @@ impl Platform for System {
         if loaded { run("/bin/launchctl", &["bootout", &target], true)?; }
         let domain = format!("gui/{}", bca::platform::user_id());
         run("/bin/launchctl", &["bootstrap", &domain, &path.to_string_lossy()], true)?;
-        run("/bin/launchctl", &["print", &target], true).map_err(|_| crate::tr("合盖恢复任务没有启动，请允许 BC Agents 的后台项目后重试", "The lid recovery job did not start; allow BC Agents' background item, then try again").to_string())?;
+        run("/bin/launchctl", &["print", &target], true).map_err(|_| "The lid recovery job did not start; allow BC Agents' background item, then try again".to_string())?;
         Ok(())
     }
 
@@ -273,7 +273,7 @@ fn run(program: &str, args: &[&str], bounded: bool) -> Result<String, String> {
     command.args(args).env("LANG", "C").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(unix)]
     { use std::os::unix::process::CommandExt; command.process_group(0); }
-    let mut child = command.spawn().map_err(|e| crate::trf!("无法运行 {program}：{e}", "Could not run {program}: {e}"))?;
+    let mut child = command.spawn().map_err(|e| format!("Could not run {program}: {e}"))?;
     let mut stdout = child.stdout.take().unwrap();
     let mut stderr = child.stderr.take().unwrap();
     let output = std::thread::spawn(move || { let mut b = Vec::new(); stdout.read_to_end(&mut b).map(|_| b) });
@@ -283,28 +283,28 @@ fn run(program: &str, args: &[&str], bounded: bool) -> Result<String, String> {
         match child.try_wait() {
             Ok(Some(status)) => break Ok(status),
             Ok(None) if !bounded || started.elapsed() < std::time::Duration::from_secs(5) => std::thread::sleep(std::time::Duration::from_millis(25)),
-            Ok(None) => { bca::platform::kill_group_pid(child.id()); let _ = child.wait(); break Err(crate::trf!("{program} {} 执行超时，请重新读取合盖状态", "{program} {} timed out; read the lid status again", args.join(" "))); }
+            Ok(None) => { bca::platform::kill_group_pid(child.id()); let _ = child.wait(); break Err(format!("{program} {} timed out; read the lid status again", args.join(" "))); }
             Err(e) => { bca::platform::kill_group_pid(child.id()); let _ = child.wait(); break Err(e.to_string()); }
         }
     };
-    let out = output.join().map_err(|_| crate::tr("读取系统输出失败", "Could not read the system output"))?.map_err(|e| e.to_string())?;
-    let err = errors.join().map_err(|_| crate::tr("读取系统错误失败", "Could not read the system errors"))?.map_err(|e| e.to_string())?;
+    let out = output.join().map_err(|_| "Could not read the system output")?.map_err(|e| e.to_string())?;
+    let err = errors.join().map_err(|_| "Could not read the system errors")?.map_err(|e| e.to_string())?;
     let status = result?;
     if !status.success() {
         let detail = String::from_utf8_lossy(if err.is_empty() { &out } else { &err });
-        return Err(crate::trf!("{program} 未完成：{}", "{program} did not finish: {}", detail.trim()));
+        return Err(format!("{program} did not finish: {}", detail.trim()));
     }
     Ok(String::from_utf8_lossy(&out).into_owned())
 }
 
 pub fn watchdog(file: &Path) -> Result<(), String> {
-    let system = System::new(file.parent().ok_or(crate::tr("合盖恢复路径不完整", "The lid recovery path is incomplete"))?);
+    let system = System::new(file.parent().ok_or("The lid recovery path is incomplete")?);
     recover(file, &system)
 }
 
 fn diagnostic(file: &Path, value: &serde_json::Value) {
     if let Err(error) = crate::config::write_atomic(&file.with_extension("diagnostic.json"), &value.to_string()) {
-        eprintln!("合盖恢复原因未能记录：{error}");
+        eprintln!("Lid recovery reason not recorded: {error}");
     }
 }
 
@@ -319,7 +319,7 @@ fn observe_with_retry(file: &Path, platform: &dyn Platform) -> Result<Observatio
                     diagnostic(file, &serde_json::json!({"at": crate::power::now_millis(), "event": "read_recovered", "requester_pid": std::process::id(), "first_error": first}));
                     Ok(observation)
                 }
-                Err(second) => Err(crate::trf!("{first}；复核仍失败：{second}", "{first}; checking again also failed: {second}")),
+                Err(second) => Err(format!("{first}; checking again also failed: {second}")),
             }
         }
     }
@@ -376,14 +376,14 @@ mod tests {
             let mut s = self.state.lock().unwrap();
             if s.read_failures > 0 {
                 s.read_failures -= 1;
-                return Err("电源状态读取暂时失败".into());
+                return Err("power state read failed for now".into());
             }
             Ok(Observation { disabled: s.disabled, health: s.health })
         }
         fn switch(&self, disabled: bool) -> Result<(), String> {
             let mut s = self.state.lock().unwrap();
             s.switches.push(disabled);
-            if !disabled && s.fail_restore { return Err("系统拒绝恢复睡眠".into()); }
+            if !disabled && s.fail_restore { return Err("the system refused to restore sleep".into()); }
             s.disabled = disabled;
             Ok(())
         }
@@ -484,7 +484,7 @@ mod tests {
         assert_eq!(note["phase"], "applied");
         assert_eq!(note["owner_alive"], true);
         assert_eq!(note["owner_pid"], std::process::id());
-        assert!(note["observation"]["Err"].as_str().unwrap().contains("复核仍失败"));
+        assert!(note["observation"]["Err"].as_str().unwrap().contains("checking again also failed"));
         lid.set_enabled(false, None).unwrap();
     }
 

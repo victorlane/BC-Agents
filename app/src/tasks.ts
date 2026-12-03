@@ -1,5 +1,4 @@
 import { type WaitingSeen, type WaitingAgent, unseenWaitingAgent } from "./waitingseen";
-import { tr } from "./i18n";
 import { type AgentView, approvalSummary, clip, displayKey, needsYou, sortAgents, statusLabel, waitingFor, type ViewKey } from "./format";
 
 /** Mirrors `Task` / `TaskFile` in app/src-tauri/src/tasks.rs. */
@@ -67,12 +66,12 @@ export function projectsOf(
     const ranks = new Map(ids.map((id, index) => [id, index]));
     project.tasks.sort((a, b) => (ranks.get(a.id) ?? ids.length) - (ranks.get(b.id) ?? ids.length));
   }
-  // 置顶 beats the dragged order; the sort is stable, so each side keeps its own order.
+  // Pin beats the dragged order; the sort is stable, so each side keeps its own order.
   for (const project of projects) project.tasks.sort((a, b) => Number(pinned.has(b.id)) - Number(pinned.has(a.id)));
   return projects;
 }
 
-/** Folders picked with 选择文件夹… that have no task yet, after the projects: they would not show up otherwise,
+/** Folders picked with Choose Folder… that have no task yet, after the projects: they would not show up otherwise,
  *  since a project is a folder with tasks. `leaveOut` holds folders shown elsewhere (the pinned roles). */
 export function withPickedFolders(projects: readonly Project[], picked: readonly string[], leaveOut: ReadonlySet<string | null> = new Set()): Project[] {
   const shown = new Set(projects.map((p) => p.path));
@@ -167,20 +166,20 @@ export function waitingGroup(agent: WaitingAgent): WaitingGroup {
 const SUMMARY_CHARS = 72;
 
 /** What a waiting row says under its name, from the record the hooks wrote (`waiting_for`, the same field
- *  `bca status` prints as 在等): the approval in words ("要运行：git push"), the question asked, or the closing
+ *  `bca status` prints as waiting): the approval in words ("Run: git push"), the question asked, or the closing
  *  line of the reply. `line` is clipped to one short line per item; `full` is for the tooltip. Never fetched. */
 export function waitingSummary(agent: WaitingAgent, nowSecs?: number): { status: ViewKey; line: string; full: string } {
   const { status, text } = waitingPresentation(agent, nowSecs);
   const approval = agent.status === "needs_approval" && !agent.waiting_state_seen;
   let items = text ? text.split("\n") : [];
-  if (approval) items = items.length ? [approvalSummary(items[0]), ...items.slice(1)] : [tr("要你批准一个操作", "Needs your approval for an action")];
+  if (approval) items = items.length ? [approvalSummary(items[0]), ...items.slice(1)] : ["Needs your approval for an action"];
   // An older record or a long reply leaves no closing line; its saved start still says what happened.
   if (!items.length && agent.last_message?.trim()) items = [agent.last_message];
   const line = items.map((item, i) => clip(item, SUMMARY_CHARS, approval && i === 0 ? "start" : "end")).join("\n");
   return { status, line, full: items.join("\n") };
 }
 
-/** "在等你": approvals first, then questions, then finished replies; the longest wait first in each. The order
+/** "Waiting for you": approvals first, then questions, then finished replies; the longest wait first in each. The order
  *  depends only on each record (state, `status_since`, name), so rows do not jump about between polls. */
 export function waitingList(tasks: readonly Task[], agents: readonly AgentView[], opened: WaitingSeen = {}): Waiting[] {
   const out: Waiting[] = [];

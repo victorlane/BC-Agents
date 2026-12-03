@@ -85,7 +85,7 @@ describe("findLinks", () => {
   });
 });
 
-/** A 108-column screen as tmux draws it (no row is marked wrapped); 汉字 take two cells. */
+/** A 108-column screen as tmux draws it (no row is marked wrapped); CJK characters take two cells. */
 function screen(...lines: string[]) {
   const rows = lines.map((line) => {
     const cells: Cell[] = [];
@@ -395,7 +395,7 @@ describe("paths that a TUI wrapped", () => {
     expect(clicked(rows, 2, (p) => p === generated)).toEqual([generated]);
   });
 
-  it("joins a row cut one short where a 汉字 did not fit", () => {
+  it("joins a row cut one short where a CJK character did not fit", () => {
     const rows = screen(
       "  09/1.png)、图 2 (01_项目/sample-app/docs/design-2026-11-09/2.png)、图 3 (01_xxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
       "  项目/sample-app/docs/design-2026-11-09/3.png)。",

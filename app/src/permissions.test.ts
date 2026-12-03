@@ -28,7 +28,7 @@ describe("first-run permission question", () => {
   it("recommends and preselects the agent's own settings, with a risk line on bypass", () => {
     expect(RECOMMENDED).toBe("own");
     expect(permissionOptions()[0].id).toBe("own");
-    expect(permissionOptions().find((o) => o.id === "bypass")?.hint).toMatch(/^风险/);
+    expect(permissionOptions().find((o) => o.id === "bypass")?.hint).toMatch(/^Risk/);
   });
 
   it("does not ask a user who already has a choice, and stops checking after that", async () => {

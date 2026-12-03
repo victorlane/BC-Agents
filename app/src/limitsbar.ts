@@ -1,7 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
 import { limitsGet, limitsRefresh } from "./api";
 import { arrangePanel, codebuddySegments, fullTime, resetCountdown, resetText, type LimitLine, type LimitSegment, type Limits, type Vendor, limitLines, staleMark } from "./limits";
-import { tr } from "./i18n";
 import { mascot } from "./mascots";
 import { vendorIcon } from "./vendoricons";
 import { antigravityLines } from "./antigravity";
@@ -87,7 +86,7 @@ export class LimitsBar {
     const now = Math.floor(Date.now() / 1000);
     const running = (kind: string) => getAgents().some((a) => a.kind === kind && a.status === "running");
     const blocks: Block[] = limitLines(this.limits, now).map((line) => vendorBlock(line, running(line.vendor), now, this.unfolded,
-      line.vendor === "kimi" && /^Kimi (登录已过期|sign-in expired)/.test(this.limits.kimi?.error ?? "") ? tr("待登录", "Sign in needed") : undefined));
+      line.vendor === "kimi" && /^Kimi sign-in expired/.test(this.limits.kimi?.error ?? "") ? "Sign in needed" : undefined));
     const codebuddy = this.limits.codebuddy ? codebuddySegments(this.limits.codebuddy, now) : [];
     blocks.push({ ...agentsBlock("codebuddy", "CodeBuddy", codebuddy, now, this.unfolded), empty: codebuddy.length === 0 });
     if (!this.limits.kimi) blocks.push({ ...agentsBlock("kimi", "Kimi", [], now, this.unfolded), empty: true });
@@ -111,15 +110,15 @@ export class LimitsBar {
     }
     this.element.hidden = full.length + empty.length === 0;
     this.element.classList.toggle("unfolded", this.unfolded);
-    this.element.title = this.unfolded ? tr("点一下收起", "Click to collapse") : tr("点一下看全部", "Click to see all");
+    this.element.title = this.unfolded ? "Click to collapse" : "Click to see all";
     const children = shown.map((b) => b.element);
     if (this.unfolded) {
       const head = el("div", "limit-head");
-      head.append(el("span", "", tr("用量", "Usage")), el("span", "", tr("周", "wk")), el("span", "", "5h"));
+      head.append(el("span", "", "Usage"), el("span", "", "wk"), el("span", "", "5h"));
       children.unshift(head);
       if (empty.length > 0) {
-        const more = el("button", "limit-nodata", this.showEmpty ? tr("收起暂无数据的", "Hide those without data")
-          : tr(`另有 ${empty.length} 家暂无数据`, `${empty.length} more without data`));
+        const more = el("button", "limit-nodata", this.showEmpty ? "Hide those without data"
+          : `${empty.length} more without data`);
         more.setAttribute("aria-expanded", String(this.showEmpty));
         more.addEventListener("click", (event) => {
           event.stopPropagation();
@@ -131,11 +130,10 @@ export class LimitsBar {
       const footer = el("div", "limit-footer");
       const updated = Math.max(this.limits.claude?.updated_at ?? 0, this.limits.codex?.updated_at ?? 0,
         this.limits.kimi?.updated_at ?? 0, this.limits.antigravity.updated_at, this.limits.qwen_quota?.updated_at ?? 0);
-      footer.append(el("span", "limit-updated", updated > 0 ? tr(`最近更新 ${resetText(updated, now)}`, `Updated ${resetText(updated, now)}`) : tr("暂无更新", "No updates yet")));
-      const refresh = el("button", "limit-refresh", tr("刷新", "Refresh"));
-      refresh.setAttribute("aria-label", tr("刷新用量", "Refresh usage"));
-      refresh.title = tr(`${updated > 0 ? `最近更新 ${resetText(updated, now)}。` : ""}查询最新额度，每家最多每分钟一次`,
-        `${updated > 0 ? `Updated ${resetText(updated, now)}. ` : ""}Check the latest quota, at most once a minute per provider`);
+      footer.append(el("span", "limit-updated", updated > 0 ? `Updated ${resetText(updated, now)}` : "No updates yet"));
+      const refresh = el("button", "limit-refresh", "Refresh");
+      refresh.setAttribute("aria-label", "Refresh usage");
+      refresh.title = `${updated > 0 ? `Updated ${resetText(updated, now)}. ` : ""}Check the latest quota, at most once a minute per provider`;
       refresh.addEventListener("click", (event) => { event.stopPropagation(); this.refresh(); });
       footer.append(refresh);
       children.push(footer);
@@ -167,7 +165,7 @@ function vendorBlock(line: LimitLine, busy: boolean, now: number, table: boolean
   block.title = line.title;
   if (table) block.setAttribute("aria-label", line.title);
   const credits = line.segments.find((s) => s.credits);
-  if (table && credits) block.append(el("div", "limit-more", tr(`${credits.label} 余额 ${credits.value}`, `${credits.label} balance ${credits.value}`)));
+  if (table && credits) block.append(el("div", "limit-more", `${credits.label} balance ${credits.value}`));
   return { key: line.vendor, vendor: line.vendor, element: block, empty: line.segments.length === 0 };
 }
 
@@ -177,17 +175,17 @@ function agentsBlock(kind: "codebuddy" | "kimi", label: string, segments: LimitS
   const bar = segments.find((s) => s.fill !== undefined) ?? null;
   const spent = segments.find((s) => s.credits);
   const block = row(kind, label, getAgents().some((a) => a.kind === kind && a.status === "running"),
-    bar ? [bar] : [], now, spent ? `${spent.label} ${spent.value}` : tr("暂无数据", "No data yet"), table);
-  block.title = segments.map((s) => `${s.label} ${s.value ?? ""}${s.resetsAt ? tr(`，${fullTime(s.resetsAt)} 重置`, `, resets ${fullTime(s.resetsAt)}`) : ""}`)
-    .join("\n") || tr(`还没有 ${label} 的用量`, `No ${label} usage yet`);
+    bar ? [bar] : [], now, spent ? `${spent.label} ${spent.value}` : "No data yet", table);
+  block.title = segments.map((s) => `${s.label} ${s.value ?? ""}${s.resetsAt ? `, resets ${fullTime(s.resetsAt)}` : ""}`)
+    .join("\n") || `No ${label} usage yet`;
   if (table) block.setAttribute("aria-label", block.title);
   return { key: kind, vendor: kind, element: block };
 }
 
-/** Short names on the one line: "周" for the week (Claude and Kimi say 7天, Codex 本周), "5h" for five hours. */
-const SHORT: Record<string, string> = { "7天": "周", 本周: "周", "5小时": "5h", "30天": "月", "7d": "wk", "This week": "wk", "30d": "mo" };
+/** Short names on the one line: "wk" for the week (Claude and Kimi say 7d, Codex This week), "mo" for 30 days. */
+const SHORT: Record<string, string> = { "7d": "wk", "This week": "wk", "30d": "mo" };
 
-/** "[mark] Claude      周 13%  5h 35%" ; with no window, the text
+/** "[mark] Claude      wk 13%  5h 35%" ; with no window, the text
  *  alone. A window at ACCENT_AT or more is in the accent colour. */
 function row(kind: Vendor | "codebuddy" | null, label: string, busy: boolean, bars: LimitSegment[], now: number,
   text = "", table = false, status?: string): HTMLElement {
@@ -204,23 +202,23 @@ function row(kind: Vendor | "codebuddy" | null, label: string, busy: boolean, ba
   }
   const stale = label.endsWith(staleMark());
   name.append(el("span", "limit-name", table ? label.replace(staleMark(), "") : label));
-  if (table && (status || stale)) name.append(el("span", "limit-state", status || tr("旧数据", "Stale")));
+  if (table && (status || stale)) name.append(el("span", "limit-state", status || "Stale"));
   block.classList.toggle("limit-stale", stale);
   const resets = bars.flatMap(({ label, resetsAt }) => resetsAt === undefined ? [] : [{ label, at: resetsAt }]);
   if (table) {
     line.append(name);
-    const week = bars.find((bar) => ["周", "本周", "7天", "wk", "This week", "7d"].includes(bar.label));
-    const five = bars.find((bar) => ["5h", "5小时"].includes(bar.label));
+    const week = bars.find((bar) => ["wk", "This week", "7d"].includes(bar.label));
+    const five = bars.find((bar) => bar.label === "5h");
     if (bars.length && bars.every((bar) => bar === week || bar === five)) {
       for (const [className, bar] of [["limit-week", week], ["limit-five", five]] as const) {
         line.append(el("span", `${className}${bar?.hot ? " hot" : ""}${bar ? "" : " limit-empty"}`, bar?.value ?? "—"));
       }
       block.append(line);
-      // Each countdown sits under its own 周 / 5h column, so no window name is needed: "7天 11h" read as a
+      // Each countdown sits under its own wk / 5h column, so no window name is needed: "7d 11h" read as a
       // duration (Eddie 11-22).
       if (resets.length > 0) {
         const times = el("div", "limit-reset-cols");
-        times.append(el("span", "", tr("重置", "Resets")));
+        times.append(el("span", "", "Resets"));
         for (const bar of [week, five]) {
           times.append(el("span", "", bar?.resetsAt === undefined ? "" : resetCountdown(bar.resetsAt, now)));
         }
@@ -237,7 +235,7 @@ function row(kind: Vendor | "codebuddy" | null, label: string, busy: boolean, ba
     block.append(line);
     if (resets.length > 0) {
       const times = el("div", "limit-resets");
-      times.append(el("span", "", tr("重置", "Resets")));
+      times.append(el("span", "", "Resets"));
       for (const reset of resets) {
         const countdown = resetCountdown(reset.at, now);
         times.append(el("span", "", resets.length === 1 ? countdown : `${SHORT[reset.label] ?? reset.label} ${countdown}`));
@@ -252,7 +250,7 @@ function row(kind: Vendor | "codebuddy" | null, label: string, busy: boolean, ba
     values.append(el("span", bar.hot ? "limit-num hot" : "limit-num", `${SHORT[bar.label] ?? bar.label} ${bar.value}`));
   });
   const next = resets.sort((a, b) => a.at - b.at)[0];
-  if (next) values.append(el("span", "limit-next-reset", tr(`${resetCountdown(next.at, now)} 重置`, `resets in ${resetCountdown(next.at, now)}`)));
+  if (next) values.append(el("span", "limit-next-reset", `resets in ${resetCountdown(next.at, now)}`));
   line.append(name, values);
   block.append(line);
   return block;

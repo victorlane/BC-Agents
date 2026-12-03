@@ -1,6 +1,5 @@
 /** Plan limits for the sidebar footer (APP-SPEC-B3). The numbers come from `limits.rs`; this file decides what to say. */
 import type { AntigravityUsage } from "./antigravity";
-import { tr } from "./i18n";
 
 /** Mirrors `Window` / `VendorLimits` / `Limits` in app/src-tauri/src/limits.rs. */
 export interface LimitWindow {
@@ -73,20 +72,19 @@ export interface LimitLine {
 }
 
 const VENDOR_NAMES: Record<Vendor, string> = { claude: "Claude", codex: "Codex", kimi: "Kimi", qwen: "Qwen" };
-const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
 const WEEKDAYS_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** Marks a line whose numbers are old; limitsbar.ts strips it off the name again. */
-export const staleMark = () => tr("（旧数据）", " (stale)");
+export const staleMark = () => " (stale)";
 
-/** Claude and Kimi call the long window "7天", Codex "本周"; all have a 5-hour one. The Token Plan's month is 30 days,
+/** Claude and Kimi call the long window "7d", Codex "This week"; all have a 5-hour one. The Token Plan's month is 30 days,
  *  not a calendar month, so it is named by its length like the week. */
 export function windowName(minutes: number, vendor: Vendor): string {
-  if (minutes === 300) return tr("5小时", "5h");
-  if (minutes === 10080) return vendor === "codex" ? tr("本周", "This week") : tr("7天", "7d");
-  if (minutes === 43200) return tr("30天", "30d");
-  return tr(`${minutes}分钟`, `${minutes} min`);
+  if (minutes === 300) return "5h";
+  if (minutes === 10080) return vendor === "codex" ? "This week" : "7d";
+  if (minutes === 43200) return "30d";
+  return `${minutes} min`;
 }
 
 export const isReset = (w: LimitWindow, now: number) => w.resets_at > 0 && w.resets_at <= now;
@@ -116,8 +114,7 @@ export function resetCountdown(resetsAt: number, now: number): string {
 
 export const fullTime = (secs: number) => {
   const d = new Date(secs * 1000);
-  return tr(`${d.getMonth() + 1}月${d.getDate()}日 ${WEEKDAYS[d.getDay()]} ${clock(d)}`,
-    `${WEEKDAYS_EN[d.getDay()]}, ${MONTHS_EN[d.getMonth()]} ${d.getDate()} ${clock(d)}`);
+  return `${WEEKDAYS_EN[d.getDay()]}, ${MONTHS_EN[d.getMonth()]} ${d.getDate()} ${clock(d)}`;
 };
 
 /** Whole credits: "29855.1005840000" -> "29,855". Null when the balance is not a number. */
@@ -133,9 +130,8 @@ export function limitLine(vendor: Vendor, data: VendorLimits, now: number): Limi
   for (const w of data.windows) {
     const name = windowName(w.window_minutes, vendor);
     if (isReset(w, now)) {
-      segments.push({ label: name, value: tr("待更新", "Pending"), fill: 0 });
-      details.push(tr(`${name}：重置时间已过，等待新额度（${fullTime(w.resets_at)}）`,
-        `${name}: reset time has passed, waiting for new quota (${fullTime(w.resets_at)})`));
+      segments.push({ label: name, value: "Pending", fill: 0 });
+      details.push(`${name}: reset time has passed, waiting for new quota (${fullTime(w.resets_at)})`);
     } else {
       segments.push({
         label: name,
@@ -144,31 +140,31 @@ export function limitLine(vendor: Vendor, data: VendorLimits, now: number): Limi
         fill: Math.max(0, Math.min(100, w.used_percent)),
         resetsAt: w.resets_at || undefined,
       });
-      const reset = w.resets_at ? tr(`${fullTime(w.resets_at)} 重置`, `resets ${fullTime(w.resets_at)}`) : tr("暂无重置时间", "no reset time yet");
-      details.push(tr(`${name}：已用 ${Math.round(w.used_percent)}%，${reset}`, `${name}: ${Math.round(w.used_percent)}% used, ${reset}`));
+      const reset = w.resets_at ? `resets ${fullTime(w.resets_at)}` : "no reset time yet";
+      details.push(`${name}: ${Math.round(w.used_percent)}% used, ${reset}`);
     }
   }
   const credits = data.credits === null ? null : creditsText(data.credits);
   if (credits !== null) {
     segments.push({ label: "credits", value: credits, credits: true });
-    details.push(tr(`credits 余额 ${credits}`, `credits balance ${credits}`));
+    details.push(`credits balance ${credits}`);
   }
-  if (data.updated_at > 0) details.push(tr(`数据记于 ${resetText(data.updated_at, now)}`, `recorded at ${resetText(data.updated_at, now)}`));
+  if (data.updated_at > 0) details.push(`recorded at ${resetText(data.updated_at, now)}`);
   const stale = !!data.error || now - data.updated_at > 600 || data.windows.some((w) => isReset(w, now));
-  const note = [data.updated_at > 0 ? tr(`数据截至 ${fullTime(data.updated_at)}`, `data as of ${fullTime(data.updated_at)}`)
-    : tr("尚无额度数据", "no quota data yet"), data.error].filter(Boolean).join(tr("；", "; "));
+  const note = [data.updated_at > 0 ? `data as of ${fullTime(data.updated_at)}`
+    : "no quota data yet", data.error].filter(Boolean).join("; ");
   details.push(note);
   return { vendor, label: `${VENDOR_NAMES[vendor]}${stale && data.windows.length ? staleMark() : ""}`,
-    segments, title: details.join("\n"), note, message: data.windows.length ? undefined : tr("暂无数据", "No data yet") };
+    segments, title: details.join("\n"), note, message: data.windows.length ? undefined : "No data yet" };
 }
 
-/** CodeBuddy's rows: the free model's quota while it has not reset, then the credits spent since local midnight
- *  . Nothing when there is neither. */
+/** CodeBuddy's rows: the free model's quota while it has not reset, then the credits spent since local midnight.
+ *  Nothing when there is neither. */
 export function codebuddySegments(use: CodeBuddyUse, now: number): LimitSegment[] {
   const segments: LimitSegment[] = [];
   const free = use.free;
   if (free && free.resets_at > now) {
-    segments.push({ label: tr("免费", "Free"), value: `${Math.round(free.used_percent)}%`, hot: free.used_percent >= ACCENT_AT,
+    segments.push({ label: "Free", value: `${Math.round(free.used_percent)}%`, hot: free.used_percent >= ACCENT_AT,
       fill: Math.max(0, Math.min(100, free.used_percent)), resetsAt: free.resets_at });
   }
   const midnight = new Date(now * 1000);
@@ -176,7 +172,7 @@ export function codebuddySegments(use: CodeBuddyUse, now: number): LimitSegment[
   const spent = use.spends.filter(([at]) => at >= midnight.getTime()).reduce((sum, [, credit]) => sum + credit, 0);
   if (spent > 0) {
     const amount = spent.toLocaleString("en-US", { maximumFractionDigits: 1 });
-    segments.push({ label: tr("今天", "Today"), value: tr(`${amount} 积分`, `${amount} credits`), credits: true });
+    segments.push({ label: "Today", value: `${amount} credits`, credits: true });
   }
   return segments;
 }
@@ -193,8 +189,7 @@ export function limitLines(limits: Limits, now: number): LimitLine[] {
     const today = limits.qwen?.today;
     if (today && today.total > 0) {
       const total = today.total.toLocaleString("en-US");
-      line.title += tr(`\n今天 ${today.total.toLocaleString("en-US")} tokens（${today.calls} 次调用）`,
-        `\nToday ${total} tokens (${today.calls} ${today.calls === 1 ? "call" : "calls"})`);
+      line.title += `\nToday ${total} tokens (${today.calls} ${today.calls === 1 ? "call" : "calls"})`;
     }
     lines.push(line);
   }

@@ -36,17 +36,17 @@ it("delivers early output and exit in order when simultaneous attach replies com
   const first = beginPtyAttach();
   const second = beginPtyAttach();
   const a = recorder(), b = recorder();
-  data(1, "早");
+  data(1, "early");
   data(2, "hello");
   register(2, b);
   second();
-  data(1, "到");
+  data(1, "late");
   exit(1, 7);
   register(1, a);
   first();
   data(2, " again");
   exit(2, null);
-  expect(a.events).toEqual(["早", "到", 7]);
+  expect(a.events).toEqual(["early", "late", 7]);
   expect(b.events).toEqual(["hello", " again", null]);
 });
 

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { type Resources, ResourceFeed, hostHint, pressureWord, summary, warningNotice, formatBytes, formatCpu } from "./memory";
-import { setChinese } from "./i18n";
 import type { Status } from "./format";
 
 const GB = 1024 ** 3;
@@ -41,7 +40,7 @@ describe("memory line", () => {
       swap_total: 0,
       warn: false,
     };
-    expect(summary(r)).toBe("2 个对话 · 1.5 GB");
+    expect(summary(r)).toBe("2 conversations · 1.5 GB");
   });
 
   it("leaves idle CPU blank and rounds the busy ones", () => {
@@ -52,32 +51,21 @@ describe("memory line", () => {
 
   it("names the Mac's pressure only when it is not normal, with swap in the hint", () => {
     expect(pressureWord(1)).toBe("");
-    expect(pressureWord(2)).toBe("内存紧张");
-    expect(pressureWord(4)).toBe("内存告急");
-    expect(hostHint(res())).toBe("本机 24.0 GB 内存用了 70%，交换 5.7 GB / 7.0 GB");
-    expect(hostHint(res({ pressure: 2, swap_total: 0 }))).toBe("内存紧张：本机 24.0 GB 内存用了 70%");
-    setChinese(false);
-    try {
-      expect(pressureWord(4)).toBe("Memory critical");
-      expect(hostHint(res({ pressure: 2 }))).toBe("Memory tight: 70% of this Mac's 24.0 GB memory in use, swap 5.7 GB of 7.0 GB");
-    } finally {
-      setChinese(true);
-    }
+    expect(pressureWord(2)).toBe("Memory tight");
+    expect(pressureWord(4)).toBe("Memory critical");
+    expect(hostHint(res())).toBe("70% of this Mac's 24.0 GB memory in use, swap 5.7 GB of 7.0 GB");
+    expect(hostHint(res({ pressure: 2, swap_total: 0 }))).toBe("Memory tight: 70% of this Mac's 24.0 GB memory in use");
+    expect(hostHint(res({ pressure: 2 }))).toBe("Memory tight: 70% of this Mac's 24.0 GB memory in use, swap 5.7 GB of 7.0 GB");
   });
 
   it("warns with the three biggest conversations and what can be done", () => {
     const r = res({ pressure: 2, agents: [mem("c-1", 2 * GB), mem("c-2", GB), mem("c-3", 512 * 1024 ** 2), mem("c-4", 1)] });
-    const n = warningNotice(r, lookup([seen("c-1", "running", "大重构")]));
-    expect(n.title).toBe("Mac 内存紧张");
-    expect(n.body).toBe("最占内存：大重构 2.0 GB、c-2 1.0 GB、c-3 512 MB。点这条通知打开进程监控，看每个对话占多少。");
-    setChinese(false);
-    try {
-      const en = warningNotice({ ...r, pressure: 4 }, lookup([]));
-      expect(en.title).toBe("Mac memory is critical");
-      expect(en.body).toBe("Biggest: c-1 2.0 GB, c-2 1.0 GB, c-3 512 MB. Click to open Process Monitor and see what each conversation uses.");
-    } finally {
-      setChinese(true);
-    }
+    const n = warningNotice(r, lookup([seen("c-1", "running", "Big refactor")]));
+    expect(n.title).toBe("Mac memory is getting tight");
+    expect(n.body).toBe("Biggest: Big refactor 2.0 GB, c-2 1.0 GB, c-3 512 MB. Click to open Process Monitor and see what each conversation uses.");
+    const critical = warningNotice({ ...r, pressure: 4 }, lookup([]));
+    expect(critical.title).toBe("Mac memory is critical");
+    expect(critical.body).toBe("Biggest: c-1 2.0 GB, c-2 1.0 GB, c-3 512 MB. Click to open Process Monitor and see what each conversation uses.");
   });
 
   it("hands the warning to the notification whichever refresh sees it", async () => {
@@ -93,7 +81,7 @@ describe("memory line", () => {
     await feed.refresh();
     expect(warned).toEqual([]);
     await feed.refresh();
-    expect(warned).toEqual(["Mac 内存紧张"]);
+    expect(warned).toEqual(["Mac memory is getting tight"]);
     expect(seenFigures).toEqual([1, 2]);
     expect(feed.latest?.pressure).toBe(2);
   });

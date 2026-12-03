@@ -20,7 +20,6 @@ import { getFontSizes, onFontSizesChange } from "./fontsize";
 import { beginPtyAttach, ensurePtyClaim, register, unregister } from "./ptybus";
 import { findAgent, reportError, subscribe } from "./store";
 import { paintBanner } from "./launchfailure";
-import { tr } from "./i18n";
 
 /** Keys the app owns through the native menu; the terminal must not turn them into input. */
 const APP_KEYS = new Set(["t", "w", "j"]);
@@ -42,7 +41,7 @@ export class TerminalPanel implements IContentRenderer {
   private readonly banner = document.createElement("div");
   private readonly host = document.createElement("div");
   private readonly term = new Terminal({
-    // Maple Mono NF CN draws CJK at exactly two cells ; Menlo leaves gaps between 汉字.
+    // Maple Mono NF CN draws CJK at exactly two cells ; Menlo leaves gaps between CJK characters.
     fontFamily: '"Maple Mono NF CN", Menlo, "Cascadia Mono", "Cascadia Code", Consolas, monospace',
     fontSize: getFontSizes().terminal,
     lineHeight: 1.1,
@@ -329,7 +328,7 @@ export class TerminalPanel implements IContentRenderer {
     if (link.kind === "url") return pathOpen(link.target);
     const paths = await pathsResolve(pathCandidates(link.target), findAgent(this.name)?.cwd ?? "");
     const hit = paths.find((p) => p !== null);
-    if (!hit) throw new Error(tr(`文件不存在：${link.target}`, `File not found: ${link.target}`));
+    if (!hit) throw new Error(`File not found: ${link.target}`);
     this.pathMenu(e, hit.path, hit.is_dir, link.line);
   }
 
@@ -348,16 +347,16 @@ export class TerminalPanel implements IContentRenderer {
     const items: MenuItem[] = [];
     if (this.term.hasSelection()) {
       const selection = this.term.getSelection();
-      items.push({ label: tr("复制", "Copy"), run: () => copy(selection) });
+      items.push({ label: "Copy", run: () => copy(selection) });
     }
     const session = findAgent(this.name)?.session_id;
     // Antigravity starts its conversation, and so sends its ID, only with the first message; say so rather than
     // leave the item out.
     items.push(session
-      ? { label: tr("复制会话 ID", "Copy Session ID"), run: () => copy(session) }
-      : { label: tr("复制会话 ID", "Copy Session ID"), hint: tr("发出第一条消息后才有", "Available after the first message"), run: () => {} });
+      ? { label: "Copy Session ID", run: () => copy(session) }
+      : { label: "Copy Session ID", hint: "Available after the first message", run: () => {} });
     const name = this.name;
-    items.push({ label: tr("复制终端 ID", "Copy Terminal ID"), run: () => copy(name) });
+    items.push({ label: "Copy Terminal ID", run: () => copy(name) });
     showMenu(e.clientX, e.clientY, items);
   }
 
@@ -374,7 +373,7 @@ export class TerminalPanel implements IContentRenderer {
       const inBca = !opensOutsideBca(path) || wordFormat(path) !== null;
       return {
         label: path.split(/[\\/]/).pop() ?? path,
-        hint: inBca ? tr("在 BC Agents 里打开", "Open in BC Agents") : tr("用默认程序打开", "Open with Default App"),
+        hint: inBca ? "Open in BC Agents" : "Open with Default App",
         run: () => inBca ? openFile(path, undefined, this.group) : pathOpen(path).catch(reportError),
       };
     }));
@@ -383,10 +382,10 @@ export class TerminalPanel implements IContentRenderer {
   private pathMenu(e: MouseEvent, path: string, isDir: boolean, line?: number): void {
     const view = () => openFile(path, line, this.group);
     showMenu(e.clientX, e.clientY, [
-      ...(isDir || opensOutsideBca(path) ? [] : [{ label: tr("在 BC Agents 里查看", "View in BC Agents"), run: view }]),
-      { label: isDir ? tr("在 Finder 中打开", "Open in Finder") : tr("用默认程序打开", "Open with Default App"), run: () => pathOpen(path).catch(reportError) },
-      ...(!isDir && wordFormat(path) !== null ? [{ label: tr("在 BC Agents 中预览", "Preview in BC Agents"), run: view }] : []),
-      { label: tr("在 Finder 中显示", "Show in Finder"), run: () => pathReveal(path).catch(reportError) },
+      ...(isDir || opensOutsideBca(path) ? [] : [{ label: "View in BC Agents", run: view }]),
+      { label: isDir ? "Open in Finder" : "Open with Default App", run: () => pathOpen(path).catch(reportError) },
+      ...(!isDir && wordFormat(path) !== null ? [{ label: "Preview in BC Agents", run: view }] : []),
+      { label: "Show in Finder", run: () => pathReveal(path).catch(reportError) },
     ]);
   }
 
@@ -465,7 +464,7 @@ export class TerminalPanel implements IContentRenderer {
     }
   }
 
-  /** Plain "已退出" first; if it ended right at launch, why and what to run (see launchfailure.ts). */
+  /** Plain "Exited" first; if it ended right at launch, why and what to run (see launchfailure.ts). */
   private explainExit(): void {
     const ask = ++this.failureAsk;
     const name = this.name;
@@ -508,7 +507,7 @@ export class TerminalPanel implements IContentRenderer {
           this.strip.setConnection(false, null);
           this.strip.reset();
           this.needsReattach = true;
-          this.term.write(tr(`\r\n[已断开 ${code ?? "?"}]\r\n`, `\r\n[Disconnected ${code ?? "?"}]\r\n`));
+          this.term.write(`\r\n[Disconnected ${code ?? "?"}]\r\n`);
           // One retry for a client that died while its agent is still running.
           window.clearTimeout(this.retryTimer);
           this.retryTimer = window.setTimeout(() => {

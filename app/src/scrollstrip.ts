@@ -1,4 +1,3 @@
-import { tr } from "./i18n";
 
 /**
  * The scroll bar in the right gutter of a terminal.
@@ -65,10 +64,10 @@ export class ScrollStrip {
     // position to announce.
     this.element.setAttribute("aria-hidden", "true");
     this.thumb.className = "term-scroll-thumb";
-    this.thumb.title = tr("拖动翻看之前的内容", "Drag to scroll back");
+    this.thumb.title = "Drag to scroll back";
     this.latest.className = "term-scroll-latest";
     this.latest.type = "button";
-    this.latest.title = tr("回到最新", "Back to latest");
+    this.latest.title = "Back to latest";
     this.latest.tabIndex = -1;
     this.element.append(this.thumb, this.latest);
     // Keep the keyboard in the terminal: nothing here takes focus.

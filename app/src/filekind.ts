@@ -1,4 +1,3 @@
-import { tr } from "./i18n";
 
 /** Which way a file tab shows a file, decided by its extension alone. */
 
@@ -24,7 +23,7 @@ export function cannotShow(path: string): boolean {
 }
 
 export const CANNOT_SHOW = (): string =>
-  tr("BC Agents 里还看不了这种文件，点「用默认程序打开」。", "BC Agents can't show this kind of file yet. Click \"Open with Default App\".");
+  "BC Agents can't show this kind of file yet. Click \"Open with Default App\".";
 
 /** What the system Open panel returns (nothing, one path, or several) as a list. */
 export function pickedPaths(picked: string | string[] | null): string[] {

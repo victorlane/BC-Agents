@@ -58,13 +58,7 @@ import {
   type CliReport,
   setBeforeAgentStart,
   setupRun,
-  uiChinese,
-  languageGet,
-  languageSet,
 } from "./api";
-import { handleLanguageMenu, initLanguage } from "./language";
-import { routeMenu } from "./menuroute";
-import { setChinese, tr } from "./i18n";
 import { baselineSeen } from "./attention";
 import { agentLabel, type AgentView } from "./format";
 import { closeMenu } from "./menu";
@@ -127,9 +121,6 @@ import type { DockviewGroupPanel } from "dockview";
 async function main() {
   // A fresh install is asked how agents may act before the first one starts (permissions.ts).
   setBeforeAgentStart(ensurePermissionsChosen);
-  // The page follows the language chosen in BC Agents → Language, else the Mac's (i18n.ts, language.ts).
-  setChinese(await uiChinese().catch(() => true));
-  initLanguage(await languageGet().catch(() => "system" as const));
   applyStoredTheme();
   applyStoredFontSizes();
   // The picker uses last launch's list until this answers (a couple of seconds).
@@ -243,7 +234,7 @@ async function main() {
     if (file.current) await showTask(file.current);
   };
 
-  /** The first-run guide's 开始: one task per ticked folder with `kind`, then the first one opened. A folder that
+  /** The first-run guide's Start: one task per ticked folder with `kind`, then the first one opened. A folder that
    *  fails is reported and the rest still go ahead. */
   const createTasks = async (projects: string[], kind: string): Promise<number> => {
     let first: string | null = null;
@@ -265,16 +256,16 @@ async function main() {
     return projects.length;
   };
 
-  /** 添加项目 on the empty page: the folder dialog, then a task there with the default agent. */
+  /** Add Project on the empty page: the folder dialog, then a task there with the default agent. */
   const addProject = async () => {
-    const dir = await openPanel({ directory: true, multiple: false, title: tr("添加项目", "Add Project") });
+    const dir = await openPanel({ directory: true, multiple: false, title: "Add Project" });
     if (typeof dir === "string") await createTask(dir, "", currentDefaultKind());
   };
 
   /** Add an agent to the current task and open it (in `group` if given, or split off it toward `direction`). */
   const addAgent = async (kind: string, group?: DockviewGroupPanel, direction?: "below" | "right") => {
     const id = getCurrentId();
-    if (!id) throw new Error(tr("先新建一个任务", "Create a task first"));
+    if (!id) throw new Error("Create a task first");
     const { file, agent } = await taskAddAgent(id, kind, pickArgs(pickFor(kind)));
     setTaskFile(file);
     if (agent && getCurrentId() === id) workspace.open(agent, { group, direction });
@@ -324,7 +315,7 @@ async function main() {
       setTaskFile(file);
       const task = file.tasks.find((item) => item.project === bot.dir);
       const name = agent ?? task?.agents[0];
-      if (!task || !name) throw new Error(tr(`无法打开${bot.name}的对话`, `Couldn't open ${bot.name}'s conversation`));
+      if (!task || !name) throw new Error(`Couldn't open ${bot.name}'s conversation`);
       localStorage.setItem(kindKey, kind);
       await focusAgent(task.id, name);
     };
@@ -417,32 +408,30 @@ async function main() {
   void cliMismatch().then((why) => why && sidebar.setNotice(why)).catch(reportError);
   void staleTerminalCheck().then((found) => found && sidebar.setNotice(
     found.chats > 0
-      ? tr(`更新前的旧版 BC Agents 留下了后台程序，${found.chats} 个对话也还在旧版下运行。macOS 若反复询问文件夹权限，点「重启对话」：正在进行的工作会停下，每个对话点开时恢复。`,
-        `Programs from the BC Agents build before this update are still running, including ${found.chats} chat(s). If macOS keeps asking for folder access, click "Restart chats": work in progress stops, and each chat comes back when you open it.`)
-      : tr("更新前的旧版 BC Agents 留下了后台程序。macOS 若反复询问文件夹权限，点「清理」。",
-        "Programs from the BC Agents build before this update are still running. If macOS keeps asking for folder access, click \"Clean up\"."),
+      ? `Programs from the BC Agents build before this update are still running, including ${found.chats} chat(s). If macOS keeps asking for folder access, click "Restart chats": work in progress stops, and each chat comes back when you open it.`
+      : "Programs from the BC Agents build before this update are still running. If macOS keeps asking for folder access, click \"Clean up\".",
     [
-      { label: found.chats > 0 ? tr("重启对话", "Restart chats") : tr("清理", "Clean up"), run: staleTerminalRestart },
-      { label: tr("以后再说", "Not now"), run: staleTerminalDismiss },
+      { label: found.chats > 0 ? "Restart chats" : "Clean up", run: staleTerminalRestart },
+      { label: "Not now", run: staleTerminalDismiss },
     ],
     true,
   )).catch(reportError);
   startUpdateChecks((why) => sidebar.setNotice(why));
-  // Preview mocks answer unknown commands with null; the 每日分析 row then stays hidden.
+  // Preview mocks answer unknown commands with null; the Daily Analysis row then stays hidden.
   void dailyDir().then((dir) => dir && sidebar.setRoleDir("daily", dir)).catch(reportError);
   const body = document.createElement("div");
   body.className = "app-body";
   const tools = document.createElement("nav");
   tools.className = "tool-rail";
-  tools.setAttribute("aria-label", tr("工作区工具栏", "Workspace tools"));
+  tools.setAttribute("aria-label", "Workspace tools");
   const sideToggle = document.createElement("button");
   sideToggle.className = "icon-btn side-toggle";
   sideToggle.innerHTML =
     '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2" y="3" width="14" height="12" rx="2"/><path d="M7 3v12"/></svg>';
   const search = document.createElement("button");
   search.className = "icon-btn";
-  search.title = keys(tr("搜索对话  ⌘K", "Search Conversations  ⌘K"));
-  search.setAttribute("aria-label", tr("搜索对话", "Search conversations"));
+  search.title = keys("Search Conversations  ⌘K");
+  search.setAttribute("aria-label", "Search conversations");
   search.innerHTML = '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="7.5" cy="7.5" r="4.8"/><path d="m11 11 4.3 4.3"/></svg>';
   const focusSearch = () => {
     setSidebarHidden(false);
@@ -452,7 +441,7 @@ async function main() {
   tools.append(sideToggle, search, updateButton());
   const statusbar = document.createElement("footer");
   statusbar.className = "statusbar";
-  statusbar.setAttribute("aria-label", tr("用量与进程监控", "Usage & Process Monitor"));
+  statusbar.setAttribute("aria-label", "Usage & Process Monitor");
   const usage = document.createElement("div");
   usage.className = "status-usage";
   const limitsBar = new LimitsBar(() => setSidebarHidden(false));
@@ -467,7 +456,7 @@ async function main() {
   statusbar.append(usage, memoryBar.element, new RemoteButton().element, new PowerButton().element);
   app.append(body, statusbar);
 
-  // 进度 covers the task layout without touching it; picking any task or agent brings the layout back.
+  // Progress covers the task layout without touching it; picking any task or agent brings the layout back.
   const progress: ProgressPage = new ProgressPage(
     (name) => {
       const task = taskOfAgent(getTasks(), name);
@@ -506,12 +495,12 @@ async function main() {
   const undoMessage = document.createElement("span");
   undoMessage.setAttribute("role", "status");
   const undoButton = document.createElement("button");
-  undoButton.textContent = tr("撤销", "Undo");
-  undoButton.title = keys(tr("重新打开关闭的标签（⇧⌘T）", "Reopen closed tab (⇧⌘T)"));
+  undoButton.textContent = "Undo";
+  undoButton.title = keys("Reopen closed tab (⇧⌘T)");
   const dismissUndo = document.createElement("button");
   dismissUndo.textContent = "×";
   dismissUndo.className = "undo-dismiss";
-  dismissUndo.setAttribute("aria-label", tr("关闭撤销提示", "Dismiss undo notice"));
+  dismissUndo.setAttribute("aria-label", "Dismiss undo notice");
   undoNotice.append(undoMessage, undoButton, dismissUndo);
   const endNotices = new EndNotices(async (name) => {
     const file = await agentKill(name);
@@ -542,7 +531,7 @@ async function main() {
   dismissUndo.addEventListener("click", hideUndo);
   /** File > Open File (Cmd+O): the picked files open as tabs beside the current conversation, or alone with no task. */
   const openPickedFiles = async () => {
-    const picked = await openPanel({ multiple: true, directory: false, title: tr("打开文件", "Open File"), defaultPath: getCurrentTask()?.project });
+    const picked = await openPanel({ multiple: true, directory: false, title: "Open File", defaultPath: getCurrentTask()?.project });
     const paths = pickedPaths(picked);
     if (paths.length) hideProgress();
     for (const path of paths) workspace.openFile(path, undefined);
@@ -590,8 +579,8 @@ async function main() {
   const setSidebarHidden = (hidden: boolean) => {
     if (hidden) limitsBar.close();
     document.body.classList.toggle("side-hidden", hidden);
-    sideToggle.title = keys(hidden ? tr("显示侧栏  ⌘B", "Show Sidebar  ⌘B") : tr("隐藏侧栏  ⌘B", "Hide Sidebar  ⌘B"));
-    sideToggle.setAttribute("aria-label", hidden ? tr("显示侧栏", "Show Sidebar") : tr("隐藏侧栏", "Hide Sidebar"));
+    sideToggle.title = keys(hidden ? "Show Sidebar  ⌘B" : "Hide Sidebar  ⌘B");
+    sideToggle.setAttribute("aria-label", hidden ? "Show Sidebar" : "Hide Sidebar");
     sideToggle.setAttribute("aria-expanded", String(!hidden));
     localStorage.setItem(SIDEBAR_KEY, hidden ? "1" : "0");
   };
@@ -631,7 +620,7 @@ async function main() {
   fullscreenInset().then(applyFullscreen, reportError);
   // The statusbar is already visible while restoring a task; its sidebar action must be ready first.
   if (file.current) await showTask(file.current);
-  // First open: the one-screen guide (docs/ONBOARDING.md, 第 3 阶段). A failed read shows nothing.
+  // First open: the one-screen guide (docs/ONBOARDING.md, stage 3). A failed read shows nothing.
   if (shouldShowGuide(file.tasks.length, await guideDoneGet().catch(() => true))) showGuide(createTasks);
   // Otherwise, while tmux or every agent CLI is missing, the setup checklist (the guide has it in step 1).
   else {
@@ -666,12 +655,8 @@ async function main() {
   await listen<string>("notify-error", ({ payload }) => reportError(payload));
 
   // Cmd+N / Cmd+T / Cmd+W / Cmd+J / Cmd+O come from the native menu (the default Cmd+W would close the window).
-  // BC Agents → Language is saved whatever is in front, even the remote controller (menuroute.ts); when the window needs a
-  // restart to show it, the Appearance panel says so and offers the restart.
-  const languageMenu = (payload: string) => handleLanguageMenu(payload, languageSet, () => {
-    if (!document.querySelector(".theme-pop")) showAppearancePopover(sidebar.newButton);
-  }, reportError);
-  await listen<string>("menu", ({ payload }) => routeMenu(payload, { app: languageMenu, remote: handleRemoteControlMenu, workspace: workspaceMenu }));
+  // While in front, the remote controller keeps the workspace shortcuts away from the hidden local workspace.
+  await listen<string>("menu", ({ payload }) => { if (!handleRemoteControlMenu(payload)) workspaceMenu(payload); });
   function workspaceMenu(payload: string): void {
     closeMenu();
     if (payload === "new-task") requestNewTask(sidebar.newButton);
@@ -706,5 +691,5 @@ async function main() {
 
 main().catch((e) => {
   const why = e instanceof Error ? e.message : String(e);
-  document.body.textContent = tr(`BC Agents 没能启动: ${why}`, `BC Agents couldn't start: ${why}`);
+  document.body.textContent = `BC Agents couldn't start: ${why}`;
 });

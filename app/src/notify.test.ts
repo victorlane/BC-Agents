@@ -13,15 +13,15 @@ describe("nextNotices", () => {
     let notified = currentlyNeeding(start);
     expect(nextNotices(notified, start, false).notices).toEqual([]);
 
-    const later = [...start, agent("a", "needs_approval", 5, { title: "话题 A" })];
+    const later = [...start, agent("a", "needs_approval", 5, { title: "Topic A" })];
     const first = nextNotices(notified, later, false);
-    expect(first.notices).toEqual([{ agent: "a", title: "话题 A", body: "等你批准" }]);
+    expect(first.notices).toEqual([{ agent: "a", title: "Topic A", body: "Needs your approval" }]);
     notified = first.notified;
     expect(nextNotices(notified, later, false).notices).toEqual([]);
 
     // the same agent moving on to a new state is a new change
-    const again = [...start, agent("a", "needs_reply", 9, { last_message: "好了", mark: "new" })];
-    expect(nextNotices(notified, again, false).notices.map((n) => [n.title, n.body])).toEqual([["a", "好了"]]);
+    const again = [...start, agent("a", "needs_reply", 9, { last_message: "Ready", mark: "new" })];
+    expect(nextNotices(notified, again, false).notices.map((n) => [n.title, n.body])).toEqual([["a", "Ready"]]);
   });
 
   it("window in front: nothing is sent, and the change is not announced later either", () => {
@@ -49,13 +49,13 @@ describe("nextNotices", () => {
 });
 
 describe("bodyOf", () => {
-  it("shows the last reply cut to 80 characters, or 答完了 when there is none", () => {
-    expect(bodyOf(agent("a", "needs_reply", 1, { last_message: "  第一行\n第二行  " }))).toBe("第一行 第二行");
-    expect(bodyOf(agent("a", "needs_reply", 1, { last_message: "字".repeat(100) }))).toBe(`${"字".repeat(80)}…`);
-    expect(bodyOf(agent("a", "needs_reply", 1, { last_message: "  " }))).toBe("答完了");
-    expect(bodyOf(agent("a", "needs_reply", 1))).toBe("答完了");
-    expect(bodyOf(agent("a", "needs_approval", 1))).toBe("等你批准");
-    expect(bodyOf(agent("a", "needs_approval", 1, { waiting_for: "Bash：npm publish" }))).toBe("等你批准　Bash：npm publish");
+  it("shows the last reply cut to 80 characters, or Done when there is none", () => {
+    expect(bodyOf(agent("a", "needs_reply", 1, { last_message: "  first line\nsecond line  " }))).toBe("first line second line");
+    expect(bodyOf(agent("a", "needs_reply", 1, { last_message: "x".repeat(100) }))).toBe(`${"x".repeat(80)}…`);
+    expect(bodyOf(agent("a", "needs_reply", 1, { last_message: "  " }))).toBe("Done");
+    expect(bodyOf(agent("a", "needs_reply", 1))).toBe("Done");
+    expect(bodyOf(agent("a", "needs_approval", 1))).toBe("Needs your approval");
+    expect(bodyOf(agent("a", "needs_approval", 1, { waiting_for: "Bash: npm publish" }))).toBe("Needs your approval: Bash: npm publish");
   });
 });
 

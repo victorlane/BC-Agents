@@ -1,5 +1,4 @@
 import { DEFAULT_SIZES, previewSidebarWidth, setFontSizes } from "./fontsize";
-import { tr } from "./i18n";
 
 /** The width a drag that started at `startX` on a sidebar `startWidth` wide gives at `x`, in range. */
 export const draggedWidth = (startWidth: number, startX: number, x: number): number =>
@@ -7,14 +6,14 @@ export const draggedWidth = (startWidth: number, startX: number, x: number): num
 
 /**
  * A handle on the sidebar's right edge: drag it to make the sidebar wider or narrower (shown live, saved when the
- * drag ends, like 外观…'s width), double-click it for the default width.
+ * drag ends, like Appearance…'s width), double-click it for the default width.
  */
 export function bindSidebarResize(sidebar: HTMLElement): void {
   const handle = document.createElement("div");
   handle.className = "sidebar-resizer";
   handle.setAttribute("role", "separator");
   handle.setAttribute("aria-orientation", "vertical");
-  handle.title = tr("拖动调整侧栏宽度，双击恢复默认", "Drag to resize the sidebar; double-click for the default width");
+  handle.title = "Drag to resize the sidebar; double-click for the default width";
   sidebar.append(handle);
 
   handle.addEventListener("pointerdown", (down) => {

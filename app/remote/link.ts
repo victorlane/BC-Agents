@@ -21,7 +21,7 @@ export function pairFromLink(link: string) {
   // Another Mac's address: pair on that Mac's own page, which a reload then reopens.
   const page = pairingPage(link, target, {origin: location.origin, host: cloudHost});
   if (page) { location.assign(page); return; }
-  current?.fail("正在重新配对", true);
+  current?.fail("Pairing again", true);
   current = new RemoteChannel(target, credential, true, storeFor(target.host), (...args) => report(...args));
 }
 export function startCloud() {
@@ -40,12 +40,12 @@ export function startCloud() {
     current = new RemoteChannel({relay: location.origin, host: cloudHost}, credential, false, storeFor(cloudHost), (...args) => report(...args));
   }
 }
-export function cloudAgents() { if (!current) return Promise.reject(pairError ?? new Error("请从远端 Mac 获取配对地址，或扫描配对二维码。")); return current.list(); }
+export function cloudAgents() { if (!current) return Promise.reject(pairError ?? new Error("Get a pairing link from the remote Mac, or scan its pairing QR code.")); return current.list(); }
 export function terminalSocket(name: string) {
-  if (cloudHost) { if (!current) throw new Error("尚未配对"); return current.open(name); }
+  if (cloudHost) { if (!current) throw new Error("Not paired yet"); return current.open(name); }
   return new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/api/terminal/${encodeURIComponent(name)}`);
 }
 export function forgetCloud() {
   const host = current?.target.host ?? cloudHost;
-  current?.fail("已忘记此设备", true); current = null; localStorage.removeItem(storageKey(host));
+  current?.fail("This device was forgotten", true); current = null; localStorage.removeItem(storageKey(host));
 }

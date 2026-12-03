@@ -12,23 +12,21 @@ fn run(binary: &Path, web: &Path, action: &Value) -> Result<Value, String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| crate::trf!("无法启动远程组件：{e}", "Could not start the remote component: {e}"))?;
+        .map_err(|e| format!("Could not start the remote component: {e}"))?;
     // Credentials must never become process arguments or shell history.
     child
         .stdin
         .take()
         .unwrap()
         .write_all(&serde_json::to_vec(action).map_err(|e| e.to_string())?)
-        .map_err(|e| crate::trf!("无法提交远程设置：{e}", "Could not submit the remote settings: {e}"))?;
+        .map_err(|e| format!("Could not submit the remote settings: {e}"))?;
     let output = child.wait_with_output().map_err(|e| e.to_string())?;
     if !output.status.success() {
-        return Err(crate::trf!(
-            "远程操作失败：{}",
-            "Remote action failed: {}",
+        return Err(format!("Remote action failed: {}",
             String::from_utf8_lossy(&output.stderr).trim()
         ));
     }
-    serde_json::from_slice(&output.stdout).map_err(|_| crate::tr("远程组件返回了无效状态", "The remote component returned an invalid state").into())
+    serde_json::from_slice(&output.stdout).map_err(|_| "The remote component returned an invalid state".into())
 }
 
 fn runtime(app: &tauri::AppHandle) -> Result<(PathBuf, PathBuf), String> {
@@ -49,7 +47,7 @@ fn runtime(app: &tauri::AppHandle) -> Result<(PathBuf, PathBuf), String> {
 async fn control(app: tauri::AppHandle, action: Value) -> Result<Value, String> {
     let (binary, web) = runtime(&app)?;
     if !binary.is_file() {
-        return Err(crate::tr("本版BC Agents缺少远程组件，请使用包含远程模块的安装包", "This BC Agents build has no remote component; use a package that includes it").into());
+        return Err("This BC Agents build has no remote component; use a package that includes it".into());
     }
     tauri::async_runtime::spawn_blocking(move || run(&binary, &web, &action))
         .await
@@ -119,7 +117,7 @@ mod tests {
         std::fs::create_dir_all(&directory).unwrap();
         let binary = directory.join("sidecar.py");
         let args = directory.join("arguments.json");
-        let web = directory.join("网页");
+        let web = directory.join("web");
         std::fs::write(&binary, format!("#!/usr/bin/python3\nimport json,sys,os,pathlib\npathlib.Path({}).write_text(json.dumps(sys.argv[1:]))\nx=json.load(sys.stdin)\nif x['action']=='fail':\n sys.stderr.write('fixture process failed');sys.exit(7)\nprint(json.dumps({{'received':x['token']=='fixture-secret','web':os.environ['BCA_REMOTE_WEB']}}))\n", serde_json::to_string(&args).unwrap())).unwrap();
         std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
         let result = run(&binary, &web, &serde_json::json!({"action":"configure","relay":"https://relay.example","token":"fixture-secret"})).unwrap();

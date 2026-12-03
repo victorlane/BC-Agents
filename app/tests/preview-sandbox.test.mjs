@@ -205,7 +205,7 @@ it.skipIf(!connector)("the pairing QR code is shown as an image, so markup in it
       document.querySelector("main").append(button.element);
       button.showHostSettings();
     })()`);
-    const pair = page.getByRole("button", { name: "配对设备" });
+    const pair = page.getByRole("button", { name: "Pair Device" });
     await expect.poll(() => pair.isDisabled()).toBe(false);
     await pair.click();
     const code = page.locator(".remote-qr img");

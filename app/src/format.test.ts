@@ -19,47 +19,47 @@ function agent(name: string, status: Status, since: number, mark?: Mark, title: 
 
 describe("ageText", () => {
   it("rounds down to the largest whole unit", () => {
-    expect(ageText(0)).toBe("刚刚");
-    expect(ageText(59)).toBe("刚刚");
-    expect(ageText(60)).toBe("1 分钟");
-    expect(ageText(179)).toBe("2 分钟");
-    expect(ageText(3599)).toBe("59 分钟");
-    expect(ageText(3600)).toBe("1 小时");
-    expect(ageText(86399)).toBe("23 小时");
-    expect(ageText(86400 * 3 + 5)).toBe("3 天");
+    expect(ageText(0)).toBe("just now");
+    expect(ageText(59)).toBe("just now");
+    expect(ageText(60)).toBe("1m");
+    expect(ageText(179)).toBe("2m");
+    expect(ageText(3599)).toBe("59m");
+    expect(ageText(3600)).toBe("1h");
+    expect(ageText(86399)).toBe("23h");
+    expect(ageText(86400 * 3 + 5)).toBe("3d");
   });
 
   it("treats a clock that is slightly behind as just now", () => {
-    expect(ageText(-5)).toBe("刚刚");
+    expect(ageText(-5)).toBe("just now");
   });
 });
 
 describe("statusLabel / statusLine", () => {
-  it("names every status in Chinese", () => {
-    expect(statusLabel("needs_approval")).toBe("等你批准");
-    expect(statusLabel("new")).toBe("做完了");
-    expect(statusLabel("asked")).toBe("待回复");
-    expect(statusLabel("parked")).toBe("停着");
-    expect(statusLabel("running")).toBe("运行中");
-    expect(statusLabel("idle")).toBe("空闲");
-    expect(statusLabel("starting")).toBe("启动中");
-    expect(statusLabel("unready")).toBe("启动待检查");
-    expect(statusLabel("exited")).toBe("已退出");
+  it("names every status", () => {
+    expect(statusLabel("needs_approval")).toBe("Needs your approval");
+    expect(statusLabel("new")).toBe("Done");
+    expect(statusLabel("asked")).toBe("Needs reply");
+    expect(statusLabel("parked")).toBe("Stopped");
+    expect(statusLabel("running")).toBe("Running");
+    expect(statusLabel("idle")).toBe("Idle");
+    expect(statusLabel("starting")).toBe("Starting");
+    expect(statusLabel("unready")).toBe("Check startup");
+    expect(statusLabel("exited")).toBe("Exited");
   });
 
   it("puts the wait time after the label", () => {
-    expect(statusLine(agent("a", "needs_approval", 1000), 1000 + 180)).toBe("等你批准 3 分钟");
-    expect(statusLine(agent("a", "running", 1000), 1010)).toBe("运行中 刚刚");
+    expect(statusLine(agent("a", "needs_approval", 1000), 1000 + 180)).toBe("Needs your approval 3m");
+    expect(statusLine(agent("a", "running", 1000), 1010)).toBe("Running just now");
   });
 
   it("offers a startup check after one minute without changing the reported status or attention", () => {
     const starting = agent("a", "starting", 1000);
     expect(displayKey(starting, 995)).toBe("starting");
     expect(displayKey(starting, 1059)).toBe("starting");
-    expect(statusLine(starting, 1059)).toBe("启动中 刚刚");
+    expect(statusLine(starting, 1059)).toBe("Starting just now");
     expect(displayKey(starting, 1060)).toBe("unready");
-    expect(statusLine(starting, 1060)).toBe("启动待检查 1 分钟");
-    expect(statusHint(displayKey(starting, 1060))).toContain("打开终端");
+    expect(statusLine(starting, 1060)).toBe("Check startup 1m");
+    expect(statusHint(displayKey(starting, 1060))).toContain("Open the terminal");
     expect(starting.status).toBe("starting");
     expect(viewKey(starting)).toBe("starting");
     expect(needsYou(starting)).toBe(false);
@@ -69,15 +69,15 @@ describe("statusLabel / statusLine", () => {
     for (const status of ["running", "idle", "needs_approval", "needs_reply", "exited"] as const) {
       const a = agent("a", status, 1000);
       expect(displayKey(a, 100_000)).toBe(viewKey(a));
-      expect(statusHint(displayKey(a, 100_000))).toBe(status === "exited" ? "点开会自动恢复，也可右键选「恢复会话」。" : "");
+      expect(statusHint(displayKey(a, 100_000))).toBe(status === "exited" ? "Click to resume, or right-click and choose \"Resume Conversation\"." : "");
     }
     expect(displayKey(agent("a", "needs_reply", 1000, "parked"), 100_000)).toBe("parked");
     expect(displayKey(agent("a", "needs_reply", 1000, "new", null, "继续吗？"), 100_000)).toBe("asked");
   });
 
   it("splits a reply into new and parked; a reply nobody marked counts as new", () => {
-    expect(statusLine(agent("a", "needs_reply", 1000, "new"), 1000 + 180)).toBe("做完了 3 分钟");
-    expect(statusLine(agent("a", "needs_reply", 1000, "parked"), 1000 + 86400 * 2)).toBe("停着 2 天");
+    expect(statusLine(agent("a", "needs_reply", 1000, "new"), 1000 + 180)).toBe("Done 3m");
+    expect(statusLine(agent("a", "needs_reply", 1000, "parked"), 1000 + 86400 * 2)).toBe("Stopped 2d");
     expect(viewKey(agent("a", "needs_reply", 1))).toBe("new");
   });
 
@@ -131,8 +131,8 @@ describe("statusLabel / statusLine", () => {
     for (const mark of ["new", "parked"] as const) {
       const followup = agent("a", "needs_reply", 1000, mark, null, "接下来选哪一项？");
       expect(displayKey(followup, 1180)).toBe("asked");
-      expect(statusLine(followup, 1180)).toBe("3 分钟");
-      expect(statusHint(displayKey(followup, 1180))).toBe("打开会话回复追问。");
+      expect(statusLine(followup, 1180)).toBe("3m");
+      expect(statusHint(displayKey(followup, 1180))).toBe("Open the conversation to answer the follow-up question.");
       expect(needsYou(followup)).toBe(mark === "new");
       expect(displayKey({ ...followup, status: "running" }, 1180)).toBe("running");
       expect(displayKey({ ...followup, status: "idle" }, 1180)).toBe("idle");
@@ -179,7 +179,7 @@ describe("sortAgents", () => {
 describe("waitingFor", () => {
   it("says what a waiting agent wants; records without it fall back to the reply's last line", () => {
     expect(waitingFor({ ...agent("a", "needs_approval", 1), waiting_for: "Bash：npm publish" })).toBe("Bash：npm publish");
-    expect(waitingFor({ ...agent("a", "needs_reply", 1, "new", null, "上一轮的回复"), waiting_for: "用哪个数据库？" })).toBe("用哪个数据库？");
+    expect(waitingFor({ ...agent("a", "needs_reply", 1, "new", null, "The previous reply"), waiting_for: "Which database?" })).toBe("Which database?");
     expect(waitingFor(agent("a", "needs_reply", 1, "new", null, "改好了。\n\n  要合并吗？ \n"))).toBe("要合并吗？");
     expect(waitingFor(agent("a", "needs_reply", 1, "new", null, "清单：\n- 当前 **4/5 位**，`main` 未动"))).toBe("当前 4/5 位，main 未动");
     // Cut off at the saved length: its last line is wherever the cut fell, not what the agent closed on.
@@ -191,7 +191,7 @@ describe("waitingFor", () => {
     expect(waitingFor({ ...agent("a", "needs_reply", 1, "new", null, "字".repeat(300)), waiting_for: "[月活（某站）](https://example.com/a)" })).toBe("");
     expect(waitingFor(agent("a", "needs_reply", 1, "new", null, "对照写好了。\n\n文件在这里：\n/Users/example/项目/对照.md"))).toBe("对照写好了。");
     expect(waitingFor(agent("a", "needs_reply", 1))).toBe("");
-    expect(waitingFor({ ...agent("a", "running", 1), waiting_for: "过时的" })).toBe("");
+    expect(waitingFor({ ...agent("a", "running", 1), waiting_for: "stale" })).toBe("");
   });
 
   it("a reply is a question when its closing line asks, however long the reply or however it was asked", () => {
@@ -206,11 +206,11 @@ describe("waitingFor", () => {
 
 describe("agentLabel / needsYou", () => {
   it("shows the topic, else the session name", () => {
-    expect(agentLabel(agent("claude-W-3", "idle", 1, undefined, "修仙模拟器"))).toBe("修仙模拟器");
+    expect(agentLabel(agent("claude-W-3", "idle", 1, undefined, "Cultivation simulator"))).toBe("Cultivation simulator");
     expect(agentLabel(agent("claude-W-3", "idle", 1))).toBe("claude-W-3");
   });
   it("a name the user gave the tab wins over the topic", () => {
-    expect(agentLabel({ ...agent("claude-W-3", "idle", 1, undefined, "修仙模拟器"), label: "前端" })).toBe("前端");
+    expect(agentLabel({ ...agent("claude-W-3", "idle", 1, undefined, "Cultivation simulator"), label: "Frontend" })).toBe("Frontend");
   });
 
   it("needs the user: approval or a new reply, not a parked one", () => {
@@ -223,7 +223,7 @@ describe("agentLabel / needsYou", () => {
 
 describe("shortPath", () => {
   it("keeps the last three folders and marks what was cut", () => {
-    expect(shortPath("/Users/example/Desktop/Workspace/01_项目/bca")).toBe("…/Workspace/01_项目/bca");
+    expect(shortPath("/Users/example/Desktop/Workspace/01_projects/bca")).toBe("…/Workspace/01_projects/bca");
   });
 
   it("leaves a short path alone", () => {

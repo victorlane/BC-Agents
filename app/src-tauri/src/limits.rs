@@ -441,7 +441,7 @@ pub(crate) fn utc_seconds(text: &str) -> Option<u64> {
 /// Kimi's `/usages` answer: the short windows from "limits", then the weekly one from "usage", as Kimi's /usage
 /// lists them. Counts come as strings.
 pub fn parse_kimi(text: &str) -> Result<Vec<Window>, String> {
-    let v: Value = serde_json::from_str(text.trim()).map_err(|e| format!("读不懂: {e}"))?;
+    let v: Value = serde_json::from_str(text.trim()).map_err(|e| format!("unreadable: {e}"))?;
     let count = |x: &Value| x.as_str().and_then(|s| s.parse::<f64>().ok()).or(x.as_f64());
     let window = |d: &Value, minutes: u64| -> Option<Window> {
         let limit = count(&d["limit"]).filter(|l| *l > 0.0)?;
@@ -465,7 +465,7 @@ pub fn parse_kimi(text: &str) -> Result<Vec<Window>, String> {
         })
         .collect();
     found.extend(window(&v["usage"], 7 * 1440));
-    if found.is_empty() { Err(crate::tr("没有用量窗口", "No usage windows").into()) } else { Ok(found) }
+    if found.is_empty() { Err("No usage windows".into()) } else { Ok(found) }
 }
 
 /// The token goes to curl on stdin, not in its arguments, where any process could read it.
@@ -479,11 +479,11 @@ fn ask_kimi(token: &str) -> Result<VendorLimits, String> {
     let mut command = bca::platform::command("curl");
     command.args(&args).stdin(reader);
     let limits = bca::subprocess::Limits { timeout: Duration::from_secs(25), max_bytes: 1 << 20, own_group: true };
-    let out = bca::subprocess::run(&mut command, &limits).map_err(|e| crate::trf!("启动 curl 失败: {e}", "Could not start curl: {e}"))?;
+    let out = bca::subprocess::run(&mut command, &limits).map_err(|e| format!("Could not start curl: {e}"))?;
     match out.status {
         Some(status) if status.success() && !out.stdout_truncated => {}
-        Some(_) => return Err(crate::trf!("查用量失败: {}", "Usage check failed: {}", String::from_utf8_lossy(&out.stderr).trim())),
-        None => return Err(crate::tr("查用量超时", "Usage check timed out").into()),
+        Some(_) => return Err(format!("Usage check failed: {}", String::from_utf8_lossy(&out.stderr).trim())),
+        None => return Err("Usage check timed out".into()),
     }
     let windows = parse_kimi(&String::from_utf8_lossy(&out.stdout))?;
     Ok(VendorLimits { windows, credits: None, updated_at: secs(SystemTime::now()), error: None })
@@ -494,7 +494,7 @@ fn ask_kimi(token: &str) -> Result<VendorLimits, String> {
 /// http(s) address, and the token, the only thing in the config, may hold only the characters of a bearer token
 /// (no quote, backslash, space or line break that would end its line and start another directive).
 fn kimi_request(base: &str, token: &str) -> Result<(Vec<String>, String), String> {
-    let bad_base = || crate::trf!("KIMI_CODE_BASE_URL 不是有效的地址：{base:?}", "KIMI_CODE_BASE_URL is not a valid address: {base:?}");
+    let bad_base = || format!("KIMI_CODE_BASE_URL is not a valid address: {base:?}");
     if base.chars().any(|c| c.is_control() || c.is_whitespace() || matches!(c, '"' | '\\')) {
         return Err(bad_base());
     }
@@ -505,7 +505,7 @@ fn kimi_request(base: &str, token: &str) -> Result<(Vec<String>, String), String
         return Err(bad_base());
     }
     if token.is_empty() || !token.chars().all(|c| c.is_ascii_alphanumeric() || "-._~+/=".contains(c)) {
-        return Err(crate::tr("Kimi 登录信息里的令牌格式不对", "The token in Kimi's sign-in is not in the expected format").into());
+        return Err("The token in Kimi's sign-in is not in the expected format".into());
     }
     let address = format!("{}/usages", url.as_str().trim_end_matches('/'));
     let args = ["-sS", "--fail", "--max-time", "20", "--proto", "=https,http", "-K", "-", "--url", &address]
@@ -590,7 +590,7 @@ pub fn spawn_watcher(app: AppHandle) {
                     keep_result(&slot.kimi, Ok(v));
                 }
                 Some(Err(e)) => keep_result(&slot.kimi, Err(e)),
-                None => keep_result(&slot.kimi, Err(crate::tr("Kimi 登录已过期或不可用，请先打开 Kimi Code 更新登录", "Kimi sign-in expired or unavailable; open Kimi Code to sign in again").into())),
+                None => keep_result(&slot.kimi, Err("Kimi sign-in expired or unavailable; open Kimi Code to sign in again".into())),
             }
         }, move || clear(&empty.kimi));
     }
@@ -839,7 +839,7 @@ mod tests {
         assert_eq!(claude_limits(&home, Some(live.clone())), Some(live.clone()));
         assert_eq!(claude_limits(&home, None), Some(local.clone()));
 
-        let error = Some("Claude 查询超时".to_string());
+        let error = Some("Claude check timed out".to_string());
         let failed_query = VendorLimits { error: error.clone(), ..live };
         assert_eq!(claude_limits(&home, Some(failed_query)), Some(VendorLimits { error, ..local }));
         std::fs::remove_dir_all(&home).unwrap();
@@ -859,15 +859,15 @@ mod tests {
     fn live_failure_retains_data_and_success_clears_the_reason() {
         let previous = VendorLimits { windows: vec![w(34.0, 300, 1000)], updated_at: 123, ..Default::default() };
         let slot = Mutex::new(Some(previous.clone()));
-        keep_result(&slot, Err("查询超时".into()));
+        keep_result(&slot, Err("check timed out".into()));
         let failed = slot.lock().unwrap().clone().unwrap();
         assert_eq!(failed.updated_at, 123);
         assert_eq!(failed.windows, previous.windows);
-        assert_eq!(failed.error.as_deref(), Some("查询超时"));
+        assert_eq!(failed.error.as_deref(), Some("check timed out"));
         let later_local = VendorLimits { updated_at: 124, ..previous.clone() };
         let chosen = newest(Some(later_local), Some(failed)).unwrap();
         assert_eq!(chosen.updated_at, 124);
-        assert_eq!(chosen.error.as_deref(), Some("查询超时"));
+        assert_eq!(chosen.error.as_deref(), Some("check timed out"));
         keep_result(&slot, Ok(VendorLimits { updated_at: 125, ..previous }));
         assert!(slot.lock().unwrap().as_ref().unwrap().error.is_none());
     }
@@ -884,7 +884,7 @@ mod tests {
 
         let slow = Slow::default();
         *slow.antigravity.lock().unwrap() =
-            crate::antigravity::Usage { error: Some("未找到 agy，请先安装 Antigravity CLI".into()), ..Default::default() };
+            crate::antigravity::Usage { error: Some("agy not found; install the Antigravity CLI first".into()), ..Default::default() };
         *slow.kimi.lock().unwrap() = Some(VendorLimits { windows: vec![w(10.0, 300, 1)], ..Default::default() });
         round("antigravity", installed, &|| panic!("agy is not installed"), &|| clear(&slow.antigravity));
         round("kimi", installed, &|| panic!("kimi is not installed"), &|| clear(&slow.kimi));

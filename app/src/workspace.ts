@@ -15,7 +15,6 @@ import { AgentTab, FileTab } from "./tab";
 import { getClis, onClisChange, splitAgents } from "./models";
 import { missingLine } from "./newpopover";
 import { setupNotes } from "./setupcheck";
-import { tr } from "./i18n";
 import { markFor, vendorIcon } from "./vendoricons";
 import { TerminalPanel } from "./terminal";
 import { FILE_PREFIX, FilePanel, isFilePanel, setFileOpener } from "./preview";
@@ -41,7 +40,7 @@ export interface WorkspaceHooks {
   /** The empty state's buttons. */
   addAgent(kind: string): void;
   requestNewTask(anchor: HTMLElement): void;
-  /** 添加项目: the folder dialog, then a task there with the default agent. */
+  /** Add Project: the folder dialog, then a task there with the default agent. */
   addProject(): void;
   activeChanged(name: string | null): void;
   selectTask(id: string): Promise<void>;
@@ -80,20 +79,20 @@ class GroupActions implements IHeaderActionsRenderer {
     this.element.className = "group-actions";
     const add = document.createElement("button");
     add.className = "icon-btn";
-    add.title = tr("在当前任务里加 agent", "Add an agent to this task");
+    add.title = "Add an agent to this task";
     add.setAttribute("aria-label", add.title);
     add.innerHTML = plusIcon;
     add.addEventListener("click", () => this.hooks.requestAddAgent(add, this.group));
     const split = document.createElement("button");
     split.className = "icon-btn";
-    split.title = tr("分屏", "Split");
+    split.title = "Split";
     split.setAttribute("aria-label", split.title);
     split.innerHTML = splitIcon;
     split.addEventListener("click", () => {
       const r = split.getBoundingClientRect();
       showMenu(r.left, r.bottom + 4, [
-        { label: tr("上下分屏", "Split Down"), hint: keys("⇧⌘D"), run: () => this.hooks.requestSplit(split, this.group, "below") },
-        { label: tr("左右分屏", "Split Right"), hint: keys("⌘D"), run: () => this.hooks.requestSplit(split, this.group, "right") },
+        { label: "Split Down", hint: keys("⇧⌘D"), run: () => this.hooks.requestSplit(split, this.group, "below") },
+        { label: "Split Right", hint: keys("⌘D"), run: () => this.hooks.requestSplit(split, this.group, "right") },
       ]);
     });
     this.element.append(split, add);
@@ -121,16 +120,16 @@ class EmptyState implements IWatermarkRenderer {
   private paint(): void {
     this.element.replaceChildren();
     if (!getCurrentTask()) {
-      // No task: one line and 添加项目, which goes straight to the folder dialog (after 跳过 in the guide too).
+      // No task: one line and Add Project, which goes straight to the folder dialog (after Skip in the guide too).
       const none = getTasks().length === 0;
       const line = document.createElement("div");
       line.className = "empty-label";
-      line.textContent = none ? tr("还没有项目", "No projects yet") : tr("选一个任务，或添加项目", "Pick a task, or add a project");
+      line.textContent = none ? "No projects yet" : "Pick a task, or add a project";
       const buttons = document.createElement("div");
       buttons.className = "empty-buttons";
-      buttons.append(this.button(tr("添加项目", "Add Project"), () => this.hooks.addProject()));
+      buttons.append(this.button("Add Project", () => this.hooks.addProject()));
       if (!none) {
-        const more = this.button(tr("新建任务", "New Task"), (b) => this.hooks.requestNewTask(b));
+        const more = this.button("New Task", (b) => this.hooks.requestNewTask(b));
         more.className = "btn";
         buttons.append(more);
       }
@@ -139,7 +138,7 @@ class EmptyState implements IWatermarkRenderer {
     }
     const label = document.createElement("div");
     label.className = "empty-label";
-    label.textContent = tr("在这个任务里打开", "Open in this task");
+    label.textContent = "Open in this task";
     const buttons = document.createElement("div");
     buttons.className = "empty-buttons";
     buttons.append(
@@ -320,7 +319,7 @@ export class Workspace {
     this.closed.push(closed);
     if (this.closed.length > 20) this.closed.shift();
     const agent = findAgent(id);
-    this.hooks.tabClosed(agent ? tr(`已收起 ${agentLabel(agent)}`, `Collapsed ${agentLabel(agent)}`) : tr(`已关闭 ${panel.title ?? id}`, `Closed ${panel.title ?? id}`));
+    this.hooks.tabClosed(agent ? `Collapsed ${agentLabel(agent)}` : `Closed ${panel.title ?? id}`);
   }
 
   /** Restore one tab without replacing any layout changes made after it was closed. */
@@ -356,7 +355,7 @@ export class Workspace {
   }
 
   /**
-   * A file clicked in a terminal opens as a tab in that terminal's group, next to it (用户 11-09: same row as the
+   * A file clicked in a terminal opens as a tab in that terminal's group, next to it (user, 11-09: same row as the
    * conversations, one shown at a time). The same file again just comes forward.
    */
   openFile(path: string, line: number | undefined, fromGroup?: DockviewGroupPanel): void {

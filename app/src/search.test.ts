@@ -9,16 +9,16 @@ function agent(name: string, since: number, title: string | null, last: string |
 const task = (id: string, name: string, agents: string[]): Task => ({ id, project: "/u/Workspace", name, auto_name: false, created_at: 1, agents });
 
 describe("findAgents", () => {
-  const agents = [agent("a", 10, "相册云端同步"), agent("b", 30, "股市", "分屏已经做好"), agent("c", 20, "Kimi 接入"), agent("orphan", 99, "分屏")];
-  const tasks = [task("t1", "游戏", ["a"]), task("t2", "BC Agents 分屏", ["b", "c"])];
+  const agents = [agent("a", 10, "Photo cloud sync"), agent("b", 30, "Stocks", "Split view is done"), agent("c", 20, "Kimi setup"), agent("orphan", 99, "Split view")];
+  const tasks = [task("t1", "Games", ["a"]), task("t2", "BC Agents split view", ["b", "c"])];
 
   it("puts name matches first, then conversation matches, newest first within each", () => {
-    const got = findAgents("分屏", tasks, agents, [{ agent: "a", count: 3, snippet: "…讲到分屏…", user: true }]);
+    const got = findAgents("split view", tasks, agents, [{ agent: "a", count: 3, snippet: "…talked about split view…", user: true }]);
     // b and c match through their task's name; a only through what was said; orphan has no task.
     expect(got.map((f) => [f.agent.name, f.byName, f.snippet, f.count])).toEqual([
-      ["b", true, "分屏已经做好", 1],
+      ["b", true, "Split view is done", 1],
       ["c", true, null, 0],
-      ["a", false, "…讲到分屏…", 3],
+      ["a", false, "…talked about split view…", 3],
     ]);
   });
 

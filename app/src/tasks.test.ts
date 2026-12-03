@@ -73,7 +73,7 @@ describe("taskStatus", () => {
 
   it("keeps the parent running even when another child is done, asking, or awaiting approval", () => {
     for (const waiting of [agent("a", "needs_reply", 1, "new"), agent("a", "needs_approval"),
-      { ...agent("a", "needs_reply", 1, "new"), last_message: "继续吗？" }]) {
+      { ...agent("a", "needs_reply", 1, "new"), last_message: "Continue?" }]) {
       expect(taskStatus(t, [waiting, agent("b", "running")])).toBe("running");
       expect(taskNeedsYou(t, [waiting, agent("b", "running")])).toBe(true);
       expect(waitingList([t], [waiting, agent("b", "running")]).map(w => w.agent.name)).toEqual(["a"]);
@@ -98,7 +98,7 @@ describe("taskStatus", () => {
   });
 
   it("keeps a read follow-up in the waiting area without adding unread attention", () => {
-    const followup = { ...agent("a", "needs_reply", 1, "parked"), last_message: "继续吗？" };
+    const followup = { ...agent("a", "needs_reply", 1, "parked"), last_message: "Continue?" };
     expect(taskStatus(t, [followup])).toBe("asked");
     expect(taskNeedsYou(t, [followup])).toBe(false);
     expect(waitingList([t], [followup]).map(w => w.agent.name)).toEqual(["a"]);
@@ -107,10 +107,10 @@ describe("taskStatus", () => {
   });
 
   it("keeps a pending follow-up visible when another member has finished, regardless of read order", () => {
-    const followup = { ...agent("a", "needs_reply", 20, "parked"), last_message: "继续吗？" };
+    const followup = { ...agent("a", "needs_reply", 20, "parked"), last_message: "Continue?" };
     for (const mark of ["new", "parked"] as const) {
       for (const since of [1, 30]) {
-        const completed = { ...agent("b", "needs_reply", since, mark), last_message: "已经完成。" };
+        const completed = { ...agent("b", "needs_reply", since, mark), last_message: "All done." };
         for (const members of [[completed, followup], [followup, completed]]) {
           expect(taskStatus(t, members)).toBe("asked");
           expect(taskNeedsYou(t, members)).toBe(mark === "new");
@@ -123,7 +123,7 @@ describe("taskStatus", () => {
   });
 
   it("still prioritizes work, startup and approval over a follow-up mixed with completion", () => {
-    const followup = { ...agent("a", "needs_reply", 20, "parked"), last_message: "继续吗？" };
+    const followup = { ...agent("a", "needs_reply", 20, "parked"), last_message: "Continue?" };
     const completed = agent("b", "needs_reply", 1, "new");
     for (const status of ["running", "starting", "needs_approval"] as const) {
       expect(taskStatus(t, [followup, completed, agent("c", status, 1000)], 1059)).toBe(status);
@@ -151,32 +151,32 @@ describe("waitingList", () => {
   });
 
   it("keeps a question after it is read and removes it once the user answers", () => {
-    const question = { ...agent("a1", "needs_reply", 30, "new"), waiting_for: "选 A 还是 B？" };
+    const question = { ...agent("a1", "needs_reply", 30, "new"), waiting_for: "A or B?" };
     expect(waitingList(tasks, [question]).map(w => w.agent.name)).toEqual(["a1"]);
     const read = { ...question, mark: "parked" as const };
     expect(waitingList(tasks, [read]).map(w => w.agent.name)).toEqual(["a1"]);
     expect(taskNeedsYou(tasks[0], [read])).toBe(false);
     expect(waitingList(tasks, [{ ...read, status: "running" as const, waiting_for: null }])).toEqual([]);
-    expect(waitingList(tasks, [{ ...read, last_message: "完成了。", waiting_for: "完成了。" }])).toEqual([]);
+    expect(waitingList(tasks, [{ ...read, last_message: "Done.", waiting_for: "Done." }])).toEqual([]);
   });
 
   it("keeps read questions from any local agent while excluding read completions and sample questions", () => {
     for (const kind of ["codex", "claude", "kimi"]) {
       const question = { ...agent("a1", "needs_reply", 30, "parked"), kind, waiting_for: "请回答“要用哪份？”" };
-      const completed = { ...agent("a2", "needs_reply", 1, "parked"), kind, last_message: "完成了。" };
+      const completed = { ...agent("a2", "needs_reply", 1, "parked"), kind, last_message: "Done." };
       const example = { ...agent("b1", "needs_reply", 1, "parked"), kind, last_message: "可以这样问：\n“设备编号是多少？”" };
       expect(waitingList(tasks, [example, completed, question]).map(w => w.agent.name)).toEqual(["a1"]);
     }
   });
 
   it("shows a running Codex conversation's explicit questions once and removes each as it is answered", () => {
-    const running = { ...agent("a1", "running", 30), kind: "codex", pending_questions: ["先做哪个版本？", "要合并吗？"] };
+    const running = { ...agent("a1", "running", 30), kind: "codex", pending_questions: ["Which version first?", "Merge it?"] };
     expect(waitingList(tasks, [running]).map(w => w.agent.name)).toEqual(["a1"]);
-    expect(waitingPresentation(running)).toEqual({ status: "asked", text: "先做哪个版本？\n要合并吗？" });
+    expect(waitingPresentation(running)).toEqual({ status: "asked", text: "Which version first?\nMerge it?" });
     expect(taskStatus(tasks[0], [running])).toBe("running");
     expect(taskNeedsYou(tasks[0], [running])).toBe(false);
-    const partlyAnswered = { ...running, pending_questions: ["要合并吗？"] };
-    expect(waitingPresentation(partlyAnswered)).toEqual({ status: "asked", text: "要合并吗？" });
+    const partlyAnswered = { ...running, pending_questions: ["Merge it?"] };
+    expect(waitingPresentation(partlyAnswered)).toEqual({ status: "asked", text: "Merge it?" });
     expect(waitingList(tasks, [partlyAnswered])).toHaveLength(1);
     const answered = { ...running, pending_questions: [] };
     expect(waitingList(tasks, [answered])).toEqual([]);
@@ -184,14 +184,14 @@ describe("waitingList", () => {
   });
 
   it("keeps approval priority while also displaying the unanswered question", () => {
-    const approval = { ...agent("a1", "needs_approval", 50), kind: "codex", waiting_for: "运行检查", pending_questions: ["选哪个分支？"] };
-    const running = { ...agent("b1", "running", 1), kind: "codex", pending_questions: ["确认范围吗？"] };
+    const approval = { ...agent("a1", "needs_approval", 50), kind: "codex", waiting_for: "Run the checks", pending_questions: ["Which branch?"] };
+    const running = { ...agent("b1", "running", 1), kind: "codex", pending_questions: ["Confirm the scope?"] };
     expect(waitingList(tasks, [running, approval]).map(w => w.agent.name)).toEqual(["a1", "b1"]);
-    expect(waitingPresentation(approval)).toEqual({ status: "needs_approval", text: "运行检查\n选哪个分支？" });
+    expect(waitingPresentation(approval)).toEqual({ status: "needs_approval", text: "Run the checks\nWhich branch?" });
   });
 
   it("ignores pending-question hints for exited or non-Codex conversations and supports older records", () => {
-    const pending = { ...agent("a1", "running"), kind: "codex", pending_questions: ["确认吗？"] };
+    const pending = { ...agent("a1", "running"), kind: "codex", pending_questions: ["Confirm?"] };
     for (const record of [{ ...pending, kind: "claude" }, { ...pending, exited: true }, { ...pending, status: "exited" as const }])
       expect(waitingList(tasks, [record])).toEqual([]);
     expect(waitingPresentation(agent("a1", "running"))).toEqual({ status: "running", text: "" });
@@ -211,21 +211,21 @@ describe("taskNeedsYou", () => {
 });
 
 describe("taskLabel", () => {
-  const agents = [agent("a", "idle", 1, undefined, null), agent("b", "idle", 1, undefined, "修仙模拟器"), agent("c", "idle", 1, undefined, "别的话题")];
+  const agents = [agent("a", "idle", 1, undefined, null), agent("b", "idle", 1, undefined, "Cultivation simulator"), agent("c", "idle", 1, undefined, "Another topic")];
   it("a name the user typed always wins", () => {
-    expect(taskLabel(task("手起的", "/w", 1, ["b"], false), agents)).toBe("手起的");
+    expect(taskLabel(task("Named by hand", "/w", 1, ["b"], false), agents)).toBe("Named by hand");
   });
   it("an auto name gives way to the first agent's topic", () => {
-    expect(taskLabel(task("任务 3", "/w", 1, ["b", "c"]), agents)).toBe("修仙模拟器");
+    expect(taskLabel(task("Task 3", "/w", 1, ["b", "c"]), agents)).toBe("Cultivation simulator");
   });
   it("an auto name follows the first agent's tab name too", () => {
-    const renamed = agents.map((a) => (a.name === "a" ? { ...a, label: "排版" } : a));
-    expect(taskLabel(task("任务 3", "/w", 1, ["a", "c"]), renamed)).toBe("排版");
+    const renamed = agents.map((a) => (a.name === "a" ? { ...a, label: "Layout" } : a));
+    expect(taskLabel(task("Task 3", "/w", 1, ["a", "c"]), renamed)).toBe("Layout");
   });
   it("skips an agent without a topic, and falls back to the original name when none has one", () => {
-    expect(taskLabel(task("任务 3", "/w", 1, ["a", "c"]), agents)).toBe("别的话题");
-    expect(taskLabel(task("任务 3", "/w", 1, ["a"]), agents)).toBe("任务 3");
-    expect(taskLabel(task("任务 3", "/w", 1, []), agents)).toBe("任务 3");
+    expect(taskLabel(task("Task 3", "/w", 1, ["a", "c"]), agents)).toBe("Another topic");
+    expect(taskLabel(task("Task 3", "/w", 1, ["a"]), agents)).toBe("Task 3");
+    expect(taskLabel(task("Task 3", "/w", 1, []), agents)).toBe("Task 3");
   });
 });
 

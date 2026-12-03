@@ -3,7 +3,6 @@
  *  last model/effort chosen per agent. "" means the CLI's own default (nothing is passed). */
 import { type CliReport, clisDetect, modelsList } from "./api";
 import type { Mark } from "./vendoricons";
-import { tr } from "./i18n";
 import { readStoredJson, storedItem } from "./storedjson";
 
 /** A built-in agent with its own mark, or the id of another one the report found (a plain agent from the table
@@ -26,8 +25,7 @@ export const AGENTS: AgentSpec[] = [
   { kind: "opencode", name: "opencode" },
   { kind: "pi", name: "Pi" },
   { kind: "gemini", name: "Gemini CLI" },
-  // Read when shown, so it follows the system language set after this module loads.
-  { kind: "terminal", get name() { return tr("终端", "Terminal"); } },
+  { kind: "terminal", name: "Terminal" },
 ];
 
 /** The built-in list, with the agents only the report knows (extra plain agents, the user's own) before the
@@ -72,7 +70,7 @@ export function usableKind(report: CliReport | null, saved: string | null): stri
   return saved && isInstalled(report, saved) ? saved : null;
 }
 
-/** Offered only when found: a missing one is not named under 未安装 (`Found::extra` in clis.rs). */
+/** Offered only when found: a missing one is not named under Not installed (`Found::extra` in clis.rs). */
 const isExtra = (report: CliReport | null, kind: string): boolean =>
   report?.agents.find((a) => a.kind === kind)?.extra === true;
 
@@ -149,13 +147,13 @@ export async function refreshModels(): Promise<void> {
 }
 
 const EFFORT_LABELS = (): Record<string, string> => ({
-  minimal: tr("最低", "Minimal"),
-  low: tr("低", "Low"),
-  medium: tr("中", "Medium"),
-  high: tr("高", "High"),
-  xhigh: tr("很高", "Extra High"),
-  max: tr("最高", "Max"),
-  ultra: tr("极限", "Ultra"),
+  minimal: "Minimal",
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  xhigh: "Extra High",
+  max: "Max",
+  ultra: "Ultra",
 });
 export const effortLabel = (id: string): string => EFFORT_LABELS()[id] ?? id;
 

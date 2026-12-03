@@ -1,8 +1,7 @@
 import { agentResume, agentRetry, clipboardWrite, pathOpen, type LaunchFailure } from "./api";
 import { reportError } from "./store";
-import { tr } from "./i18n";
 
-/** What the exited banner says and offers: plain "已退出" + resume, or why it ended at launch + retry. */
+/** What the exited banner says and offers: plain "Exited" + resume, or why it ended at launch + retry. */
 export interface BannerView {
   message: string;
   action: "resume" | "retry";
@@ -13,11 +12,11 @@ export interface BannerView {
 }
 
 export function bannerView(failure: LaunchFailure | null): BannerView {
-  if (!failure) return { message: tr("已退出", "Exited"), action: "resume", actionLabel: tr("恢复会话", "Resume"), command: null, url: null, output: [] };
+  if (!failure) return { message: "Exited", action: "resume", actionLabel: "Resume", command: null, url: null, output: [] };
   return {
     message: failure.message,
     action: "retry",
-    actionLabel: tr("重试", "Retry"),
+    actionLabel: "Retry",
     command: failure.command,
     url: failure.install_url,
     output: failure.output,
@@ -41,7 +40,7 @@ export function paintBanner(banner: HTMLElement, name: string, failure: LaunchFa
   head.append(message);
   if (view.url) {
     const url = view.url;
-    const link = button(tr("安装说明", "Install Guide"), "link-btn", () => pathOpen(url).catch(reportError));
+    const link = button("Install Guide", "link-btn", () => pathOpen(url).catch(reportError));
     link.title = url;
     head.append(link);
   }
@@ -52,8 +51,8 @@ export function paintBanner(banner: HTMLElement, name: string, failure: LaunchFa
     const row = document.createElement("div");
     row.className = "term-banner-command";
     const code = Object.assign(document.createElement("code"), { textContent: command });
-    const copy = button(tr("复制", "Copy"), "btn", () => {
-      clipboardWrite(command).then(() => (copy.textContent = tr("已复制", "Copied"))).catch(reportError);
+    const copy = button("Copy", "btn", () => {
+      clipboardWrite(command).then(() => (copy.textContent = "Copied")).catch(reportError);
     });
     row.append(code, copy);
     banner.append(row);

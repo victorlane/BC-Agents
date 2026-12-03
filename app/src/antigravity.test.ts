@@ -15,25 +15,25 @@ describe("Antigravity quota presentation", () => {
   it("keeps the two pools separate and marks almost spent allowances", () => {
     const lines = antigravityLines(usage, now);
     expect(lines.map(l => l.label)).toEqual(["Antigravity Gemini", "Antigravity Claude/GPT"]);
-    expect(lines[0].segments.map(s => [s.label,s.value,s.hot])).toEqual([["周","25%",false],["5h","95%",true]]);
-    expect(lines[0].title).toContain("已用 25%");
-    expect(lines[0].title).toContain("剩余 75%");
-    expect(lines[0].title).toContain("重置");
+    expect(lines[0].segments.map(s => [s.label,s.value,s.hot])).toEqual([["wk","25%",false],["5h","95%",true]]);
+    expect(lines[0].title).toContain("25% used");
+    expect(lines[0].title).toContain("75% left");
+    expect(lines[0].title).toContain("resets");
   });
   it("never presents an expired or unknown allowance as fresh zero usage", () => {
     const lines = antigravityLines({ ...usage, groups: [{ name: "Gemini Models", buckets: [
       { ...usage.groups[0].buckets[0], used_percent: null },
       { ...usage.groups[0].buckets[1], reset_time: "2026-11-11T08:00:00Z" },
     ] }] }, now);
-    expect(lines[0].segments.map(s => s.value)).toEqual(["暂无数据","待更新"]);
+    expect(lines[0].segments.map(s => s.value)).toEqual(["No data yet","Pending"]);
     expect(lines[0].segments.every(s => !s.hot && s.fill === undefined)).toBe(true);
   });
   it("labels last known values when refresh fails or the snapshot ages out", () => {
-    expect(antigravityLines({ ...usage,error:"读取失败" },now)[0].label).toContain("旧数据");
-    expect(antigravityLines({ ...usage,error:"读取失败" },now)[0].title).toContain("读取失败");
-    expect(antigravityLines(usage,now+601)[0].label).toContain("旧数据");
-    const empty = antigravityLines({ groups:[],updated_at:0,error:"请先登录 agy" },now);
-    expect(empty[0].message).toBe("请先登录 agy");
+    expect(antigravityLines({ ...usage,error:"read failed" },now)[0].label).toContain("stale");
+    expect(antigravityLines({ ...usage,error:"read failed" },now)[0].title).toContain("read failed");
+    expect(antigravityLines(usage,now+601)[0].label).toContain("stale");
+    const empty = antigravityLines({ groups:[],updated_at:0,error:"Sign in to agy first" },now);
+    expect(empty[0].message).toBe("Sign in to agy first");
     expect(empty[0].segments).toEqual([]);
   });
 });

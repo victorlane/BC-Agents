@@ -142,9 +142,9 @@ fn part(key: &str) -> Option<(u64, bool)> {
 }
 
 pub fn parse_quota(text: &str, now: u64) -> Result<VendorLimits, String> {
-    let invalid = || crate::tr("Token Plan 暂无可读取的额度", "Token Plan has no limits to read yet").to_string();
+    let invalid = || "Token Plan has no limits to read yet".to_string();
     let report: Value =
-        serde_json::from_str(text.trim()).map_err(|_| crate::tr("读不懂 bl 的额度回答，可能要更新百炼 CLI", "Could not read bl's limits answer; the Bailian CLI may need an update").to_string())?;
+        serde_json::from_str(text.trim()).map_err(|_| "Could not read bl's limits answer; the Bailian CLI may need an update".to_string())?;
     let Some(entries) = report.as_object() else { return Err(invalid()) };
     // A window's two keys can arrive in either order, so each is collected per window first.
     let mut uses: Vec<(u64, f64)> = Vec::new();
@@ -192,7 +192,7 @@ fn locate() -> Option<PathBuf> {
 }
 
 fn not_found() -> String {
-    crate::tr("找不到 bl 命令，装一下百炼 CLI 才能看 Token Plan 额度", "bl not found; install the Bailian CLI to see Token Plan limits").to_string()
+    "bl not found; install the Bailian CLI to see Token Plan limits".to_string()
 }
 const TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -209,9 +209,9 @@ pub fn read_quota() -> Result<VendorLimits, String> {
             .to_string();
         // The CLI says this when only the API key is configured: the quota lives behind a console login.
         return Err(if text.contains("console access token") {
-            crate::tr("百炼控制台未登录，终端里跑一次 bl auth login --console", "Not signed in to the Bailian console; run bl auth login --console once in Terminal").into()
+            "Not signed in to the Bailian console; run bl auth login --console once in Terminal".into()
         } else {
-            crate::trf!("Token Plan 额度查询失败：{text}", "Token Plan limits check failed: {text}")
+            format!("Token Plan limits check failed: {text}")
         });
     }
     parse_quota(&String::from_utf8_lossy(&out.stdout), now)
@@ -228,13 +228,13 @@ fn ask(program: &Path, timeout: Duration) -> Result<std::process::Output, String
     let limits = bca::subprocess::Limits { timeout, max_bytes: OUTPUT_LIMIT, own_group: true };
     let out = bca::subprocess::run(&mut command, &limits).map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied => not_found(),
-        _ => crate::tr("无法读取 bl 进程状态", "Could not read the bl process status").to_string(),
+        _ => "Could not read the bl process status".to_string(),
     })?;
     let Some(status) = out.status else {
-        return Err(crate::tr("Token Plan 额度查询超时", "Token Plan limits check timed out").into());
+        return Err("Token Plan limits check timed out".into());
     };
     if out.stdout_truncated {
-        return Err(crate::tr("Token Plan 额度响应超过 1 MiB，没有读取", "The Token Plan limits response is over 1 MiB and was not read").into());
+        return Err("The Token Plan limits response is over 1 MiB and was not read".into());
     }
     Ok(std::process::Output { status, stdout: out.stdout, stderr: out.stderr })
 }
@@ -414,7 +414,7 @@ mod tests {
         fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
         let started = std::time::Instant::now();
         let err = ask(&script, Duration::from_millis(500)).unwrap_err();
-        assert!(err.contains("超时") || err.contains("timed out"), "{err}");
+        assert!(err.contains("timed out"), "{err}");
         assert!(started.elapsed() < Duration::from_secs(5));
         for file in [&pid, &child] {
             let id: i32 = fs::read_to_string(file).unwrap().trim().parse().unwrap();

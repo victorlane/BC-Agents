@@ -118,7 +118,7 @@ export function findLinks(text: string, includeRendered = true): FoundLink[] {
   return links.sort((a, b) => a.start - b.start);
 }
 
-/** One terminal cell: its text ("" when empty) and width (2 for 汉字, 0 for the cell a wide character spills into). */
+/** One terminal cell: its text ("" when empty) and width (2 for a CJK character, 0 for the cell a wide character spills into). */
 export interface Cell {
   chars: string;
   width: number;
@@ -135,8 +135,8 @@ export interface Placed {
 
 const filled = (c: Cell | undefined) => !!c && (c.chars !== "" || c.width === 0);
 
-/** Text runs into the right edge: the last cell is used (maybe by the second half of a 汉字), or only the last column
- *  is free, which is what is left when a 汉字 did not fit and went to the next row. */
+/** Text runs into the right edge: the last cell is used (maybe by the second half of a wide character), or only the last column
+ *  is free, which is what is left when a wide character did not fit and went to the next row. */
 export function runsToEdge(row: readonly Cell[]): boolean {
   return filled(row[row.length - 1]) || filled(row[row.length - 2]);
 }
@@ -166,7 +166,7 @@ export function linkColumns(rowAt: RowAt, at: number): { start: number; end: num
 }
 
 /** How a row joins the one above: null when it does not; "hard" when the text ran into the edge; "soft" when a TUI
- *  broke a path early. A soft break may have eaten a space ("报告 终版" drawn as "报告" / "终版"), so the link
+ *  broke a path early. A soft break may have eaten a space ("report final" drawn as "report" / "final"), so the link
  *  choices try it both ways. */
 function joint(row: { cells: Cell[]; wrapped: boolean }, above: { cells: Cell[]; wrapped: boolean }): "hard" | "soft" | null {
   if (row.wrapped || runsToEdge(above.cells)) return "hard";
@@ -221,7 +221,7 @@ export function glueRows(sourceRowAt: RowAt, at: number, columns?: { start: numb
       breaks.push(text.length);
       if (join(y) === "soft") soft.push(text.length);
     }
-    // A row the next one carries on ends where its text does (the free column a 汉字 left is not a space).
+    // A row the next one carries on ends where its text does (the free column a wide character left is not a space).
     let end = row.length;
     if (y < last) while (end > x && (row[end - 1].chars === "" || row[end - 1].chars === " ") && row[end - 1].width !== 0) end--;
     for (; x < end; x++) {
@@ -258,7 +258,7 @@ export function linkChoices(text: string, breaks: readonly number[], soft: reado
       return [
         l,
         ...inside.filter((b) => soft.includes(b)).map((b) => ({ ...l, target: `${l.target.slice(0, b - l.start)} ${l.target.slice(b - l.start)}` })),
-        // Cut where a row ends, in case the next row was not more of the name ("…版.pdf" then "Pages: 3").
+        // Cut where a row ends, in case the next row was not more of the name ("…final.pdf" then "Pages: 3").
         ...inside.map((b) => ({ ...l, target: text.slice(l.start, b).replace(TRAILING, ""), end: b })),
       ];
     });
@@ -340,7 +340,7 @@ const PATH_CHAR = `[^\\s'"\`<>()[\\]{}，。；：！？、（）【】「」『
 // A filename may continue with a word or a bracketed part, including spaces inside or before the brackets.
 const MORE = new RegExp(`^(?: ${PATH_CHAR}+| ?\\([^()\\r\\n]*\\)${PATH_CHAR}*| ?（[^（）\\r\\n]*）${PATH_CHAR}*| ?【[^【】\\r\\n]*】${PATH_CHAR}*)`);
 
-/** A bare path stops at a space or a Chinese bracket, but filenames often have them ("① 海外应用案例表（终版）.docx"):
+/** A bare path stops at a space or a full-width bracket, but filenames often have them ("① Case Studies（Final）.docx"):
  *  the path with up to six more pieces, longest first. Only a path that exists is linked, so prose after it falls
  *  away. */
 function longer(text: string, link: FoundLink): FoundLink[] {

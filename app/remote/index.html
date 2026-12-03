@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -14,50 +14,50 @@
       <section id="login-view" class="login">
         <h1>BC Agents</h1>
         <form id="login-form">
-          <label for="access-code">访问码</label>
+          <label for="access-code">Access code</label>
           <input id="access-code" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required />
-          <button type="submit" class="primary">连接</button>
+          <button type="submit" class="primary">Connect</button>
           <p id="login-error" role="alert" hidden></p>
         </form>
-        <p class="login-help">在电脑运行 <code>bca remote code</code> 查看访问码</p>
+        <p class="login-help">Run <code>bca remote code</code> on the computer to see the access code</p>
       </section>
 
       <section id="workspace" hidden>
-        <header class="app-header"><span class="wordmark">BC Agents</span><div><button id="network-button" class="text-button">远程连接</button><button id="logout" class="text-button">退出</button></div></header>
+        <header class="app-header"><span class="wordmark">BC Agents</span><div><button id="network-button" class="text-button">Remote Access</button><button id="logout" class="text-button">Sign Out</button></div></header>
         <section id="network-panel" class="network-panel" hidden>
-          <div class="list-heading"><h2>连接其他设备</h2><button id="network-close">关闭</button></div>
+          <div class="list-heading"><h2>Connect Other Devices</h2><button id="network-close">Close</button></div>
           <p id="network-state" role="status"></p>
           <form id="network-form">
-            <label for="relay-address">中继地址</label><input id="relay-address" type="url" placeholder="https://relay.example.com" required />
-            <label for="relay-token">中继接入凭证</label><input id="relay-token" type="password" autocomplete="off" required />
-            <button class="primary" type="submit">保存连接设置</button>
+            <label for="relay-address">Relay address</label><input id="relay-address" type="url" placeholder="https://relay.example.com" required />
+            <label for="relay-token">Relay access token</label><input id="relay-token" type="password" autocomplete="off" required />
+            <button class="primary" type="submit">Save Connection Settings</button>
           </form>
-          <button id="new-pair" class="primary">生成配对码</button>
-          <div id="pair-details" hidden><img id="pair-qr" alt="设备配对二维码" width="240" height="240" /><label for="pair-link">配对地址</label><input id="pair-link" readonly /><p>10分钟内打开地址，并在这里批准设备。</p></div>
+          <button id="new-pair" class="primary">Create Pairing Code</button>
+          <div id="pair-details" hidden><img id="pair-qr" alt="Device pairing QR code" width="240" height="240" /><label for="pair-link">Pairing link</label><input id="pair-link" readonly /><p>Open the link within 10 minutes, then approve the device here.</p></div>
           <div id="pending-devices"></div><div id="trusted-devices"></div>
           <p id="network-error" role="alert" hidden></p>
         </section>
         <div class="workspace-body">
-          <nav id="sessions" aria-label="对话列表">
-            <div class="list-heading"><h1>对话</h1><button id="refresh" class="icon-button" aria-label="刷新对话"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7" /></svg></button></div>
+          <nav id="sessions" aria-label="Conversations">
+            <div class="list-heading"><h1>Conversations</h1><button id="refresh" class="icon-button" aria-label="Refresh conversations"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7" /></svg></button></div>
             <p id="list-error" role="status" hidden></p>
             <div id="session-rows"></div>
           </nav>
-          <section id="terminal-pane" aria-label="当前对话" hidden>
+          <section id="terminal-pane" aria-label="Current conversation" hidden>
             <header class="terminal-header">
-              <button id="back" class="icon-button" aria-label="返回对话列表"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7" /></svg></button>
-              <h2 id="terminal-title"></h2><span id="connection" role="status">连接中</span>
+              <button id="back" class="icon-button" aria-label="Back to conversations"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7" /></svg></button>
+              <h2 id="terminal-title"></h2><span id="connection" role="status">Connecting</span>
             </header>
             <p id="notice" role="status" hidden></p>
-            <div id="terminal-viewport"><div id="terminal" aria-label="终端输出"></div></div>
-            <div id="keys" class="keys" aria-label="终端按键">
+            <div id="terminal-viewport"><div id="terminal" aria-label="Terminal output"></div></div>
+            <div id="keys" class="keys" aria-label="Terminal keys">
               <button data-key="escape">Esc</button><button data-key="tab">Tab</button>
-              <button data-key="up" aria-label="向上">↑</button><button data-key="down" aria-label="向下">↓</button>
+              <button data-key="up" aria-label="Up">↑</button><button data-key="down" aria-label="Down">↓</button>
               <button data-key="enter">Enter</button><button data-key="interrupt">Ctrl+C</button>
             </div>
-            <form id="reply-form"><textarea id="reply" aria-label="回复内容" placeholder="回复当前对话" rows="2" maxlength="16000"></textarea><button id="send" class="primary" type="submit" disabled>发送</button></form>
+            <form id="reply-form"><textarea id="reply" aria-label="Reply" placeholder="Reply to this conversation" rows="2" maxlength="16000"></textarea><button id="send" class="primary" type="submit" disabled>Send</button></form>
           </section>
-          <p id="empty-selection">选择一个对话</p>
+          <p id="empty-selection">Choose a conversation</p>
         </div>
       </section>
     </main>

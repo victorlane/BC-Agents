@@ -1,4 +1,4 @@
-//! 查找我的项目: the first-run guide's look for project folders (onboarding.ts). Only names and modification times
+//! Find My Projects: the first-run guide's look for project folders (onboarding.ts). Only names and modification times
 //! are read, never file contents: a folder counts as a project when it holds `.git` or a common project file. The
 //! usual places for code under the home folder are looked through, at most three levels down, for at most about
 //! two seconds. Desktop, Documents and Downloads are protected by macOS, which asks the person before an app may

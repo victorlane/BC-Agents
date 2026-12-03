@@ -46,7 +46,7 @@ describe("catchDroppedInput", () => {
     expect(t.out).toEqual(["5"]);
   });
 
-  // 11-10 用户 typed example51759 and got example55175599.
+  // 11-10 a user typed example51759 and got example55175599.
   it("types input-method keys once each and leaves nothing for xterm.js's textarea diff, even when they pile up", () => {
     const t = setup();
     t.textarea.value = "example";

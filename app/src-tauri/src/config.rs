@@ -126,12 +126,12 @@ pub fn running_bundle_id() -> Option<String> {
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|s| !s.is_empty())
 }
 
-/// the user's own app is "BC Agents"; any other bundle (the acceptance copy) says "BC Agents 测试" ("BC Agents Test" in English) in its window title and
+/// the user's own app is "BC Agents"; any other bundle (the acceptance copy) says "BC Agents Test" in its window title and
 /// sidebar, so the two cannot be mistaken for each other (11-08).
 pub fn name_for(bundle_id: Option<&str>) -> &'static str {
     match bundle_id {
         None | Some("eu.bmlabs.bcagents") => "BC Agents",
-        Some(_) => crate::tr("BC Agents 测试", "BC Agents Test"),
+        Some(_) => "BC Agents Test",
     }
 }
 
@@ -148,6 +148,6 @@ mod name_tests {
     fn only_the_real_bundle_is_plain_bca() {
         assert_eq!(name_for(Some("eu.bmlabs.bcagents")), "BC Agents");
         assert_eq!(name_for(None), "BC Agents");
-        assert_eq!(name_for(Some("eu.bmlabs.bcagents.accept")), "BC Agents 测试");
+        assert_eq!(name_for(Some("eu.bmlabs.bcagents.accept")), "BC Agents Test");
     }
 }

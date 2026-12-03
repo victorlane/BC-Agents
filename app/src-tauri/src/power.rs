@@ -46,7 +46,7 @@ impl Session {
         let result = serde_json::to_string(&preferences).map_err(|e| e.to_string())
             .and_then(|text| crate::config::write_atomic(&self.preferences, &text));
         if let Err(error) = result {
-            let error = crate::trf!("电源设置未能保存：{error}", "Power settings were not saved: {error}");
+            let error = format!("Power settings were not saved: {error}");
             self.lid.status.error = Some(error.clone());
             return Err(error);
         }
@@ -96,8 +96,8 @@ impl Power {
         };
         let preferences = match preferences {
             Ok(value) if value.minutes.is_none_or(|m| (1..=10_080).contains(&m)) && value.until.is_some() == value.minutes.is_some() => value,
-            Ok(_) => { session.lid.status.error = Some(crate::tr("保存的电源定时设置无效，请重新选择", "The saved power timer is invalid; choose it again").into()); return Self(Mutex::new(session)); }
-            Err(error) => { session.lid.status.error = Some(crate::trf!("无法读取电源设置：{error}", "Could not read power settings: {error}")); return Self(Mutex::new(session)); }
+            Ok(_) => { session.lid.status.error = Some("The saved power timer is invalid; choose it again".into()); return Self(Mutex::new(session)); }
+            Err(error) => { session.lid.status.error = Some(format!("Could not read power settings: {error}")); return Self(Mutex::new(session)); }
         };
         let expired = preferences.until.is_some_and(|end| now_millis() >= end);
         session.until = if expired { None } else { preferences.until };
@@ -129,7 +129,7 @@ impl Power {
     }
 
     pub fn timer(&self, minutes: Option<u32>) -> Result<Status, String> {
-        if minutes.is_some_and(|m| !(1..=10_080).contains(&m)) { return Err(crate::tr("定时时长应为 1 到 10080 分钟", "The timer must be 1 to 10080 minutes").into()); }
+        if minutes.is_some_and(|m| !(1..=10_080).contains(&m)) { return Err("The timer must be 1 to 10080 minutes".into()); }
         let mut s = self.0.lock().map_err(|e| e.to_string())?;
         let until = minutes.map(|m| now_millis() + u64::from(m) * 60_000);
         if s.hold.is_none() { s.set(Mode::System)?; }
@@ -167,7 +167,7 @@ impl Power {
         let ready = platform.ready();
         let mut s = self.0.lock().map_err(|e| e.to_string())?;
         s.lid.status.ready = ready;
-        if !ready { return Err(crate::tr("合盖运行授权未生效", "Lid-closed permission has not taken effect").into()); }
+        if !ready { return Err("Lid-closed permission has not taken effect".into()); }
         Ok(s.status())
     }
 
@@ -239,7 +239,7 @@ impl SettingsChanges {
             let (mut fd, mut token) = (-1, 0);
             let result = unsafe { notify_register_file_descriptor(c"com.apple.system.powermanagement.prefschange".as_ptr(), &mut fd, 0, &mut token) };
             if result == 0 { return Self { registration: Some((fd, token)) }; }
-            eprintln!("Steamcup: 无法监听电源设置变化（{result}），改为每秒检查");
+            eprintln!("Steamcup: cannot watch power setting changes ({result}); checking every second instead");
             Self { registration: None }
         }
         #[cfg(not(target_os = "macos"))]
@@ -257,7 +257,7 @@ impl SettingsChanges {
                 let mut message = 0u32;
                 if unsafe { libc::read(fd, (&mut message as *mut u32).cast(), 4) } == 4 { return true; }
             }
-            eprintln!("Steamcup: 电源变化监听中断，改为每秒检查");
+            eprintln!("Steamcup: power change watch stopped; checking every second instead");
             // notify_cancel also closes its descriptor; it must not be closed twice.
             unsafe { notify_cancel(token); }
             self.registration = None;
@@ -278,7 +278,7 @@ impl Drop for Power {
     fn drop(&mut self) {
         if let Ok(s) = self.0.get_mut()
             && let Err(e) = s.lid.stop() {
-            eprintln!("Steamcup: {e}; 后台恢复任务将继续恢复合盖睡眠");
+            eprintln!("Steamcup: {e}; the background recovery task will still restore lid-close sleep");
         }
     }
 }
@@ -323,7 +323,7 @@ impl Assertion {
         let kind = match mode {
             Mode::System => c"PreventUserIdleSystemSleep",
             Mode::Display => c"PreventUserIdleDisplaySleep",
-            Mode::Off => return Err(crate::tr("正常睡眠不需要保持唤醒", "Normal sleep needs no keep-awake").into()),
+            Mode::Off => return Err("Normal sleep needs no keep-awake".into()),
         };
         let name = std::ffi::CString::new(format!("BC Agents keep awake {}", std::process::id())).unwrap();
         // Both CF strings are owned here and released after IOKit copies them.
@@ -333,13 +333,13 @@ impl Assertion {
             if k.is_null() || n.is_null() {
                 if !k.is_null() { CFRelease(k); }
                 if !n.is_null() { CFRelease(n); }
-                return Err(crate::tr("无法创建保持唤醒设置", "Could not create the keep-awake setting").into());
+                return Err("Could not create the keep-awake setting".into());
             }
             let mut id = 0;
             let result = IOPMAssertionCreateWithName(k, 255, n, &mut id);
             CFRelease(k);
             CFRelease(n);
-            if result != 0 { return Err(crate::trf!("无法保持唤醒（系统错误 {result}）", "Could not keep the Mac awake (system error {result})")); }
+            if result != 0 { return Err(format!("Could not keep the Mac awake (system error {result})")); }
             Ok(Self(Some(id), #[cfg(windows)] None))
         }
     }
@@ -351,7 +351,7 @@ impl Assertion {
         let kind = match mode {
             Mode::System => 1,  // PowerRequestSystemRequired
             Mode::Display => 0, // PowerRequestDisplayRequired
-            Mode::Off => return Err(crate::tr("正常睡眠不需要保持唤醒", "Normal sleep needs no keep-awake").into()),
+            Mode::Off => return Err("Normal sleep needs no keep-awake".into()),
         };
         let reason: Vec<u16> = "BC Agents keeps agents running".encode_utf16().chain(std::iter::once(0)).collect();
         let context = ReasonContext { version: 0, flags: POWER_REQUEST_CONTEXT_SIMPLE_STRING, reason: reason.as_ptr() };
@@ -359,11 +359,11 @@ impl Assertion {
         unsafe {
             let handle = PowerCreateRequest(&context);
             if handle.is_null() || handle as isize == -1 {
-                return Err(crate::tr("无法创建保持唤醒设置", "Could not create the keep-awake setting").into());
+                return Err("Could not create the keep-awake setting".into());
             }
             if PowerSetRequest(handle, kind) == 0 {
                 CloseHandle(handle);
-                return Err(crate::tr("无法保持唤醒", "Could not keep this PC awake").into());
+                return Err("Could not keep this PC awake".into());
             }
             Ok(Self(None, Some((handle as usize, kind))))
         }
@@ -371,7 +371,7 @@ impl Assertion {
 
     #[cfg(not(any(target_os = "macos", windows)))]
     fn create(_mode: Mode) -> Result<Self, String> {
-        Err(crate::tr("保持唤醒目前只支持 macOS 和 Windows", "Keep-awake works only on macOS and Windows for now").into())
+        Err("Keep-awake works only on macOS and Windows for now".into())
     }
 
     fn release(&self) -> Result<(), String> {
@@ -386,7 +386,7 @@ impl Assertion {
         #[cfg(target_os = "macos")]
         if let Some(id) = self.0 {
             let result = unsafe { IOPMAssertionRelease(id) };
-            if result != 0 { return Err(crate::trf!("无法恢复正常睡眠（系统错误 {result}）", "Could not restore normal sleep (system error {result})")); }
+            if result != 0 { return Err(format!("Could not restore normal sleep (system error {result})")); }
         }
         Ok(())
     }
@@ -597,7 +597,7 @@ mod tests {
         std::fs::remove_file(&file).unwrap(); std::fs::create_dir(&file).unwrap();
         assert!(power.set(Mode::Display).is_err());
         assert_eq!(power.get().unwrap().mode, Mode::Display);
-        assert!(power.get().unwrap().lid.error.unwrap().contains("未能保存"));
+        assert!(power.get().unwrap().lid.error.unwrap().contains("were not saved"));
         drop(power);
         std::fs::remove_dir_all(home).unwrap();
     }

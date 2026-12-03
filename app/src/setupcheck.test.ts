@@ -30,8 +30,8 @@ describe("setup checklist", () => {
   });
 
   it("ticks the tmux BC Agents carries; only a build without it asks for brew", () => {
-    expect(setupChecks(report(true, [], { tmux_bundled: true }))[0]).toMatchObject({ label: "tmux", state: "ok", detail: "内置" });
-    expect(setupChecks(report(true, []))[0]).toMatchObject({ label: "tmux", state: "ok", detail: "已装" });
+    expect(setupChecks(report(true, [], { tmux_bundled: true }))[0]).toMatchObject({ label: "tmux", state: "ok", detail: "Built in" });
+    expect(setupChecks(report(true, []))[0]).toMatchObject({ label: "tmux", state: "ok", detail: "Installed" });
     const [tmux] = setupChecks(report(false, [agent("claude", true)]));
     expect(tmux).toMatchObject({ label: "tmux", state: "missing", command: "brew install tmux" });
     expect(tmux.url).toMatch(/^https:/);
@@ -42,16 +42,16 @@ describe("setup checklist", () => {
     const kimi = agent("kimi", false, { install_command: null });
     const r = report(true, [agent("codex", false), claude, agent("gemini", false), kimi], { npm: null });
     expect(head(r).map((i) => [i.label, i.detail, i.action?.do])).toEqual([
-      ["tmux", "已装", undefined],
-      ["Agent", "没找到，装一个：", undefined],
-      ["claude", "没装", "install"],
-      ["Node.js", "codex 等 2 个 Agent 需要它", undefined],
+      ["tmux", "Installed", undefined],
+      ["Agent", "None found. Install one:", undefined],
+      ["claude", "Not installed", "install"],
+      ["Node.js", "Needed by codex and 1 more", undefined],
     ]);
     expect(head(r)[3].url).toContain("nodejs.org");
     expect(pageOnly(r).map((a) => a.kind)).toEqual(["kimi"]);
     const withNode = head(report(true, [agent("codex", false), claude, kimi]));
     expect(withNode.slice(2).map((i) => [i.label, i.action?.do])).toEqual([["codex", "install"], ["claude", "install"]]);
-    expect(installItems(report(true, [agent("codex", false)], { npm: null }))[0].detail).toBe("codex 需要它");
+    expect(installItems(report(true, [agent("codex", false)], { npm: null }))[0].detail).toBe("codex needs it");
   });
 
   it("with no agent installed, extra agents are not suggested; once found they count", () => {
@@ -77,8 +77,8 @@ describe("setup checklist", () => {
       ["gemini", "note", "login"],
       ["kimi", "ok", undefined],
     ]);
-    expect(items[1].detail).toContain("已登录");
-    expect(items[4].detail).not.toContain("登录");
+    expect(items[1].detail).toContain("signed in");
+    expect(items[4].detail).not.toContain("signed in");
     expect(signInItems(r).map((i) => i.label)).toEqual(["codex", "gemini"]);
   });
 
@@ -92,16 +92,16 @@ describe("setup checklist", () => {
     expect(setupChecks(r, { browser: true, computer: "ready" }).slice(-3).map((i) => i.state)).toEqual(["ok", "ok", "info"]);
     // No Node: browser use says so; a build without the helper has no Computer Use row.
     const bare = setupChecks({ ...r, npm: null }, { browser: false, computer: "missing" }).slice(-2);
-    expect(bare.map((i) => [i.detail, i.action?.do])).toEqual([["需要 Node.js", undefined], ["后台时提醒", "notifications"]]);
+    expect(bare.map((i) => [i.detail, i.action?.do])).toEqual([["Needs Node.js", undefined], ["When in background", "notifications"]]);
   });
 
   it("names buttons and tabs in a few words", () => {
     const claude = { do: "install" as const, kind: "claude", name: "Claude Code" };
-    expect(actionText(claude)).toBe("安装");
-    expect(actionText({ ...claude, do: "login" })).toBe("登录");
-    expect(actionText({ ...claude, do: "allow" })).toBe("授权");
-    expect(tabLabel(claude)).toBe("安装 Claude Code");
-    expect(tabLabel({ ...claude, do: "login" })).toBe("登录 Claude Code");
+    expect(actionText(claude)).toBe("Install");
+    expect(actionText({ ...claude, do: "login" })).toBe("Sign In");
+    expect(actionText({ ...claude, do: "allow" })).toBe("Allow");
+    expect(tabLabel(claude)).toBe("Install Claude Code");
+    expect(tabLabel({ ...claude, do: "login" })).toBe("Sign in to Claude Code");
   });
 });
 
@@ -116,10 +116,10 @@ describe("installStalled", () => {
 });
 
 describe("startSetupRun", () => {
-  it("ignores a poll that finishes after 返回 and a newer action started", () => {
+  it("ignores a poll that finishes after Back and a newer action started", () => {
     const ends: string[] = [];
     const first = startSetupRun((latest) => ends.push(`first ${latest}`));
-    first.finish(); // 返回
+    first.finish(); // Back
     const second = startSetupRun((latest) => ends.push(`second ${latest}`));
     expect(first.live()).toBe(false);
     first.finish(); // the first action's poll lands late
@@ -163,14 +163,14 @@ describe("BC Agents' own Node.js", () => {
   it("shows the installed version with Update and Remove", () => {
     const r = report(true, [agent("codex", true)], { npm: `${dir}/node/bin/npm`, node: node("v24.11.0", ["codex"]) });
     const item = nodeItem(r);
-    expect(item).toMatchObject({ label: "Node.js", state: "ok", detail: "v24.11.0，BC Agents 自带" });
+    expect(item).toMatchObject({ label: "Node.js", state: "ok", detail: "v24.11.0, BC Agents' own" });
     expect([item?.action?.do, item?.also?.do]).toEqual(["node-update", "node-remove"]);
     expect(head(r).map((i) => i.label)).toEqual(["tmux", "codex", "Node.js"]);
     // With the person's own Node too, theirs is the one used: the row says so.
     const both = report(true, [agent("codex", true)], { npm: "/opt/homebrew/bin/npm", node: node("v24.11.0") });
-    expect(nodeItem(both)?.detail).toBe("v24.11.0，BC Agents 自带；你自己的 Node 优先");
-    expect(removeWarning(["codex", "gemini"])).toBe("连同用它装的 codex、gemini 一起移除？");
-    expect(removeWarning([])).toBe("移除 BC Agents 自带的 Node.js？");
+    expect(nodeItem(both)?.detail).toBe("v24.11.0, BC Agents' own; your own Node comes first");
+    expect(removeWarning(["codex", "gemini"])).toBe("Remove it along with codex, gemini, installed with it?");
+    expect(removeWarning([])).toBe("Remove BC Agents' own Node.js?");
   });
 
   it("stays out of the way with the person's own Node, and off a Mac falls back to the nodejs.org link", () => {
@@ -185,7 +185,7 @@ describe("BC Agents' own Node.js", () => {
 
   it("names its buttons and tabs", () => {
     const a = (d: "node" | "node-update" | "node-remove") => ({ do: d, kind: "", name: "Node.js" });
-    expect([actionText(a("node")), actionText(a("node-update")), actionText(a("node-remove"))]).toEqual(["安装", "更新", "移除…"]);
-    expect([tabLabel(a("node")), tabLabel(a("node-update"))]).toEqual(["安装 Node.js", "更新 Node.js"]);
+    expect([actionText(a("node")), actionText(a("node-update")), actionText(a("node-remove"))]).toEqual(["Install", "Update", "Remove…"]);
+    expect([tabLabel(a("node")), tabLabel(a("node-update"))]).toEqual(["Install Node.js", "Update Node.js"]);
   });
 });

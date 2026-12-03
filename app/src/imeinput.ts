@@ -3,7 +3,7 @@
  *
  * With Apple's Pinyin input method on, Shift+letter or Shift+digit is committed straight away: a keydown that is not
  * the IME's 229, no keypress, then an `input` event with the text. xterm.js only types on keypress and skips an
- * `input` that follows a keydown, so those characters never arrived (11-09: "shift 加任何都没反应").
+ * `input` that follows a keydown, so those characters never arrived (11-09: "shift plus anything does nothing").
  *
  * Digits and punctuation under the input method come as a 229 keydown and an `input`; xterm.js types them a tick
  * later by diffing the textarea against its value at keydown. When keys pile up (a busy page runs keydowns ahead of
@@ -13,7 +13,7 @@
  * Recorded in BC Agents (11-10), Apple Pinyin punctuation comes the other way round: `input` first, then the 229
  * keydown. xterm.js types that `input` itself (no key down yet), and the keydown after it starts a diff that a quickly
  * following character lands in, so that character went out twice; the old timer check here, reset by that late
- * keydown, sent the punctuation itself twice too (，，。。).
+ * keydown, sent the punctuation itself twice too (full-width comma and period doubled).
  *
  * So such an `input` is typed here at once if nobody has typed it, and either way its text is taken back out of the
  * textarea, which leaves xterm.js's diff empty. Decided at the event, not on a timer. Composed text (Chinese) is left
