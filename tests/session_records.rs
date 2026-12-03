@@ -11,12 +11,18 @@ fn config(home: &Path) -> Config {
     Config { home: home.to_path_buf(), socket: "isolated-test".into(), bca_bin: env!("CARGO_BIN_EXE_bca").into(), user_statusline: None }
 }
 
+/// Saves `a` and returns it as saved (with the revision the save gave it).
+fn saved(a: &Agent) -> Agent {
+    agent::save(a).unwrap();
+    agent::load(&a.name).unwrap().unwrap()
+}
+
 fn live(home: &Path, name: &str, pane: &str) -> Agent {
     Agent {
         name: name.into(), kind: Kind::Claude, command: "claude".into(), cwd: home.to_string_lossy().into(), created_at: 100,
         status: Status::Running, status_since: 100, pane_id: Some(pane.into()), window_id: Some("@1".into()),
         session_id: Some("first-conversation".into()), last_message: None, waiting_for: None, approval: None,
-        model: None, effort: None, label: None, prompted: None,
+        model: None, effort: None, label: None, prompted: None, turn_done: false, rev: 0,
     }
 }
 
@@ -30,7 +36,7 @@ fn scenario(name: &str) {
     match name {
         // list-panes fails every time with something other than "no server": nothing may be rewritten.
         "query-fails" => {
-            agent::save(&first).unwrap();
+            let first = saved(&first);
             let err = app_session::create_agent(&cfg, "claude", project.to_str().unwrap(), None, None).unwrap_err();
             assert!(err.contains("could not list panes"), "{err}");
             assert_eq!(agent::load("claude-first").unwrap().unwrap(), first);
@@ -49,14 +55,14 @@ fn scenario(name: &str) {
         }
         // One failed query, then tmux answers again and lists the first agent's pane.
         "query-fails-once" => {
-            agent::save(&first).unwrap();
+            let first = saved(&first);
             let second = app_session::create_agent(&cfg, "claude", project.to_str().unwrap(), None, None).unwrap();
             assert_eq!(agent::load("claude-first").unwrap().unwrap(), first);
             assert_eq!(agent::load(&second).unwrap().unwrap().pane_id.as_deref(), Some("%new"));
         }
         // tmux says no server runs: the old ids are stale and are cleared, as before.
         "no-server" => {
-            agent::save(&first).unwrap();
+            let first = saved(&first);
             app_session::create_agent(&cfg, "claude", project.to_str().unwrap(), None, None).unwrap();
             let lost = agent::load("claude-first").unwrap().unwrap();
             assert_eq!((lost.pane_id, lost.status), (None, Status::Exited));
@@ -64,7 +70,7 @@ fn scenario(name: &str) {
         }
         "cli-cold-start" | "workbench-cold-start" => {
             let first = live(&home, "claude-first", "%2");
-            agent::save(&first).unwrap();
+            let first = saved(&first);
             let mut cli = Command::new(&cfg.bca_bin);
             if name == "cli-cold-start" {
                 cli.args(["new", "sh", project.to_str().unwrap()]);
@@ -84,7 +90,7 @@ fn scenario(name: &str) {
             }
         }
         "close-fails" => {
-            agent::save(&first).unwrap();
+            let first = saved(&first);
             fs::write(home.join("reject-close"), "").unwrap();
             let close = || actions::run(&Tmux::from_env(), &cfg.bca_bin, Action::Close, &first.name, "@1");
             assert!(close().unwrap_err().contains("close failed"));
@@ -100,7 +106,7 @@ fn scenario(name: &str) {
             agent::remove(&newer.name).unwrap();
             close().unwrap();
             assert!(agent::load(&first.name).unwrap().is_none());
-            agent::save(&first).unwrap();
+            let first = saved(&first);
             app_session::kill_agent(&first.name).unwrap();
             assert!(agent::load(&first.name).unwrap().is_none());
         }
@@ -123,7 +129,7 @@ fn scenario(name: &str) {
             assert_eq!(next.name, "claude-proj-2");
             // Someone else's successful start now owns claude-proj (a pane is recorded): release leaves it.
             let other = Agent { pane_id: Some("%7".into()), ..record.clone() };
-            agent::save(&other).unwrap();
+            let other = saved(&other);
             agent::release(&record).unwrap();
             assert_eq!(agent::load("claude-proj").unwrap(), Some(other));
             // Still this launch's own: released.

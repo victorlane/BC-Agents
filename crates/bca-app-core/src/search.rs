@@ -16,6 +16,9 @@ pub struct Msg {
 
 #[derive(Default)]
 struct FileIdx {
+    /// Which file the offset is into (`file_key`) and when it last changed: a transcript replaced by another file,
+    /// or rewritten in place, is read again from the start.
+    file: Option<(FileKey, (i64, i64))>,
     offset: u64,
     msgs: Vec<Msg>,
     questions: PendingQuestions,
@@ -40,14 +43,68 @@ struct QuestionCall {
     accepted: bool,
 }
 
+/// Whether an async question's receipt says plainly what happened, for the close path: `accepted` true (shown) or
+/// false (declined), an `error` that is a non-empty string or object, or a `status` of "failed" or "error". Null,
+/// false, empty or anything else ambiguous does not, and the question stays unknown.
+fn async_receipt_settles(output: &Value) -> bool {
+    let failed = match &output["error"] {
+        Value::String(s) => !s.trim().is_empty(),
+        Value::Object(o) => !o.is_empty(),
+        _ => false,
+    };
+    output["accepted"].is_boolean() || failed || matches!(output["status"].as_str(), Some("failed" | "error"))
+}
+
 impl PendingQuestions {
-    fn observe(&mut self, line: &[u8]) {
+    /// Whether `line` can change this projection: a question call, its response, or the explicit user answer
+    /// envelope. Outputs dominate the transcript; ordinary work does not answer an async question.
+    fn relevant(&self, line: &[u8]) -> bool {
         let mentions = |needle: &[u8]| memchr::memmem::find(line, needle).is_some();
-        // Outputs dominate the transcript. Only a question call, its response, or the explicit user answer
-        // envelope can change this projection. In particular, ordinary work does not answer an async question.
-        if !mentions(b"request_user_input") && !mentions(b"send_user_message_question_reply")
-            && !(mentions(b"function_call_output") && self.calls.iter().any(|c| mentions(c.id.as_bytes())))
-        {
+        mentions(b"request_user_input")
+            || mentions(b"send_user_message_question_reply")
+            || (mentions(b"function_call_output") && self.calls.iter().any(|c| mentions(c.id.as_bytes())))
+    }
+
+    /// `observe` for the close path: a line that could change the projection but cannot be read is an error, where
+    /// search just skips it. That is a line that is not JSON, a question call whose arguments are not, or a result
+    /// for a question call that does not parse or, for an async one, does not say plainly what happened
+    /// (`async_receipt_settles`).
+    fn observe_strict(&mut self, line: &[u8]) -> Result<(), String> {
+        if self.relevant(line) {
+            let record = serde_json::from_slice::<Value>(line).map_err(|e| format!("a question event cannot be read: {e}"))?;
+            let event = &record["payload"];
+            if event["type"] == "function_call" && event["name"].as_str().is_some_and(|n| n.contains("request_user_input")) {
+                let arguments = event["arguments"].as_str().and_then(|a| serde_json::from_str::<Value>(a).ok());
+                if !arguments.is_some_and(|a| a["questions"].is_array()) {
+                    return Err("a question call's arguments cannot be read".into());
+                }
+            }
+            if event["type"] == "function_call_output"
+                && let Some(call) = event["call_id"].as_str().and_then(|id| self.calls.iter().find(|c| c.id == id))
+            {
+                let output = match &event["output"] {
+                    Value::String(raw) => {
+                        serde_json::from_str::<Value>(raw).map_err(|e| format!("a question's result cannot be read: {e}"))?
+                    }
+                    value => value.clone(),
+                };
+                if call.tool == "request_user_input_async" && !async_receipt_settles(&output) {
+                    return Err("a question's result says neither accepted, declined nor failed".into());
+                }
+            }
+        }
+        self.observe(line);
+        Ok(())
+    }
+
+    /// For the close path: every question still open or not yet known to be shown (an async call with no result
+    /// yet may be on screen any moment), not only the accepted ones search lists.
+    fn blocking(&self) -> usize {
+        self.calls.iter().map(|c| c.questions.iter().filter(|q| q.is_some()).count()).sum()
+    }
+
+    fn observe(&mut self, line: &[u8]) {
+        if !self.relevant(line) {
             return;
         }
         let Ok(record) = serde_json::from_slice::<Value>(line) else { return };
@@ -176,13 +233,87 @@ pub fn said(line: &str) -> Option<Msg> {
     (!text.is_empty()).then_some(Msg { user, text })
 }
 
+/// Which file is at a path: device and inode, and on Windows (no inode through std) its creation time.
+type FileKey = (u64, u64, (i64, i64));
+
+fn file_key(meta: &std::fs::Metadata) -> (FileKey, (i64, i64)) {
+    let (dev, ino, modified, created) = bca::platform::file_identity(meta);
+    ((dev, ino, if cfg!(windows) { created } else { (0, 0) }), modified)
+}
+
+/// Open question tools in the transcript at `path`, read on its own (no offsets kept) one line at a time, so a large
+/// transcript costs one line of memory, not the whole file. Or why that is not known: it could not be opened or read,
+/// a question event cannot be read (`observe_strict`), its last event is still being written (no final newline), or
+/// the file at `path` was replaced or changed by the time the scan ended (identity, length or times differ from when
+/// it was opened, or more was read than it held then).
+fn strict_questions(path: &Path) -> Result<usize, String> {
+    strict_questions_with(path, &mut |_| {})
+}
+
+/// The longest line `strict_questions` holds in memory; a longer one makes the answer unknown.
+const MAX_LINE: u64 = 16 << 20;
+
+/// `strict_questions`, calling `after_line` with each line's number once it is parsed (tests change the file there).
+fn strict_questions_with(path: &Path, after_line: &mut dyn FnMut(usize)) -> Result<usize, String> {
+    use std::io::BufRead;
+    let shown = path.display();
+    let f = std::fs::File::open(path).map_err(|e| format!("{shown}: {e}"))?;
+    let before = f.metadata().map_err(|e| format!("{shown}: {e}"))?;
+    if !before.is_file() {
+        return Err(format!("{shown} is not a file"));
+    }
+    let mut reader = std::io::BufReader::with_capacity(256 * 1024, f);
+    let mut questions = PendingQuestions::default();
+    let (mut line, mut read, mut n) = (Vec::new(), 0u64, 0usize);
+    loop {
+        line.clear();
+        let got = Read::take(&mut reader, MAX_LINE + 1).read_until(b'\n', &mut line).map_err(|e| format!("{shown}: {e}"))?;
+        if got == 0 {
+            break;
+        }
+        if got as u64 > MAX_LINE {
+            return Err(format!("{shown} has a line over {} MiB", MAX_LINE >> 20));
+        }
+        read += got as u64;
+        if line.last() != Some(&b'\n') {
+            return Err(format!("{shown} ends in an event still being written"));
+        }
+        let text = &line[..line.len() - 1];
+        if !text.is_empty() {
+            questions.observe_strict(text).map_err(|e| format!("{shown}: {e}"))?;
+            after_line(n);
+            n += 1;
+        }
+    }
+    let after = std::fs::metadata(path).map_err(|e| format!("{shown}: {e}"))?;
+    let id = |m: &std::fs::Metadata| (bca::platform::file_identity(m), m.len());
+    if id(&before) != id(&after) || read != before.len() {
+        return Err(format!("{shown} changed while it was read"));
+    }
+    Ok(questions.blocking())
+}
+
+/// For a close to free memory: unanswered question tools in this Codex session, from its whole transcript read now
+/// (`strict_questions`), not the search cache or the watcher's copy. `Err` when that cannot be known for sure (no
+/// transcript, a failed read, an event still being written, the file changing while read); an unknown answer stops
+/// the close.
+pub fn open_codex_questions_now(session_id: &str) -> Result<usize, String> {
+    let path = transcript("codex", session_id).ok_or_else(|| format!("no transcript for {session_id}"))?;
+    strict_questions(&path)
+}
+
 /// Read what was appended since `idx.offset`, up to the last complete line.
 fn catch_up(path: &Path, idx: &mut FileIdx) {
     let Ok(mut f) = std::fs::File::open(path) else { return };
-    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
-    if len < idx.offset {
+    let Ok(meta) = f.metadata() else { return };
+    let len = meta.len();
+    let (file, modified) = file_key(&meta);
+    // Shorter, another file, or modified with nothing appended: not the file the offset was into.
+    let replaced = idx.file.is_some_and(|(key, at)| key != file || (len == idx.offset && at != modified));
+    if len < idx.offset || replaced {
         *idx = FileIdx::default();
     }
+    idx.file = Some((file, modified));
     if len == idx.offset || f.seek(SeekFrom::Start(idx.offset)).is_err() {
         return;
     }
@@ -396,6 +527,14 @@ impl SearchCache {
         pending
     }
 
+    #[cfg(test)]
+    fn questions_at(&self, path: &Path) -> usize {
+        let mut files = self.files.lock().unwrap_or_else(|e| e.into_inner());
+        let idx = files.entry(path.to_path_buf()).or_default();
+        catch_up(path, idx);
+        idx.questions.items().len()
+    }
+
     /// Each session's messages, caught up with its transcript.
     fn each(&self, sessions: &[Session], mut f: impl FnMut(&Session, &FileIdx)) {
         for s in sessions {
@@ -439,6 +578,155 @@ mod tests {
 
     fn question_titles(questions: &[PendingQuestion]) -> Vec<&str> {
         questions.iter().map(|question| question.title.as_str()).collect()
+    }
+
+    fn asked(id: &str) -> String {
+        format!(
+            "{}\n{}\n",
+            question_call("request_user_input_async", id, serde_json::json!([{"title":"Ship?"}])),
+            question_output(id, serde_json::json!({"accepted":true}))
+        )
+    }
+
+    /// The same length as `asked(id)`, with no question in it.
+    fn quiet(id: &str) -> String {
+        let filler = question_output(id, serde_json::json!({"output":"x"}));
+        let pad = asked(id).len() - filler.len() - 1;
+        format!("{}\n", question_output(id, serde_json::json!({"output":"x".repeat(1 + pad)})))
+    }
+
+    fn scratch(test: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("bca-{test}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn append(path: &Path, text: &str) {
+        std::io::Write::write_all(&mut std::fs::OpenOptions::new().append(true).open(path).unwrap(), text.as_bytes()).unwrap();
+    }
+
+    #[test]
+    fn the_close_path_reads_open_questions_strictly() {
+        let dir = scratch("strict-questions");
+        let path = dir.join("rollout-x.jsonl");
+        std::fs::write(&path, quiet("q")).unwrap();
+        assert_eq!(strict_questions(&path), Ok(0));
+        // A question tool accepted a moment later is seen on the next look, with no wait for any watcher.
+        append(&path, &asked("r"));
+        assert_eq!(strict_questions(&path), Ok(1));
+        // An event still being written: unknown, not "none".
+        append(&path, "{\"type\":\"resp");
+        assert!(strict_questions(&path).is_err());
+        // Unreadable: unknown.
+        assert!(strict_questions(&dir.join("missing.jsonl")).is_err());
+        assert!(strict_questions(&dir).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_question_appended_while_the_close_path_reads_is_unknown_not_none() {
+        let dir = scratch("growing-transcript");
+        let path = dir.join("rollout-g.jsonl");
+        std::fs::write(&path, format!("{}{}{}", quiet("a"), quiet("b"), quiet("c"))).unwrap();
+        let mut appended = false;
+        let outcome = strict_questions_with(&path, &mut |n| {
+            if n == 0 && !appended {
+                appended = true;
+                append(&path, &asked("late"));
+            }
+        });
+        assert!(outcome.is_err(), "missed a question appended during the scan: {outcome:?}");
+        assert_eq!(strict_questions(&path), Ok(1));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_damaged_question_event_is_unknown_in_the_close_path() {
+        let dir = scratch("damaged-question");
+        let path = dir.join("rollout-d.jsonl");
+        let whole = question_call("request_user_input", "s", serde_json::json!([{"question":"Ship?"}]));
+        std::fs::write(&path, format!("{whole}\n")).unwrap();
+        assert_eq!(strict_questions(&path), Ok(1));
+        // Its closing delimiters lost, its newline still there.
+        std::fs::write(&path, format!("{}\n", whole.trim_end_matches('}'))).unwrap();
+        assert!(strict_questions(&path).is_err(), "a damaged question read as none");
+        // A question call whose arguments cannot be read is unknown too.
+        let bad_args = serde_json::json!({"type":"response_item","payload":{"type":"function_call","name":"request_user_input","call_id":"t","arguments":"{\"questions\": ["}}).to_string();
+        std::fs::write(&path, format!("{bad_args}\n")).unwrap();
+        assert!(strict_questions(&path).is_err());
+        // Search stays lenient: the same damaged line is skipped there.
+        let mut lenient = PendingQuestions::default();
+        lenient.observe(whole.trim_end_matches('}').as_bytes());
+        assert!(lenient.items().is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_async_question_blocks_a_close_until_its_outcome_is_known() {
+        let dir = scratch("question-receipt");
+        let path = dir.join("rollout-a.jsonl");
+        let call = question_call("request_user_input_async", "q", serde_json::json!([{"title":"Ship?"}]));
+        let with = |ack: Option<String>| {
+            std::fs::write(&path, format!("{call}\n{}", ack.map(|a| format!("{a}\n")).unwrap_or_default())).unwrap();
+            strict_questions(&path)
+        };
+        assert_eq!(with(Some(question_output("q", serde_json::json!({"accepted":true})))), Ok(1), "accepted: open");
+        assert_eq!(with(Some(question_output("q", serde_json::json!({"accepted":false})))), Ok(0), "declined");
+        assert_eq!(with(Some(question_output("q", serde_json::json!({"error":"unavailable"})))), Ok(0), "tool failure");
+        // Not acknowledged yet: the question may be on screen any moment, so it blocks.
+        assert!(with(None).is_ok_and(|n| n > 0), "no acknowledgement counted as no question");
+        // An acknowledgement whose own JSON is cut short, inside an otherwise valid line: unknown.
+        let cut = serde_json::json!({"type":"response_item","payload":{"type":"function_call_output","call_id":"q","output":"{\"accepted\": tr"}}).to_string();
+        assert!(with(Some(cut)).is_err(), "a malformed acknowledgement read as none");
+        // One that says nothing recognisable: unknown as well.
+        assert!(with(Some(question_output("q", serde_json::json!({"shown":"maybe"})))).is_err());
+        // A failure only counts when it says so: a non-empty error, or a failed status.
+        assert_eq!(with(Some(question_output("q", serde_json::json!({"error":{"code":"unavailable"}})))), Ok(0));
+        assert_eq!(with(Some(question_output("q", serde_json::json!({"status":"failed"})))), Ok(0));
+        for ambiguous in [
+            serde_json::json!({"status":"pending","error":null}),
+            serde_json::json!({"error":false}),
+            serde_json::json!({"error":""}),
+            serde_json::json!({"error":{}}),
+            serde_json::json!({"error":[]}),
+            serde_json::json!({"error":0}),
+            serde_json::json!({"accepted":null}),
+            serde_json::json!({"status":"pending"}),
+        ] {
+            assert!(with(Some(question_output("q", ambiguous.clone()))).is_err(), "{ambiguous} cleared the question");
+        }
+        // Search keeps counting only questions known to be shown.
+        let mut lenient = PendingQuestions::default();
+        lenient.observe(call.as_bytes());
+        assert!(lenient.items().is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_line_too_long_to_hold_is_unknown() {
+        let dir = scratch("long-line");
+        let path = dir.join("rollout-l.jsonl");
+        let long = question_output("work", serde_json::json!({"output":"x".repeat(MAX_LINE as usize)}));
+        std::fs::write(&path, format!("{}{long}\n", quiet("q"))).unwrap();
+        assert!(strict_questions(&path).unwrap_err().contains("MiB"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_replaced_transcript_is_read_again_from_the_start() {
+        let dir = scratch("replaced-transcript");
+        let path = dir.join("rollout-y.jsonl");
+        std::fs::write(&path, quiet("q")).unwrap();
+        let cache = SearchCache::default();
+        assert_eq!(cache.questions_at(&path), 0);
+        // Replaced by a file of exactly the same length that does hold a question.
+        let next = dir.join("next.jsonl");
+        std::fs::write(&next, asked("q")).unwrap();
+        assert_eq!(std::fs::metadata(&next).unwrap().len(), std::fs::metadata(&path).unwrap().len());
+        std::fs::rename(&next, &path).unwrap();
+        assert_eq!(cache.questions_at(&path), 1, "the cache kept the old file's offset");
+        assert_eq!(strict_questions(&path), Ok(1));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

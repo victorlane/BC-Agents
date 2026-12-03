@@ -585,8 +585,9 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         assert!(wait_ready(&home, port, std::time::Duration::from_secs(5)), "listening: ready at once");
         drop(listener);
+        // Port 1: nothing listens there, so no other test can make it answer (a freed port could be reused).
         let started = std::time::Instant::now();
-        assert!(!wait_ready(&home, port, std::time::Duration::from_secs(5)), "no process recorded: no wait");
+        assert!(!wait_ready(&home, 1, std::time::Duration::from_secs(5)), "no process recorded: no wait");
         assert!(started.elapsed() < std::time::Duration::from_secs(1));
     }
 

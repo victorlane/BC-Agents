@@ -86,6 +86,15 @@ pub struct Agent {
     /// change, resume and lost tmux server. `None` in records written before it existed, which cannot tell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompted: Option<bool>,
+    /// Its last report was the conversation's own finished turn (`Stop`), set only by a hook that knows this field: a
+    /// question tool still open, an approval, a sub-agent's or any other later event clears it, and a record from an
+    /// older BC Agents never has it. Only such a conversation is offered for closing to free memory.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub turn_done: bool,
+    /// Raised by every save of the record (`save`), so anyone holding an older copy can tell it changed since, even
+    /// within the same second. Records from before it start at 0.
+    #[serde(default)]
+    pub rev: u64,
 }
 
 /// What a relaunch of an existing record opens, decided by `Agent::launch_intent` for every relaunch (the app's
@@ -131,7 +140,7 @@ impl Agent {
     /// session never resumes the old one. A record from before `prompted` with a reply on record keeps that as a
     /// turn. Both relaunches (the app's and the workbench's) use it, on the record read under the record lock.
     pub fn relaunching(&self, status: Status, fresh: bool) -> Agent {
-        let next = Agent { status, status_since: now_secs(), ..self.clone() };
+        let next = Agent { status, status_since: now_secs(), turn_done: false, ..self.clone() };
         if fresh {
             Agent { session_id: None, prompted: Some(false), ..next }
         } else if self.prompted.is_none() && self.last_message.is_some() {
@@ -291,13 +300,44 @@ pub(crate) fn lock_in(dir: &Path) -> Res<fs::File> {
 /// are separate processes and several fire at once (parallel tool calls); the app writes the same file. Each
 /// writes the whole record back, so unlocked the later save undoes the earlier one's change. Keep nothing slow
 /// between the two: every hook of every agent waits here.
-pub fn lock() -> Res<fs::File> {
-    let dir = agents_dir();
-    fs::create_dir_all(&dir).map_err(|e| format!("Creating {} failed: {e}", dir.display()))?;
-    lock_in(&dir)
+///
+/// Re-entrant within a thread: `save` takes it too, so a caller already holding it nests instead of waiting on
+/// itself. Other threads and processes wait (an OS file lock on its own open file each time).
+pub fn lock() -> Res<RecordLock> {
+    lock_dir(&agents_dir())
 }
 
-/// Writes a temporary file and renames it, so a reader never sees half a file.
+/// The record lock for records in `dir`: one OS lock per thread at a time, nested holds counted.
+fn lock_dir(dir: &Path) -> Res<RecordLock> {
+    if HELD.with(|held| held.get()) > 0 {
+        HELD.with(|held| held.set(held.get() + 1));
+        return Ok(RecordLock { _file: None });
+    }
+    fs::create_dir_all(dir).map_err(|e| format!("Creating {} failed: {e}", dir.display()))?;
+    let file = lock_in(dir)?;
+    HELD.with(|held| held.set(1));
+    Ok(RecordLock { _file: Some(file) })
+}
+
+thread_local! {
+    /// How many holds of the record lock this thread has open.
+    static HELD: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// A hold of the record lock (`lock`); the outermost one releases it when dropped.
+pub struct RecordLock {
+    _file: Option<fs::File>,
+}
+
+impl Drop for RecordLock {
+    fn drop(&mut self) {
+        HELD.with(|held| held.set(held.get().saturating_sub(1)));
+    }
+}
+
+/// Writes a temporary file and renames it, so a reader never sees half a file. Under the record lock (taken here
+/// when the caller does not hold it), so the revision it allocates is read, raised and written by one writer at a
+/// time.
 pub fn save(agent: &Agent) -> Res<()> {
     check_name(&agent.name)?;
     save_in(&agents_dir(), agent)
@@ -305,7 +345,14 @@ pub fn save(agent: &Agent) -> Res<()> {
 
 fn save_in(dir: &Path, agent: &Agent) -> Res<()> {
     let dest = dir.join(format!("{}.json", agent.name));
-    fs::create_dir_all(dir).map_err(|e| format!("Creating {} failed: {e}", dir.display()))?;
+    let _lock = lock_dir(dir)?;
+    // One past both the copy being saved and what is on disk, so the revision only ever moves forward.
+    let on_disk = fs::read(&dest)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .and_then(|v| v["rev"].as_u64())
+        .unwrap_or(0);
+    let agent = &Agent { rev: agent.rev.max(on_disk) + 1, ..agent.clone() };
     let text = serde_json::to_string_pretty(agent).map_err(|e| format!("Serializing failed: {e}"))?;
     // A temporary file of its own per save: two threads of one process saving the same record once shared
     // `.<name>.<pid>.tmp`, so one could rename the other's half-written file into place.
@@ -518,6 +565,88 @@ pub fn sorted_entries(agents: Vec<Agent>, panes: &HashMap<String, PaneInfo>) -> 
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_relaunch_forgets_the_finished_turn() {
+        let done = Agent { turn_done: true, session_id: Some("s".into()), ..sample("done", Status::Exited, 5, "%1") };
+        for fresh in [false, true] {
+            let restarted = done.relaunching(Status::Starting, fresh);
+            assert_eq!((restarted.status, restarted.turn_done), (Status::Starting, false));
+        }
+        assert_eq!(done.relaunching(Status::Starting, false).session_id, done.session_id);
+    }
+
+    fn read_record(dir: &Path, name: &str) -> Agent {
+        serde_json::from_str(&fs::read_to_string(dir.join(format!("{name}.json"))).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn every_save_raises_the_revision() {
+        let dir = std::env::temp_dir().join(format!("bca-rev-{}", std::process::id()));
+        let a = sample("rev-test", Status::NeedsReply, 5, "%1");
+        save_in(&dir, &a).unwrap();
+        let first = read_record(&dir, "rev-test");
+        assert_eq!(first.rev, a.rev + 1);
+        // Same second, same status: still a new revision.
+        save_in(&dir, &first).unwrap();
+        assert_eq!(read_record(&dir, "rev-test").rev, first.rev + 1);
+        // A writer holding an older copy still moves the revision forward, never back.
+        save_in(&dir, &a).unwrap();
+        assert_eq!(read_record(&dir, "rev-test").rev, first.rev + 2);
+        // A record from before the fields reads as revision 0 with no finished turn.
+        let mut old = serde_json::to_value(&a).unwrap();
+        old.as_object_mut().unwrap().remove("rev");
+        let old: Agent = serde_json::from_value(old).unwrap();
+        assert_eq!((old.rev, old.turn_done), (0, false));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn concurrent_saves_get_distinct_increasing_revisions() {
+        let dir = std::env::temp_dir().join(format!("bca-rev-race-{}", std::process::id()));
+        for trial in 0..60 {
+            let a = sample("race", Status::NeedsReply, trial, "%1");
+            save_in(&dir, &a).unwrap();
+            let start = read_record(&dir, "race").rev;
+            // Two writers holding the same old copy, as a hook and the app would, saving at the same moment.
+            let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+            let writers: Vec<_> = (0..2)
+                .map(|_| {
+                    let (dir, a, barrier) = (dir.clone(), a.clone(), barrier.clone());
+                    std::thread::spawn(move || {
+                        barrier.wait();
+                        save_in(&dir, &a).unwrap();
+                    })
+                })
+                .collect();
+            writers.into_iter().for_each(|w| w.join().unwrap());
+            assert_eq!(read_record(&dir, "race").rev, start + 2, "trial {trial}: two saves, two revisions");
+        }
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_record_lock_nests_within_a_thread() {
+        let dir = std::env::temp_dir().join(format!("bca-lock-nest-{}", std::process::id()));
+        let outer = lock_dir(&dir).unwrap();
+        // A save under a held lock must not wait on itself.
+        save_in(&dir, &sample("nested", Status::Idle, 1, "%1")).unwrap();
+        // Another thread waits until the outer hold is released.
+        let (tx, rx) = std::sync::mpsc::channel();
+        let other = {
+            let dir = dir.clone();
+            std::thread::spawn(move || {
+                let _held = lock_dir(&dir).unwrap();
+                tx.send(()).unwrap();
+            })
+        };
+        assert!(rx.recv_timeout(std::time::Duration::from_millis(300)).is_err(), "another thread got the held lock");
+        drop(outer);
+        rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+        other.join().unwrap();
+        HELD.with(|held| assert_eq!(held.get(), 0));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
     fn sample(name: &str, status: Status, since: u64, pane: &str) -> Agent {
         Agent {
             name: name.to_string(),
@@ -534,7 +663,7 @@ mod tests {
             model: None,
             effort: None,
             label: None,
-            prompted: None,
+            prompted: None, turn_done: false, rev: 0,
         }
     }
 
@@ -645,7 +774,9 @@ mod tests {
             (reader.join().unwrap(), failed)
         });
         let (broken, failed) = broken;
-        let leftovers: Vec<_> = fs::read_dir(&dir).unwrap().filter_map(Result::ok).map(|e| e.file_name()).collect();
+        // The record and the record lock's file (saves take it), nothing half-written.
+        let leftovers: Vec<_> =
+            fs::read_dir(&dir).unwrap().filter_map(Result::ok).map(|e| e.file_name()).filter(|n| n != ".lock").collect();
         fs::remove_dir_all(&dir).unwrap();
         assert!(broken.is_empty(), "partial records seen, lengths {broken:?}");
         assert!(failed.is_empty(), "{failed:?}");

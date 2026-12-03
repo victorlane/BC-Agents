@@ -70,7 +70,7 @@ elif a[0]=='send-keys':
         last_message: None, waiting_for: None, approval: None,
         model: None,
         effort: None,
-        label: None, prompted: None,
+        label: None, prompted: None, turn_done: false, rev: 0,
     };
     fs::write(
         home.join("agents/codex-demo.json"),

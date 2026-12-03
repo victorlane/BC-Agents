@@ -17,6 +17,7 @@ pub mod files;
 pub mod fleet;
 pub mod goals;
 pub mod hindsight;
+pub mod idle;
 pub mod input;
 pub mod jev;
 pub mod layout;

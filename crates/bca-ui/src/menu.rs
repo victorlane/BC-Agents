@@ -5,6 +5,7 @@
 //! the focus is. The Edit menu's commands go to what has the focus instead: a text field handles them itself, and a
 //! terminal through [`terminal_edit`].
 
+use crate::freememory::FreeMemory;
 use crate::workspace::{JumpWaiting, NewTask, PageKind, PreviewFile, ToggleSwitcher, Workspace};
 use bca_term::TerminalView;
 use gpui::{
@@ -82,6 +83,8 @@ fn menus() -> Vec<Menu> {
         Menu::new("Go").items([
             MenuItem::action("Search…", ToggleSwitcher),
             MenuItem::action("Jump to Waiting Agent", JumpWaiting),
+            MenuItem::separator(),
+            MenuItem::action("Free Memory…", FreeMemory),
         ]),
         Menu::new("Window").items([MenuItem::action("Minimize", Minimize), MenuItem::action("Zoom", Zoom)]),
     ]
@@ -129,6 +132,8 @@ pub fn install(window: AnyWindowHandle, workspace: WeakEntity<Workspace>, cx: &m
     cx.on_action(move |_: &SetupChecklist, cx| on_workspace(window, &ws, cx, |ws, w, cx| ws.open_page(PageKind::Checklist, w, cx)));
     let ws = workspace.clone();
     cx.on_action(move |_: &FindProjects, cx| on_workspace(window, &ws, cx, |ws, w, cx| ws.open_page(PageKind::FindProjects, w, cx)));
+    let ws = workspace.clone();
+    cx.on_action(move |_: &FreeMemory, cx| on_workspace(window, &ws, cx, |ws, w, cx| ws.open_page(PageKind::FreeMemory, w, cx)));
     let ws = workspace.clone();
     cx.on_action(move |_: &CheckForUpdates, cx| on_workspace(window, &ws, cx, |ws, _, cx| ws.check_for_updates(cx)));
     let ws = workspace.clone();

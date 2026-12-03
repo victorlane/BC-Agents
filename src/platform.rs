@@ -1043,6 +1043,94 @@ mod windows_hello {
     }
 }
 
+/// Who a live process is, so a later process given the same pid is not taken for it: its process group and when it
+/// started. Windows has no process groups; the group is the pid itself there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProcessIdentity {
+    pub pid: u32,
+    pub group: u32,
+    /// Start time in the platform's own unit (macOS: microseconds; Linux: clock ticks; Windows: FILETIME ticks).
+    pub started: u64,
+}
+
+/// The identity of live process `pid`; `None` when there is none (or it cannot be read).
+pub fn process_identity(pid: u32) -> Option<ProcessIdentity> {
+    let (group, started) = process_group_and_start(pid)?;
+    Some(ProcessIdentity { pid, group, started })
+}
+
+#[cfg(target_os = "macos")]
+fn process_group_and_start(pid: u32) -> Option<(u32, u64)> {
+    let pid = libc::pid_t::try_from(pid).ok()?;
+    // SAFETY: a zeroed proc_bsdinfo is a valid value of the plain C struct.
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+    // SAFETY: `info` is a proc_bsdinfo of `size` bytes, what PROC_PIDTBSDINFO fills.
+    let n = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, (&raw mut info).cast(), size) };
+    (n == size).then(|| (info.pbi_pgid, info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec))
+}
+
+/// From `/proc/<pid>/stat`: the process group (field 5) and the start time in clock ticks (field 22).
+#[cfg(all(unix, not(target_os = "macos")))]
+fn process_group_and_start(pid: u32) -> Option<(u32, u64)> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let fields: Vec<&str> = stat.rsplit_once(')')?.1.split_whitespace().collect();
+    Some((fields.get(2)?.parse().ok()?, fields.get(19)?.parse().ok()?))
+}
+
+/// The creation time from `GetProcessTimes`, while the process still runs.
+#[cfg(windows)]
+fn process_group_and_start(pid: u32) -> Option<(u32, u64)> {
+    unsafe extern "system" {
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut core::ffi::c_void;
+        fn GetProcessTimes(
+            process: *mut core::ffi::c_void,
+            creation: *mut u64,
+            exit: *mut u64,
+            kernel: *mut u64,
+            user: *mut u64,
+        ) -> i32;
+        fn GetExitCodeProcess(process: *mut core::ffi::c_void, code: *mut u32) -> i32;
+        fn CloseHandle(handle: *mut core::ffi::c_void) -> i32;
+    }
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const STILL_ACTIVE: u32 = 259;
+    // SAFETY: the handle is checked and closed; the out values are ours.
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return None;
+        }
+        let (mut creation, mut exit, mut kernel, mut user, mut code) = (0u64, 0u64, 0u64, 0u64, 0u32);
+        let ok = GetProcessTimes(h, &mut creation, &mut exit, &mut kernel, &mut user) != 0
+            && GetExitCodeProcess(h, &mut code) != 0
+            && code == STILL_ACTIVE;
+        CloseHandle(h);
+        ok.then_some((pid, creation))
+    }
+}
+
+/// Ends `target` as closing its terminal would, or outright when `force`. Unix: SIGHUP, or SIGKILL when forced, to
+/// its process group when it leads one (as a pane's process does), else to it alone. Windows has no hang-up for a
+/// console program: both end the process and everything under it (`taskkill /T /F`). The caller checks that
+/// `target` is still the very process it means just before.
+pub fn end_process(target: &ProcessIdentity, force: bool) {
+    #[cfg(unix)]
+    {
+        let (Ok(pid), Ok(group)) = (libc::pid_t::try_from(target.pid), libc::pid_t::try_from(target.group)) else {
+            return;
+        };
+        let to = if group == pid { -pid } else { pid };
+        // SAFETY: a plain kill(2) on the process the caller just confirmed.
+        unsafe { libc::kill(to, if force { libc::SIGKILL } else { libc::SIGHUP }) };
+    }
+    #[cfg(windows)]
+    {
+        let _ = force;
+        kill_group_pid(target.pid);
+    }
+}
+
 /// Seconds east of UTC that local time is now.
 pub fn local_utc_offset() -> i64 {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
@@ -1151,6 +1239,24 @@ mod tests {
     fn path_list() {
         let joined = join_paths(["a", "b"]);
         assert_eq!(split_paths(&joined).collect::<Vec<_>>(), ["a", "b"]);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_process_identity_is_one_exact_process() {
+        let me = std::process::id();
+        let identity = process_identity(me).expect("this process has an identity");
+        assert_eq!(process_identity(me), Some(identity), "the same process reads the same each time");
+        // SAFETY: getpgrp only reads this process's group.
+        assert_eq!(identity.group as libc::pid_t, unsafe { libc::getpgrp() });
+        assert!(identity.started > 0);
+        assert_eq!(process_identity(u32::MAX), None);
+        let mut child = Command::new("/bin/sleep").arg("30").spawn().unwrap();
+        let other = process_identity(child.id()).unwrap();
+        assert!(other.started >= identity.started);
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(process_identity(other.pid), None, "a reaped process has no identity left");
     }
 }
 

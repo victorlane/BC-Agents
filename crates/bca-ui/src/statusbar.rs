@@ -4,7 +4,7 @@
 use bca_app_core::limits::{Limits, VendorLimits, Window as LimitWindow};
 use bca_app_core::power::{Mode, Status as PowerStatus};
 use bca_app_core::resources::Resources;
-use gpui::{AnyElement, Hsla, IntoElement, ParentElement, SharedString, Styled, div, px, rgb};
+use gpui::{AnyElement, Hsla, InteractiveElement, IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, div, px, rgb};
 use gpui_component::{ActiveTheme, h_flex};
 
 /// "5h", "wk", "7d"… for a window length.
@@ -88,8 +88,12 @@ pub fn parts(limits: &Limits, resources: Option<&Resources>, now: u64, cx: &gpui
         Some(r) => {
             let total: u64 = r.agents.iter().map(|a| a.bytes).sum::<u64>() + r.bca.app + r.bca.web + r.bca.tmux;
             h_flex()
+                .id("memory-indicator")
                 .gap(px(14.))
                 .text_color(theme.muted_foreground)
+                .cursor_pointer()
+                .tooltip(|window, cx| gpui_component::tooltip::Tooltip::new("Free Memory…").build(window, cx))
+                .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::freememory::FreeMemory), cx))
                 .child(format!("{} conversations · {}", r.agents.len(), bytes(total)))
                 .child(div().text_color(usage_color(r.host_used_percent as f64)).child(format!("{machine} {}%", r.host_used_percent)))
                 .into_any_element()

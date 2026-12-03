@@ -32,9 +32,10 @@ fn fixture(scenario: &str) {
         session_id: if scenario == "fresh" { None } else { Some("saved-conversation".into()) },
         last_message: Some("Previous work finished".into()),
         waiting_for: None, approval: None,
-        model: Some("test-model".into()), effort: Some("high".into()), label: Some("Keep my label".into()), prompted: None,
+        model: Some("test-model".into()), effort: Some("high".into()), label: Some("Keep my label".into()), prompted: None, turn_done: false, rev: 0,
     };
     agent::save(&record).unwrap();
+    let record = agent::load(NAME).unwrap().unwrap();
     let config = Config {
         home: home.clone(), socket: "isolated-test".into(),
         bca_bin: env!("CARGO_BIN_EXE_bca").into(), user_statusline: None,
@@ -98,7 +99,7 @@ fn lost_server_fixture(scenario: &str) {
         name: name.into(), kind, command: kind.as_str().into(), cwd: home.to_string_lossy().into(), created_at: 100,
         status, status_since: since, pane_id: Some(pane.into()), window_id: Some("@old".into()),
         session_id: session.map(Into::into), last_message: Some("Previous work finished".into()), waiting_for: None, approval: None,
-        model: None, effort: None, label: None, prompted: None,
+        model: None, effort: None, label: None, prompted: None, turn_done: false, rev: 0,
     };
     // Made by this version (`prompted` known) and never given a turn, or given one whose hook named no session.
     let untouched = |name: &str, kind: Kind, pane: &str| Agent { last_message: None, prompted: Some(false), ..record(name, kind, pane, Status::Starting, 100, None) };
@@ -191,7 +192,7 @@ fn identity_fixture(scenario: &str) {
         name: NAME.into(), kind: Kind::Codex, command: "codex".into(), cwd: home.to_string_lossy().into(), created_at: 100,
         status: Status::Exited, status_since: 100, pane_id: Some("%old".into()), window_id: Some("@old".into()),
         session_id: session.map(Into::into), last_message: None, waiting_for: None, approval: None,
-        model: None, effort: None, label: None, prompted: Some(false),
+        model: None, effort: None, label: None, prompted: Some(false), turn_done: false, rev: 0,
     };
     let load = || agent::load(NAME).unwrap().unwrap();
     let launch = || fs::read_to_string(home.join("launch.txt")).unwrap_or_default();

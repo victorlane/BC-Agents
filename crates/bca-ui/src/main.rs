@@ -6,6 +6,7 @@ mod assets;
 mod attention;
 mod bots;
 mod findprojects;
+mod freememory;
 mod instance;
 mod keepawake;
 mod machines;
