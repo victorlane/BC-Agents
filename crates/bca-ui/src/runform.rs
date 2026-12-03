@@ -149,7 +149,7 @@ pub fn follow<T: 'static>(core: &Arc<AppCore>, cx: &mut Context<T>, reload: fn(&
             }
             waited = Duration::ZERO;
             let Some(this) = this.upgrade() else { return };
-            this.update(cx, |page, cx| reload(page, cx));
+            this.update(cx, reload);
         }
     })
     .detach();

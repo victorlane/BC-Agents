@@ -68,6 +68,11 @@ impl When {
     /// `on finished [CONVERSATION or PROJECT]`, `on file PATH`, `on webhook [TOKEN]` (a new token when left out).
     pub fn parse(text: &str) -> Result<When, String> {
         let text = text.trim();
+        // `~/…` is the user's home, so a path can be written as the page shows it.
+        let path = |arg: &str| match arg.strip_prefix("~/") {
+            Some(rest) => crate::platform::home_dir().join(rest).to_string_lossy().into_owned(),
+            None => arg.to_string(),
+        };
         let (word, rest) = text.split_once(char::is_whitespace).map_or((text, ""), |(w, r)| (w, r.trim()));
         let time = |rest: &str| schedule::parse_hhmm(rest).map(|_| rest.to_string()).ok_or_else(|| format!("{rest:?} is not a time like 09:10"));
         Ok(match word {
@@ -86,13 +91,13 @@ impl When {
                         if source.is_empty() {
                             return Err("on source needs the source's name".into());
                         }
-                        When::SourceItem { source: source.into(), project: project.into() }
+                        When::SourceItem { source: source.into(), project: path(project) }
                     }
-                    "ci-failed" => When::CiFailed { project: arg.into() },
-                    "pr-review" => When::PrReview { project: arg.into() },
-                    "finished" if arg.starts_with('/') || arg.starts_with('~') => When::Finished { conversation: String::new(), project: arg.into() },
+                    "ci-failed" => When::CiFailed { project: path(arg) },
+                    "pr-review" => When::PrReview { project: path(arg) },
+                    "finished" if arg.starts_with('/') || arg.starts_with("~/") => When::Finished { conversation: String::new(), project: path(arg) },
                     "finished" => When::Finished { conversation: arg.into(), project: String::new() },
-                    "file" if !arg.is_empty() => When::FileChanged { path: arg.into() },
+                    "file" if !arg.is_empty() => When::FileChanged { path: path(arg) },
                     "webhook" if arg.is_empty() => When::Webhook { token: webhook::new_token()? },
                     "webhook" if webhook::token_of(&format!("GET /hook/{arg} HTTP/1.1")).is_some() => When::Webhook { token: arg.into() },
                     _ => return Err(format!("Unknown trigger {rest:?}: on source NAME, on ci-failed, on pr-review, on finished, on file PATH or on webhook")),
@@ -161,7 +166,8 @@ pub fn short_path(path: &str) -> String {
     }
 }
 
-/// What a run does.
+/// What a run does. A new kind (starting a goal, say) is a variant here with its arm in [`execute`] and
+/// `Action::describe`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Action {
@@ -820,10 +826,13 @@ pub fn run_id(now: i64) -> String {
     format!("r-{now}-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
+/// Starts a run on a joined machine (the app's `automations::run_remote`).
+pub type Remote<'a> = &'a dyn Fn(&Automation, &str) -> Outcome;
+
 /// Runs `def` for `event` now, on this computer, and records the run; `remote` starts a run on a joined machine
 /// (only the app can: without it such a run fails). Takes the automations lock for its decision and start, so the
 /// app and the CLI never start the same automation twice past its limit. `force` ignores the runs going and the cap.
-pub fn run(cfg: &Config, def: &Automation, event: &Event, force: bool, remote: Option<&dyn Fn(&Automation, &str) -> Outcome>) -> Res<Run> {
+pub fn run(cfg: &Config, def: &Automation, event: &Event, force: bool, remote: Option<Remote>) -> Res<Run> {
     let held = lock(&cfg.home)?;
     let now = now_secs();
     let today_civil = schedule::local(now);

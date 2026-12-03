@@ -115,10 +115,12 @@ impl FileWatch {
     }
 }
 
+type Items = BTreeMap<(String, String), Vec<ItemSeen>>;
+
 /// The open items of each (source, project) the triggers name, read on a thread of their own.
 #[derive(Default)]
 struct SourcePoll {
-    items: Arc<Mutex<BTreeMap<(String, String), Vec<ItemSeen>>>>,
+    items: Arc<Mutex<Items>>,
     last: Option<Instant>,
     busy: Arc<std::sync::atomic::AtomicBool>,
 }
@@ -148,7 +150,7 @@ impl SourcePoll {
         });
     }
 
-    fn items(&self) -> BTreeMap<(String, String), Vec<ItemSeen>> {
+    fn items(&self) -> Items {
         self.items.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 }

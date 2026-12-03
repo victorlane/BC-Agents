@@ -37,6 +37,9 @@ struct Editor {
     first_day: Entity<InputState>,
 }
 
+/// A run and what its conversation is doing now.
+type RunState = (Run, Option<bca::status::Status>);
+
 pub struct AutomationsPage {
     core: Arc<AppCore>,
     projects: Vec<String>,
@@ -45,7 +48,7 @@ pub struct AutomationsPage {
     /// Each webhook trigger's URL, by its token.
     urls: std::collections::HashMap<String, String>,
     /// The automation whose history is open, and its runs with their conversations' states.
-    history: Option<(String, Vec<(Run, Option<bca::status::Status>)>)>,
+    history: Option<(String, Vec<RunState>)>,
     editor: Option<Editor>,
     running: Vec<String>,
     note: Option<SharedString>,
