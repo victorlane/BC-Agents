@@ -514,12 +514,15 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 name = "bca"
 version = "0.4.15"
 dependencies = [
+ "cc",
  "libc",
  "ratatui",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "toml 1.2.1+spec-1.1.0",
+ "windows 0.62.2",
+ "windows-future 0.3.2",
 ]
 
 [[package]]

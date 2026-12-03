@@ -23,6 +23,7 @@ usage:
                                ask another conversation and wait for its bca reply; if it comes late, the answer is sent to your conversation
   bca reply <question id> <answer>
                                answer a question another conversation asked you with bca ask
+  bca sign … / bca signs     record and list task sign-offs: what was checked, the verdict and the commit
   bca read <conversation> [lines]
                                see what another conversation showed lately, without opening it on screen
   bca inbox <conversation> [message id] [--cancel]
@@ -63,6 +64,7 @@ fn subcommand_usage(cmd: &str) -> Option<&'static str> {
         "reply" => "usage: bca reply <question id> <answer>",
         "read" => "usage: bca read <conversation> [lines]",
         "agents" => bca::clis::AGENTS_USAGE,
+        "sign" | "signs" => bca::sign::usage(),
         _ => return None,
     })
 }
@@ -88,7 +90,20 @@ fn choose_home(args: &[String]) {
         let app = std::path::Path::new(&std::env::var_os("HOME").unwrap_or_default()).join(".bca/app");
         app.join("settings.json").is_file() || app.join("system-language").is_file()
     };
-    if APP_COMMANDS.contains(&cmd) || (cmd == "computer" && app_installed()) {
+    // A sign-off from a conversation of the terminal workbench belongs there; any other goes to the app's home.
+    if matches!(cmd, "sign" | "signs") && std::env::var_os("BCA_HOME").is_none_or(|home| home.is_empty()) {
+        let workbench = bca::platform::home_dir().join(".bca");
+        if bca::sign::caller_in_workbench(&workbench) {
+            // SAFETY: at CLI startup only this thread reads the environment; the probe's pipe readers only drain
+            // file descriptors that were already open.
+            unsafe {
+                std::env::set_var("BCA_HOME", workbench);
+                std::env::set_var("BCA_SOCKET", "bca");
+            }
+            return;
+        }
+    }
+    if matches!(cmd, "sign" | "signs") || APP_COMMANDS.contains(&cmd) || (cmd == "computer" && app_installed()) {
         bridge::default_to_app();
     }
 }
@@ -120,6 +135,8 @@ fn dispatch(args: &[String]) -> Result<(), String> {
         Some("checkpoint") => bca::checkpoint::run(&args[1..]),
         Some("tally") => commands::cmd_tally(),
         Some("act") => commands::cmd_act(&args[1..]),
+        Some("sign") => bca::sign::cmd_sign(&args[1..]),
+        Some("signs") => bca::sign::cmd_signs(&args[1..]),
         Some("status") => {
             bridge::cmd_status(&args[1..])
         }
@@ -164,7 +181,7 @@ mod tests {
 
     #[test]
     fn help_flag_is_usage_for_commands_that_create_or_send() {
-        for cmd in ["new", "tell", "resume", "inbox", "act", "status", "ask", "reply", "read", "agents"] {
+        for cmd in ["new", "tell", "resume", "inbox", "act", "status", "ask", "reply", "read", "agents", "sign", "signs"] {
             assert!(subcommand_usage(cmd).is_some(), "{cmd}");
             assert!(wants_help(&s(&[cmd, "--help"])));
             assert!(wants_help(&s(&[cmd, "-h"])));
@@ -175,7 +192,7 @@ mod tests {
 
     #[test]
     fn help_dispatch_does_not_touch_sessions() {
-        for cmd in ["new", "tell", "resume", "inbox", "act", "status", "ask", "reply", "read", "agents"] {
+        for cmd in ["new", "tell", "resume", "inbox", "act", "status", "ask", "reply", "read", "agents", "sign", "signs"] {
             assert_eq!(dispatch(&s(&[cmd, "--help"])), Ok(()), "{cmd}");
         }
     }

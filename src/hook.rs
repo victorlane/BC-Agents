@@ -452,11 +452,12 @@ fn task_note(home: &std::path::Path, name: &str) -> Res<Option<String>> {
         Ok(text) => text.unwrap_or_default(),
         Err(e) => return Ok(Some(format!("In BC Agents you belong to the task \"{task_name}\", and your name is `{name}`. The task file {path} cannot be read right now ({e}). Leave the file as it is and carry on with what the user asked."))),
     };
-    Ok(Some(if written(&goal) {
+    let note = if written(&goal) {
         format!("In BC Agents you belong to the task \"{task_name}\", and your name is `{name}`. The task's end point, focus and checklist are in {path}; read it before you start. When you finish a checklist step, change that line's `- [ ]` to `- [x]`; leave steps marked with another `@name` at the end, and wait for me to hand you the unmarked ones. Findings and decisions other conversations need go under \"# Notes\" as one line `- date content`. Ask me before changing the end point or focus. When what the user asks does not match this end point, do as the user says, do not follow or change the file, and tell me.")
     } else {
         format!("In BC Agents you belong to the task \"{task_name}\", and your name is `{name}`. The task's end point, focus and checklist are not written yet; the file is {path} (it may not exist yet). Once the conversation makes clear what this task should achieve, draft it: \"# Goal\" says in a sentence or two what done looks like, \"# Focus\" the one thing to push now, \"# Checklist\" one step per line `- [ ] `, and \"# Notes\" stays empty. Read the file again just before drafting; if another conversation has written it, follow that and do not overwrite it. Tell me when it is written and I will confirm; do not interrupt what I asked you to do for the draft. If another conversation wrote it and your work does not match it, do as the user says, leave it unchanged and tell me.")
-    }))
+    };
+    Ok(Some(format!("{note} When you have checked work for this task, record it with `bca sign [--changes] [--commit HASH] what you checked`.")))
 }
 
 /// Same rule as the app's `taskgoals::written`: a goal file counts once it says more than its headings.

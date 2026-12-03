@@ -902,6 +902,147 @@ pub fn process_alive(pid: u32) -> bool {
     }
 }
 
+/// Each running process's parent, by process id: `ps` on Unix (a clean environment, bounded in time and size), one
+/// Toolhelp snapshot on Windows.
+pub fn parent_pids() -> Result<std::collections::HashMap<u32, u32>, String> {
+    #[cfg(unix)]
+    {
+        let mut ps = Command::new("/bin/ps");
+        ps.env_clear().args(["-axo", "pid=,ppid="]);
+        let limits = crate::subprocess::Limits { timeout: std::time::Duration::from_secs(3), max_bytes: 8 * 1024 * 1024, own_group: true };
+        let out = crate::subprocess::run(&mut ps, &limits).map_err(|e| format!("Could not run ps: {e}"))?;
+        if !out.status.is_some_and(|s| s.success()) || out.stdout_truncated {
+            return Err("ps could not list the processes".into());
+        }
+        Ok(String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter_map(|line| {
+                let mut it = line.split_whitespace().map(str::parse::<u32>);
+                Some((it.next()?.ok()?, it.next()?.ok()?))
+            })
+            .collect())
+    }
+    #[cfg(windows)]
+    {
+        Ok(process_table().into_iter().map(|p| (p.pid, p.ppid)).collect())
+    }
+}
+
+/// The environment process `pid` started with (`NAME=value` entries separated by NUL), not what it changed since:
+/// macOS `KERN_PROCARGS2`, Linux `/proc/<pid>/environ`. `None` when it cannot be read, and always on Windows, which
+/// keeps it in the other process's memory only.
+pub fn initial_environment(pid: u32) -> Option<Vec<u8>> {
+    #[cfg(target_os = "linux")]
+    {
+        std::fs::read(format!("/proc/{pid}/environ")).ok()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, i32::try_from(pid).ok()?];
+        let mut length = 0;
+        // SAFETY: a size query; `mib` and `length` are ours.
+        if unsafe { libc::sysctl(mib.as_mut_ptr(), 3, std::ptr::null_mut(), &mut length, std::ptr::null_mut(), 0) } != 0
+            || length > 4 * 1024 * 1024
+        {
+            return None;
+        }
+        let mut buf = vec![0u8; length];
+        // SAFETY: `buf` holds `length` bytes, and sysctl writes at most that many and updates `length`.
+        if unsafe { libc::sysctl(mib.as_mut_ptr(), 3, buf.as_mut_ptr().cast(), &mut length, std::ptr::null_mut(), 0) } != 0 {
+            return None;
+        }
+        buf.truncate(length);
+        // argc, the executable path, NUL padding, argc arguments, then the environment.
+        let argc = i32::from_ne_bytes(buf.get(..4)?.try_into().ok()?);
+        let after_path = &buf[4..];
+        let mut rest = &after_path[after_path.iter().position(|b| *b == 0)?..];
+        rest = &rest[rest.iter().position(|b| *b != 0)?..];
+        for _ in 0..usize::try_from(argc).ok()? {
+            rest = &rest[rest.iter().position(|b| *b == 0)? + 1..];
+        }
+        Some(rest.to_vec())
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
+/// Flushes a folder's entries (a file just created or renamed in it) to disk. Windows has no folder handle to flush
+/// this way; there it does nothing.
+pub fn sync_dir(dir: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        std::fs::File::open(dir)?.sync_all()
+    }
+    #[cfg(windows)]
+    {
+        let _ = dir;
+        Ok(())
+    }
+}
+
+/// Asks the person at this computer to prove they are its owner, showing `reason`: macOS LocalAuthentication (Touch
+/// ID or the account password), Windows Hello (face, fingerprint or PIN). Other systems have no such prompt and
+/// refuse. `Err` says why nothing was confirmed.
+pub fn confirm_device_owner(reason: &str) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        unsafe extern "C" {
+            fn bca_confirm_device_owner(reason: *const std::ffi::c_char) -> bool;
+        }
+        let reason = std::ffi::CString::new(reason).map_err(|e| e.to_string())?;
+        // SAFETY: `reason` outlives the synchronous call, which returns one C bool.
+        if unsafe { bca_confirm_device_owner(reason.as_ptr()) } {
+            Ok(())
+        } else {
+            Err("Device-owner authentication was not confirmed.".into())
+        }
+    }
+    #[cfg(windows)]
+    {
+        windows_hello::confirm(reason)
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = reason;
+        Err("This system has no device-owner authentication BC Agents can use (it needs macOS or Windows Hello).".into())
+    }
+}
+
+#[cfg(windows)]
+mod windows_hello {
+    use windows_future::IAsyncOperation;
+    use windows::Security::Credentials::UI::{UserConsentVerificationResult, UserConsentVerifier, UserConsentVerifierAvailability};
+    use windows::Win32::System::Console::GetConsoleWindow;
+    use windows::Win32::System::WinRT::IUserConsentVerifierInterop;
+    use windows::core::{HSTRING, factory};
+
+    pub fn confirm(reason: &str) -> Result<(), String> {
+        let failed = |e: windows::core::Error| format!("Windows Hello failed: {}", e.message());
+        let availability = UserConsentVerifier::CheckAvailabilityAsync().and_then(|op| op.join()).map_err(failed)?;
+        if availability != UserConsentVerifierAvailability::Available {
+            return Err("Windows Hello is not available on this PC (set up a PIN, face or fingerprint in Settings > Accounts > Sign-in options).".into());
+        }
+        let message = HSTRING::from(reason);
+        // SAFETY: no preconditions; a null window means this process has no console.
+        let console = unsafe { GetConsoleWindow() };
+        // A console program's prompt belongs to its console window, so it opens in front of it.
+        let request: IAsyncOperation<UserConsentVerificationResult> = if console.is_invalid() {
+            UserConsentVerifier::RequestVerificationAsync(&message).map_err(failed)?
+        } else {
+            let interop = factory::<UserConsentVerifier, IUserConsentVerifierInterop>().map_err(failed)?;
+            // SAFETY: `console` is this process's live console window; `message` outlives the call.
+            unsafe { interop.RequestVerificationForWindowAsync(console, &message) }.map_err(failed)?
+        };
+        match request.join().map_err(failed)? {
+            UserConsentVerificationResult::Verified => Ok(()),
+            _ => Err("Windows Hello did not confirm the device owner.".into()),
+        }
+    }
+}
+
 /// Seconds east of UTC that local time is now.
 pub fn local_utc_offset() -> i64 {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);

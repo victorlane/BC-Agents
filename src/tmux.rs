@@ -89,7 +89,7 @@ pub fn bundled_tmux() -> Option<PathBuf> {
 }
 
 /// Where tmux keeps the socket for `-L socket`.
-fn socket_path(socket: &str) -> PathBuf {
+pub(crate) fn socket_path(socket: &str) -> PathBuf {
     let dir = std::env::var_os("TMUX_TMPDIR").filter(|d| !d.is_empty()).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp"));
     dir.join(format!("tmux-{}", crate::platform::user_id())).join(socket)
 }
@@ -138,6 +138,13 @@ impl Tmux {
     fn record_server_bin(&self) {
         if self.bin.is_absolute() {
             let _ = fs::write(started_with_file(), self.bin.to_string_lossy().as_bytes());
+            // The server, as `bca sign` reaches it from any shell, whatever tmux variables that shell has.
+            let dest = bca_home().join(crate::sign::ORIGIN_FILE);
+            if let Ok(origin) = serde_json::to_string(&crate::sign::Origin { bin: self.bin.clone(), socket: self.socket.clone(), path: socket_path(&self.socket) })
+                && !crate::app_session::read_bounded_record(&dest, 16 * 1024, "tmux origin too large").is_ok_and(|old| old == origin.as_bytes())
+            {
+                let _ = crate::app_session::write_atomic_private(&dest, &origin);
+            }
         }
     }
 
