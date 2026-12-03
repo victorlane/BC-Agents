@@ -1960,7 +1960,7 @@ impl Workspace {
                     .item(timer("For 4 Hours", Some(240)))
                     .item(timer("For 8 Hours", Some(480)))
                     .item(timer("Indefinitely", None))
-                    .when(cfg!(target_os = "macos"), |menu| {
+                    .when(cfg!(any(target_os = "macos", windows)), |menu| {
                         let this = this.clone();
                         menu.item(PopupMenuItem::separator()).item(PopupMenuItem::new("Run with the Lid Closed…").on_click(move |_, window, cx| {
                             let _ = this.update(cx, |ws, cx| ws.open_page(PageKind::Settings, window, cx));
