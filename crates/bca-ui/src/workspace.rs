@@ -1247,7 +1247,7 @@ impl Render for Workspace {
         }
         let theme = cx.theme().clone();
         let overlay = self.switcher.clone().map(|state| self.switcher_overlay(&state, cx));
-        h_flex()
+        v_flex()
             .relative()
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::toggle_switcher))
@@ -1258,8 +1258,8 @@ impl Render for Workspace {
             .font_family(theme.font_family.clone())
             .text_size(px(13.))
             .text_color(theme.foreground)
-            .child(self.sidebar(cx))
-            .child(self.main_area(cx))
+            .when(cfg!(target_os = "macos"), |root| root.child(title_bar(cx)))
+            .child(h_flex().flex_1().min_h_0().w_full().child(self.sidebar(cx)).child(self.main_area(cx)))
             .children(overlay)
             .children(self.new_task.clone())
     }
@@ -1273,4 +1273,19 @@ fn selected_bg(theme: &gpui_component::theme::ThemeColor) -> gpui::Hsla {
 /// An unselected sidebar row under the mouse: a light green.
 fn hover_bg(theme: &gpui_component::theme::ThemeColor) -> gpui::Hsla {
     theme.primary.opacity(0.14)
+}
+
+/// The macOS title bar strip (see `window_options` in main.rs): the traffic lights on the left, the window title in
+/// the middle. Dragging it moves the window; a double click zooms or minimizes it, as the system setting says.
+fn title_bar(cx: &App) -> impl IntoElement {
+    gpui_component::TitleBar::new().child(
+        div()
+            .flex_1()
+            .flex()
+            .justify_center()
+            .text_size(px(13.))
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .text_color(cx.theme().muted_foreground)
+            .child(crate::WINDOW_TITLE),
+    )
 }
