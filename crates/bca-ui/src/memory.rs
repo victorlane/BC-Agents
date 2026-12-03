@@ -2,14 +2,17 @@
 //! computer; an address points it at the user's own instead. Agents started or resumed afterwards get it.
 
 use crate::page::{self, Look, PageEvent};
-use bca::hindsight::{self, Settings};
+use bca::hindsight::{self, Progress, Settings};
 use bca_app_core::AppCore;
 use bca_app_core::hindsight::Health;
 use gpui::{AnyElement, Context, Entity, EventEmitter, IntoElement, ParentElement, Render, SharedString, Styled, Window, div, prelude::*, px};
 use gpui_component::input::{Input, InputState};
 use gpui_component::{ActiveTheme, h_flex, v_flex};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// A start that shows no progress for this long is reported as stuck, with a Retry.
+const STALL: Duration = Duration::from_secs(5 * 60);
 
 pub struct MemoryPage {
     core: Arc<AppCore>,
@@ -22,6 +25,10 @@ pub struct MemoryPage {
     error: Option<SharedString>,
     /// `uv` was not found, so the built-in server cannot start.
     needs_uv: bool,
+    /// Where the built-in server is in its start, while memory uses it.
+    progress: Option<Progress>,
+    /// When the start last moved (more downloaded, more logged), to tell a slow start from a stuck one.
+    moved: (Instant, Option<Progress>),
 }
 
 impl EventEmitter<PageEvent> for MemoryPage {}
@@ -39,11 +46,20 @@ impl MemoryPage {
                     Some(url) => Some(cx.background_executor().spawn(async move { bca_app_core::hindsight::health(&url) }).await),
                     None => None,
                 };
+                let home = page.update(cx, |p, _| p.core.cfg.home.clone());
+                let progress = match settings.port.filter(|_| settings.builtin()) {
+                    Some(port) => Some(cx.background_executor().spawn(async move { hindsight::builtin_progress(&home, port) }).await),
+                    None => None,
+                };
                 let Some(page) = this.upgrade() else { return };
                 page.update(cx, |p, cx| {
                     // A change saved while the request was out is checked on the next round.
                     if p.settings == settings {
                         p.health = health;
+                        if progress != p.moved.1 {
+                            p.moved = (Instant::now(), progress.clone());
+                        }
+                        p.progress = progress;
                         cx.notify();
                     }
                 });
@@ -52,7 +68,18 @@ impl MemoryPage {
         })
         .detach();
         let pending = settings.server.clone().unwrap_or_default();
-        MemoryPage { core, settings, server, server_pending: Some(pending), health: None, busy: false, error: None, needs_uv: false }
+        MemoryPage {
+            core,
+            settings,
+            server,
+            server_pending: Some(pending),
+            health: None,
+            busy: false,
+            error: None,
+            needs_uv: false,
+            progress: None,
+            moved: (Instant::now(), None),
+        }
     }
 
     /// Saves `settings`, then starts or stops the built-in server to match, off the UI thread.
@@ -98,6 +125,47 @@ impl MemoryPage {
         .detach();
     }
 
+    /// Stops what is left of the built-in server and starts it again.
+    fn retry(&mut self, cx: &mut Context<Self>) {
+        let home = self.core.cfg.home.clone();
+        self.error = None;
+        self.progress = None;
+        self.busy = true;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let started = cx
+                .background_executor()
+                .spawn(async move {
+                    hindsight::stop_builtin(&home);
+                    hindsight::ensure_builtin(&home)
+                })
+                .await;
+            let Some(this) = this.upgrade() else { return };
+            this.update(cx, |p, cx| {
+                p.busy = false;
+                p.moved = (Instant::now(), None);
+                if let Err(e) = started {
+                    p.needs_uv = e.contains("uv");
+                    p.error = Some(e.into());
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Whether the built-in server's start went wrong (stopped, not running, or stuck), so Retry is offered.
+    fn needs_retry(&self) -> bool {
+        if !self.settings.builtin() || self.busy || self.needs_uv {
+            return false;
+        }
+        match &self.progress {
+            Some(Progress::Stopped { .. } | Progress::Idle) => true,
+            Some(Progress::Downloading { .. } | Progress::Starting { .. }) => self.moved.0.elapsed() > STALL,
+            _ => false,
+        }
+    }
+
     fn toggle(&mut self, cx: &mut Context<Self>) {
         let enabled = !self.settings.enabled;
         self.apply(Settings { enabled, ..self.settings.clone() }, cx);
@@ -121,9 +189,21 @@ impl MemoryPage {
         match (&self.health, builtin) {
             (Some(Health::Ready), true) => ("On. The built-in server is running on this computer.".into(), true),
             (Some(Health::Ready), false) => (format!("On. Connected to {}", self.settings.server_url().unwrap_or_default()).into(), true),
-            (_, true) if self.error.is_none() => {
-                ("Starting the built-in server. The first start downloads about 1 GB and can take a few minutes.".into(), false)
-            }
+            (_, true) if self.error.is_none() => match &self.progress {
+                Some(Progress::Ready) => ("On. The built-in server is running on this computer.".into(), true),
+                Some(Progress::Downloading { .. } | Progress::Starting { .. }) if self.moved.0.elapsed() > STALL => {
+                    ("No progress for 5 minutes. Check the internet connection, then Retry.".into(), false)
+                }
+                Some(Progress::Downloading { bytes }) => (
+                    format!("Downloading Hindsight: {} MB so far ({} the first time).", bytes / 1_000_000, hindsight::FIRST_DOWNLOAD).into(),
+                    false,
+                ),
+                Some(Progress::Starting { models_downloading: true, .. }) => ("Downloading the search models…".into(), false),
+                Some(Progress::Starting { .. }) => ("Starting the memory server…".into(), false),
+                Some(Progress::Stopped { reason }) => (format!("The memory server stopped: {reason}").into(), false),
+                Some(Progress::Idle) => ("The memory server is not running.".into(), false),
+                None => ("Starting the memory server…".into(), false),
+            },
             (Some(Health::NotReady(code)), false) => {
                 (format!("{} answered {code}: it is starting, its database is down, or it is not Hindsight.", self.settings.server_url().unwrap_or_default()).into(), false)
             }
@@ -150,6 +230,9 @@ impl MemoryPage {
                     cx.listener(|p, _, _, cx| p.toggle(cx)),
                 )),
         );
+        if self.needs_retry() {
+            card = card.child(h_flex().child(page::button("memory-retry", "Retry", Look::Primary, true, cx, cx.listener(|p, _, _, cx| p.retry(cx)))));
+        }
         if self.needs_uv {
             card = card
                 .child(page::note("The built-in server runs through uv. Install it in a terminal, then turn memory off and on again:", cx))
@@ -164,7 +247,7 @@ impl MemoryPage {
             cx,
         ))
         .child(page::note(
-            "The built-in server keeps memories on this computer and uses about 2 GB of RAM while memory is on. It stores memories as searchable text; no API key is needed.",
+            "The built-in server keeps memories on this computer and uses about 2 GB of RAM while memory is on; its first start downloads about 2.5 GB. It stores memories as searchable text; no API key is needed.",
             cx,
         ))
         .into_any_element()

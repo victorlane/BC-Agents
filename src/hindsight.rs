@@ -19,11 +19,12 @@
 //! home, so the app's and the terminal edition's servers, and a Hindsight the user runs, never share one. It is
 //! started when memory is turned on, when the app starts and at each agent launch if it is not running, and stopped
 //! when memory is turned off or moved to another server. Its log and process id are in `<BCA_HOME>/memory/`; `uv`'s
-//! downloads (about 1 GB at the first start) in `~/.bca/runtime/memory`.
+//! downloads (about 2.5 GB at the first start, with the search models) in `~/.bca/runtime/memory`.
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
+use std::io::Write;
 use std::process::Stdio;
 
 /// The settings.json key.
@@ -120,10 +121,7 @@ pub fn save(home: &Path, settings: &Settings) -> Result<(), String> {
 pub fn normalize_server(server: &str) -> Result<String, String> {
     let server = server.trim().trim_end_matches('/');
     if !(server.starts_with("http://") || server.starts_with("https://")) || server.contains(char::is_whitespace) {
-        return Err(crate::trf!(
-            "记忆服务器地址要以 http:// 或 https:// 开头：{server}",
-            "The memory server address must start with http:// or https://: {server}"
-        ));
+        return Err(format!("The memory server address must start with http:// or https://: {server}"));
     }
     Ok(server.to_string())
 }
@@ -223,12 +221,7 @@ pub fn ensure_builtin(home: &Path) -> Result<(), String> {
     if builtin_running(home, port) {
         return Ok(());
     }
-    let uv = find_uv().ok_or_else(|| {
-        crate::trf!(
-            "内置记忆需要 uv：{UV_INSTALL}",
-            "Built-in memory needs uv. Install it with: {UV_INSTALL}"
-        )
-    })?;
+    let uv = find_uv().ok_or_else(|| format!("Built-in memory needs uv. Install it with: {UV_INSTALL}"))?;
     stop_database(home);
     start_builtin(home, &uv, (port, db_port), &runtime_dir())
 }
@@ -249,7 +242,7 @@ fn free_port() -> Result<u16, String> {
     std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
         .and_then(|listener| listener.local_addr())
         .map(|address| address.port())
-        .map_err(|e| crate::trf!("找不到空闲端口：{e}", "No free port for the memory server: {e}"))
+        .map_err(|e| format!("No free port for the memory server: {e}"))
 }
 
 /// `uv` on the PATH BC Agents' sessions use: the login shell's last saved answer, the inherited one, then the usual
@@ -310,6 +303,7 @@ fn start_builtin(home: &Path, uv: &Path, (port, db_port): (u16, u16), runtime: &
         .append(true)
         .open(log_path(home))
         .map_err(|e| format!("{}: {e}", log_path(home).display()))?;
+    writeln!(&log, "{START_MARK}").map_err(|e| e.to_string())?;
     let err = log.try_clone().map_err(|e| e.to_string())?;
     let mut command = crate::platform::command(uv);
     command
@@ -322,11 +316,116 @@ fn start_builtin(home: &Path, uv: &Path, (port, db_port): (u16, u16), runtime: &
         .stdout(log)
         .stderr(err);
     crate::platform::own_process_group(&mut command);
-    let mut child = command.spawn().map_err(|e| crate::trf!("启动记忆服务器失败：{e}", "Starting the memory server failed: {e}"))?;
+    let mut child = command.spawn().map_err(|e| format!("Starting the memory server failed: {e}"))?;
     std::fs::write(pid_path(home), child.id().to_string()).map_err(|e| e.to_string())?;
     // Reaped when it exits while this process lives (the app); a CLI that exits first leaves it to the system.
     std::thread::spawn(move || child.wait());
     Ok(())
+}
+
+/// Written to the log before each start, so a report reads only the current start's lines.
+const START_MARK: &str = "--- BC Agents starts the memory server ---";
+/// Hindsight prints this once its Python environment is in place and the server itself starts.
+const BANNER: &str = "Starting Hindsight API";
+/// What the first start downloads, for the user: the Python environment (~2.3 GB) and the search models.
+pub const FIRST_DOWNLOAD: &str = "about 2.5 GB";
+
+/// Where the built-in server is in its start, for the Memory page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Progress {
+    /// Not started by BC Agents (no process recorded).
+    Idle,
+    /// `uv` is putting Hindsight's environment in place: `bytes` written to its cache since this start.
+    Downloading { bytes: u64 },
+    /// Hindsight is starting: loading (or the first time, downloading) its search models. `log` is how much the
+    /// log has grown since this start, so a caller can tell a start that moves from one that is stuck.
+    Starting { models_downloading: bool, log: u64 },
+    /// It answers on its port.
+    Ready,
+    /// Its process is gone without answering; `reason` is the last error it wrote.
+    Stopped { reason: String },
+}
+
+/// Reads where `home`'s built-in server on `port` is: its port, its process, its log and `uv`'s cache.
+pub fn builtin_progress(home: &Path, port: u16) -> Progress {
+    progress_in(home, port, &runtime_dir().join("uv-cache"))
+}
+
+fn progress_in(home: &Path, port: u16, cache: &Path) -> Progress {
+    let address = (std::net::Ipv4Addr::LOCALHOST, port).into();
+    if std::net::TcpStream::connect_timeout(&address, std::time::Duration::from_millis(200)).is_ok() {
+        return Progress::Ready;
+    }
+    let Ok(pid) = std::fs::metadata(pid_path(home)) else { return Progress::Idle };
+    let log = std::fs::read(log_path(home)).unwrap_or_default();
+    let log = String::from_utf8_lossy(&log);
+    let current = log.rsplit_once(START_MARK).map_or(log.as_ref(), |(_, after)| after);
+    if !process_alive(home) {
+        return Progress::Stopped { reason: last_error(current) };
+    }
+    match current.split_once(BANNER) {
+        Some((_, after)) => Progress::Starting { models_downloading: after.contains("Fetching") || after.contains("Downloading"), log: current.len() as u64 },
+        None => Progress::Downloading { bytes: pid.modified().map(|since| bytes_since(cache, since)).unwrap_or(0) },
+    }
+}
+
+/// Bytes of what was added to `cache` since `since`: only entries created after it are walked, so the gigabytes
+/// already there are not read again on every look.
+fn bytes_since(cache: &Path, since: std::time::SystemTime) -> u64 {
+    fn total(path: &Path) -> u64 {
+        match std::fs::symlink_metadata(path) {
+            Ok(m) if m.is_dir() => std::fs::read_dir(path).map(|entries| entries.flatten().map(|e| total(&e.path())).sum()).unwrap_or(0),
+            Ok(m) => m.len(),
+            Err(_) => 0,
+        }
+    }
+    let new = |path: &Path| std::fs::symlink_metadata(path).and_then(|m| m.modified()).is_ok_and(|t| t >= since);
+    let Ok(buckets) = std::fs::read_dir(cache) else { return 0 };
+    buckets
+        .flatten()
+        .map(|bucket| {
+            let path = bucket.path();
+            if !path.is_dir() {
+                return if new(&path) { total(&path) } else { 0 };
+            }
+            std::fs::read_dir(&path)
+                .map(|entries| entries.flatten().map(|e| e.path()).filter(|p| new(p)).map(|p| total(&p)).sum())
+                .unwrap_or(0)
+        })
+        .sum()
+}
+
+/// The last error line of a start's log, without terminal colours; else its last line.
+fn last_error(log: &str) -> String {
+    let plain: String = {
+        let mut out = String::with_capacity(log.len());
+        let mut chars = log.chars().peekable();
+        while let Some(c) = chars.next() {
+            if c == '\u{1b}' {
+                // CSI: ESC [ … final byte in @..~
+                if chars.peek() == Some(&'[') {
+                    chars.next();
+                    for c in chars.by_ref() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                continue;
+            }
+            out.push(c);
+        }
+        out
+    };
+    let lines: Vec<&str> = plain.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let line = lines
+        .iter()
+        .rev()
+        .find(|l| l.contains("Error") || l.contains("error:") || l.starts_with("error"))
+        .or(lines.last())
+        .copied()
+        .unwrap_or("It exited without writing anything.");
+    line.chars().take(300).collect()
 }
 
 /// Stops the built-in server of `home`, if it runs: asked to quit first (`uv` passes it on, and Hindsight then stops
@@ -389,9 +488,8 @@ pub fn opencode_mcp(memory: &Memory) -> Value {
 /// What a new conversation is told about its memory, beside the other notes at its start.
 pub fn session_note(memory: &Memory) -> String {
     let (server, bank) = (SERVER_NAME, memory.bank.as_str());
-    crate::trf!(
-        "本项目有长期记忆：MCP 服务器 {server}（记忆库 {bank}）。开始一项任务前先用 recall 查和它有关的记忆（说记忆库不存在，就是还没有记忆）；学到以后的对话也该知道的事（决定、约定、坑、用户偏好）时用 retain 记下，一条一件事。不要记密钥、令牌或密码。",
-        "This project has long-term memory: the MCP server {server} (bank {bank}). Before starting a task, recall what is known about it (a bank that is not found just has no memories yet); when you learn something later conversations should know (decisions, conventions, pitfalls, the user's preferences), retain it, one fact per memory. Never retain keys, tokens or passwords.",
+    format!(
+        "This project has long-term memory: the MCP server {server} (bank {bank}). Before starting a task, recall what is known about it (a bank that is not found just has no memories yet); when you learn something later conversations should know (decisions, conventions, pitfalls, the user's preferences), retain it, one fact per memory. Never retain keys, tokens or passwords."
     )
 }
 
@@ -490,6 +588,40 @@ mod tests {
         let started = std::time::Instant::now();
         assert!(!wait_ready(&home, port, std::time::Duration::from_secs(5)), "no process recorded: no wait");
         assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    }
+
+    #[test]
+    fn progress_follows_the_current_start_only() {
+        let home = temp_home("progress");
+        let cache = home.join("cache");
+        std::fs::create_dir_all(cache.join("archive-v0/old")).unwrap();
+        std::fs::write(cache.join("archive-v0/old/big"), vec![0u8; 4096]).unwrap();
+        let free = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port();
+        assert_eq!(progress_in(&home, free, &cache), Progress::Idle);
+        std::fs::create_dir_all(state_dir(&home)).unwrap();
+        // An earlier start that failed, then this one, running as this test's process.
+        std::fs::write(log_path(&home), format!("{START_MARK}\n\u{1b}[31mRuntimeError: old\u{1b}[0m\n{START_MARK}\n")).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(pid_path(&home), std::process::id().to_string()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::create_dir_all(cache.join("archive-v0/new")).unwrap();
+        std::fs::write(cache.join("archive-v0/new/part"), vec![0u8; 1000]).unwrap();
+        assert_eq!(progress_in(&home, free, &cache), Progress::Downloading { bytes: 1000 }, "only what this start added");
+        let mut log = std::fs::OpenOptions::new().append(true).open(log_path(&home)).unwrap();
+        writeln!(log, "Starting Hindsight API...\nFetching 10 files: 0%").unwrap();
+        assert!(matches!(progress_in(&home, free, &cache), Progress::Starting { models_downloading: true, .. }));
+        std::fs::write(pid_path(&home), "999999").unwrap();
+        writeln!(log, "ERROR:    Application startup failed. Exiting.").unwrap();
+        assert_eq!(progress_in(&home, free, &cache), Progress::Stopped { reason: "ERROR:    Application startup failed. Exiting.".into() });
+        let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+        assert_eq!(progress_in(&home, listener.local_addr().unwrap().port(), &cache), Progress::Ready);
+    }
+
+    #[test]
+    fn the_last_error_is_read_without_colours() {
+        assert_eq!(last_error("a\n\u{1b}[31mValueError: bad\u{1b}[0m\nfinal line\n"), "ValueError: bad");
+        assert_eq!(last_error("just this\n"), "just this");
+        assert_eq!(last_error(""), "It exited without writing anything.");
     }
 
     #[test]
