@@ -15,6 +15,7 @@ pub mod daily;
 pub mod events;
 pub mod filepreview;
 pub mod files;
+pub mod fleet;
 pub mod goals;
 pub mod hindsight;
 pub mod input;
