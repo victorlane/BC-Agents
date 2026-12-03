@@ -2,9 +2,7 @@
 
 [Back to BC Agents](../README.md)
 
-BC Agents provides an [Apple Silicon preview package](https://github.com/victorlane/BC-Agents/releases/tag/remote-v0.4.15-preview.1) containing the app, matching CLI and setup instructions. Ordinary sessions need neither Rust nor tmux (the app carries its own tmux), and most agents install from the first-run screen; Claude and Codex can sign in from the first screen; other agents follow their own setup (StepFun and Qwen need an API key first, see the [StepFun](STEPFUN.md) and [Qwen](QWEN.md) guides). [Remote setup and pairing](REMOTE-RELAY.md) is only for connecting another Mac; a first install does not need it.
-
-Use the download for ordinary sessions; source-build instructions are in the developer section below.
+BC Agents is a native app for macOS (Apple Silicon) and Windows 10/11. Releases are on [GitHub Releases](https://github.com/victorlane/BC-Agents/releases) under tags named `native-v<version>`: take the newest one. Each release has the Mac app as a ZIP, the Windows installer, and a `SHA256SUMS` file to check them against. The app carries its own `bca` CLI and, on the Mac, its own tmux; most agents install from the app's first screen. [Remote access, machines and pairing](REMOTE-RELAY.md) are optional and not needed for a first install.
 
 <!-- permission-mode: the one place that describes the permission mode; the site's install notes are generated from it. -->
 **Permission mode:** Before your first conversation, BC Agents asks once how agents may act, with Agent's own settings preselected; change it any time under Permissions in the new-task form. On the first-run screen this is the No confirmation switch, off by default (Agent's own settings) and saved when you press Start; if you skip that screen, BC Agents asks before the first agent starts. With Agent's own settings, BC Agents adds no approval-bypass flags and your agent's own configuration decides when it asks. Upgrades are not asked and keep their setting (0.4.3 and earlier default to no confirmation if it was never changed).
@@ -12,93 +10,68 @@ Use the download for ordinary sessions; source-build instructions are in the dev
 
 With no confirmation, Claude, Codex, CodeBuddy, Kimi, Qwen Code and opencode start with flags such as `--dangerously-skip-permissions`, `--dangerously-bypass-approvals-and-sandbox` and `--yolo` (opencode with `--auto`, which still honours rules you explicitly deny). After a change, conversations started or resumed use the new setting. Pi has no approval prompts, so the setting does not affect it.
 
-The app is signed with Apple's Developer ID and notarized by Apple, so macOS asks only once whether to open it. For upgrades from older versions, see [Upgrading](#upgrading).
+The Mac app is not signed with an Apple Developer ID or notarized, so macOS blocks the first open; see step 3 below. Windows SmartScreen may warn the same way: choose More info, then Run anyway.
 
-## Quick start
+## Quick start (macOS)
 
-Download, copy to `~/Applications`, open, tick your projects and press Start: four steps to your first conversation. No Rust or tmux needed (the app carries its own tmux), and no need to install or sign in to an agent first: most agents install from the first-run screen; Claude and Codex can sign in from the first screen; other agents follow their own setup (StepFun and Qwen need an API key first, see the [StepFun](STEPFUN.md) and [Qwen](QWEN.md) guides).
+1. From the newest `native-v…` release, download `BC-Agents_<version>_aarch64.zip` and `SHA256SUMS`. In the download folder, run `shasum -a 256 -c SHA256SUMS --ignore-missing` and continue once the ZIP's line says `OK`. Unzip it.
+2. **Copy** `BC Agents.app` to `~/Applications` (your own Applications folder, not `/Applications`): `mkdir -p ~/Applications && ditto "BC Agents.app" ~/Applications/"BC Agents.app"`.
+3. Open it once with Control-click → Open, then Open in the dialog. On macOS 15 and later, if that offers no Open button: try to open it, then go to System Settings → Privacy & Security and choose Open Anyway next to BC Agents. macOS remembers the choice.
+4. The first screen finds the agents and projects on this Mac: tick your projects and press Start to get one task per project, with the first conversation open. If an agent is missing, press Install there to run its installer in a BC Agents terminal tab (on a Mac without Node.js, BC Agents first downloads its own copy from nodejs.org into `~/.bca/runtime`, with no admin password). Claude and Codex can sign in from the first screen; StepFun and Qwen need an API key first (see the [StepFun](STEPFUN.md) and [Qwen](QWEN.md) guides). Or press Skip and add projects later.
 
-### Option A: let your AI install it
-
-Paste this into Claude Code or Codex:
-
-```text
-Install BC Agents (https://github.com/victorlane/BC-Agents) for me. Read README.md and docs/INSTALL.md first.
-1. Confirm this is an Apple Silicon Mac and check which agents I have installed. Do not install tmux (the app carries its own); a missing or signed-out agent needs nothing up front: most agents install from BC Agents' first screen; Claude and Codex can sign in from the first screen; other agents follow their own setup (StepFun and Qwen need an API key first, see their guides).
-2. Download the ZIP and SHA256SUMS from release remote-v0.4.15-preview.1 (https://github.com/victorlane/BC-Agents/releases/tag/remote-v0.4.15-preview.1), not any other release. Verify the download and extracted-file checksums. Use the packaged app and CLI by default; do not install Rust or build from source.
-3. Follow the package instructions: copy (do not move) BC Agents.app into ~/Applications (create the folder if it does not exist) and keep the extracted folder. The app carries its matching CLI for conversation status, notifications and the project manager, so nothing else is needed. Ask me whether I want bca in a terminal; if so, install the package's bin/bca to ~/.cargo/bin/bca, add ~/.cargo/bin to the current shell PATH, verify bca --help, and explain the full-path option for new terminals. For an existing installation, explain the brief quit needed for the upgrade and preserve the old app, CLI and sessions. Do not overwrite a running app.
-4. Tell me that the package is notarized by Apple, so macOS only asks once whether to open it, and that: Before your first conversation, BC Agents asks once how agents may act, with Agent's own settings preselected; change it any time under Permissions in the new-task form. Leave system security prompts to me. Configure StepFun, computer use, a remote relay or background follow-up only if I request them.
-5. When it opens, the first screen finds agents and projects: let me tick the projects and decide on the No confirmation switch (off by default, which is Agent's own settings) before pressing Start. On the first Codex launch, let me review its hooks before deciding whether to trust them.
-```
-
-### Option B: install it yourself
-
-1. Download the ZIP and `SHA256SUMS` from [release remote-v0.4.15-preview.1](https://github.com/victorlane/BC-Agents/releases/tag/remote-v0.4.15-preview.1). In the download folder, run `shasum -a 256 -c SHA256SUMS` and extract the ZIP once it says `OK`.
-2. **Copy** (do not move) `BC Agents.app` to `~/Applications`: select it in Finder and press ⌘C, then ⌘V in `~/Applications`; or run `ditto BC Agents.app ~/Applications/BC Agents.app` in the extracted folder. If that folder does not exist yet, create it: `mkdir -p ~/Applications`, or press ⇧⌘H in Finder to open your home folder and make a new folder named `Applications`. Keep the extracted folder: installing the optional terminal `bca` verifies all of it.
-3. Open BC Agents. The package is notarized by Apple, so macOS asks only once whether to open it.
-4. The first screen finds the agents and projects on this Mac: tick your projects and press Start to get one task per project, with the first conversation open. If an agent is missing, press Install on that screen to run its installer in a BC Agents terminal tab (on a Mac without Node.js, BC Agents first downloads its own copy from nodejs.org into `~/.bca/runtime` for agents installed with npm, with no admin password; a few only have an install link); Claude and Codex can sign in from the first screen with Sign In; other agents follow their own setup (StepFun and Qwen need an API key first, see the [StepFun](STEPFUN.md) and [Qwen](QWEN.md) guides). Or press Skip and use Add Project on the empty page later.
-
-- Why your own `~/Applications` rather than `/Applications`: the app updates itself in place, and in `/Applications` an update may ask for an administrator password; a separately installed terminal `bca` also looks in `~/Applications/BC Agents.app` for the remote gateway.
+- Why `~/Applications`: the app updates itself in place, and in `/Applications` an update may ask for an administrator password.
 - Codex asks you to review its hooks on first launch; read them before deciding whether to trust them.
-- BC Agents → Setup Checklist… shows what is missing at any time. [Remote setup and pairing](REMOTE-RELAY.md) is only for connecting another Mac.
+- The Setup Checklist (in the app's menu) shows what is missing at any time.
+
+## Quick start (Windows)
+
+1. Install psmux, the tmux of Windows, which BC Agents runs every session on: `winget install marlocarlo.psmux`.
+2. From the newest `native-v…` release, download `BC-Agents_<version>_x64-setup.exe` (check it against `SHA256SUMS` with `certutil -hashfile <file> SHA256` if you like) and run it. It installs for your user only, with `bca.exe` on your PATH.
+3. Open BC Agents from the Start menu and follow the first screen as on the Mac.
 
 <details>
 <summary><strong>Use bca in a terminal (optional)</strong></summary>
 
-The app carries its matching CLI (`BC Agents.app/Contents/Resources/bin/bca`) for conversation status, notifications and the project manager, so nothing else is needed. Install a copy only to type `bca` in a terminal, from the extracted package folder; the folder must be complete (`BC Agents.app` copied out, not moved) for the checksum below to pass.
-
-Verify on its own first, and continue only when every line says `OK`:
+The app carries its matching CLI for conversation status, notifications and the project manager, so nothing else is needed. To type `bca` in a terminal on a Mac, copy it out of the app:
 
 ```bash
-shasum -a 256 -c SHA256SUMS
-```
-
-Then install the CLI. This block verifies again and changes nothing if verification fails; an existing `web` folder is renamed as a backup, not deleted:
-
-```bash
-shasum -a 256 -c SHA256SUMS && (
-  set -e
-  mkdir -p "$HOME/.cargo/bin"
-  install -m 755 bin/bca "$HOME/.cargo/bin/bca"
-  if [ -e "$HOME/.cargo/bin/web" ]; then mv "$HOME/.cargo/bin/web" "$HOME/.cargo/bin/web.before-$(date +%Y%m%d%H%M%S)"; fi
-  ditto bin/web "$HOME/.cargo/bin/web"   # runtime for bca web
-)
+mkdir -p "$HOME/.cargo/bin"
+install -m 755 ~/Applications/"BC Agents.app"/Contents/Resources/bin/bca "$HOME/.cargo/bin/bca"
 export PATH="$HOME/.cargo/bin:$PATH"
 ```
 
-- The terminal CLI uses your own tmux if you have one, otherwise the one inside `BC Agents.app`; nothing to install.
-- The PATH command applies to the current terminal. In a new terminal without that PATH setting, use `"$HOME/.cargo/bin/bca"` or add that directory to your shell configuration.
-- CLI only: `bca` opens the workbench, `bca new claude ~/proj` starts an agent, `bca ls` lists sessions, `bca agents` shows which agent CLIs this Mac has (add your own CLI in `~/.bca/app/agents.json`, see [docs/AGENTS.md](AGENTS.md)), and `bca jump` opens a waiting conversation.
+- The terminal CLI uses your own tmux if you have one, otherwise the one inside `BC Agents.app`.
+- The PATH line applies to the current terminal; add `$HOME/.cargo/bin` to your shell configuration for new ones.
+- `bca` opens the workbench, `bca new claude ~/proj` starts an agent, `bca ls` lists sessions, `bca agents` shows which agent CLIs this computer has (add your own in `~/.bca/app/agents.json`, see [docs/AGENTS.md](AGENTS.md)), and `bca jump` opens a waiting conversation.
+- On Windows the installer already puts `bca.exe` on your PATH.
 
 </details>
 
 <details>
 <summary>Build from source (developers)</summary>
 
-Requires Rust and Xcode (the UI's Metal shaders need its compiler).
+Requires Rust and, on the Mac, Xcode (the UI's Metal shaders need its compiler) and Node.js (the remote web panel).
 
 ```bash
 brew install tmux
 git clone https://github.com/victorlane/BC-Agents && cd BC-Agents
 cargo install --path .
 cargo run --release -p bca-ui --bin bc-agents
-# Or a bundle: bash scripts/release/package-native-mac.sh writes dist/BC Agents.app
+# Or the bundle: bash scripts/release/package-native-mac.sh writes dist/BC Agents.app
 ```
 
 </details>
 
 ## Upgrading
 
-From 0.4.4 on, BC Agents updates itself from inside the app. 0.4.3 and earlier do not have this yet and need one last manual download: quit BC Agents, back up the old `BC Agents.app` and any separately installed CLI, replace `BC Agents.app` as in Option B above (reinstall a separate CLI as in "Use bca in a terminal"), then update in the app from then on.
+BC Agents checks for a new `native-v…` release at most once a day. When there is one, a card shows the version and its notes: Update and Restart downloads it, checks its signature against BC Agents' update key, replaces the app and opens it again; Later leaves it for now. Check any time with BC Agents → Check for Updates….
 
-0.4.4 and earlier need tmux installed separately; from 0.4.5 on the app carries its own. A tmux you already installed can stay: BC Agents uses yours first and its own only when there is none.
-
-- After opening, BC Agents quietly checks for a new version (at most once a day). When there is one, a small card in the bottom-right corner shows the version and release notes: Update and Restart downloads it, checks its signature, replaces `BC Agents.app` and opens it again; Later leaves it for now. You can also check any time with BC Agents → Check for Updates….
-- Restarting does not interrupt work: agent conversations run in tmux, keep running while BC Agents restarts, and reconnect when it opens again.
-- Updates come only from published preview releases on GitHub Releases. The download is checked against BC Agents' update key before anything is replaced; if it does not match, nothing is installed and the current app stays. Every release is signed by the same Apple Developer team, so permissions granted in macOS are kept; only the first update from 0.4.6 or earlier (BC Agents' own certificate) asks once more for the Computer Use helper's. Keep `BC Agents.app` somewhere you can write to, such as `~/Applications`; in `/Applications` an update may ask for an administrator password (when it cannot write there). Opened straight from Downloads or the extracted folder, macOS may run it from a read-only temporary location: move it to `~/Applications` first.
-- Updated along with the app: its own CLI (`BC Agents.app/Contents/Resources/bin/bca`, used for status, notifications and the project manager), and, if you installed it, the Computer Use helper (`~/Applications/BC Agents Computer Use.app`): the first time the new BC Agents opens, it replaces the helper with the copy of the same version inside the app, keeps the previous one in `~/.bca/computer/backups/`, and Accessibility and Screen Recording stay granted. On the first update from 0.4.6 or earlier the helper moves to Apple's notarized signature and BC Agents says so once: turn Accessibility and Screen Recording back on for it in System Settings → Privacy & Security. A helper with a different signature (one you built from source) is left alone.
-- Not updated automatically: a CLI installed separately at `~/.cargo/bin/bca`. If you use it in a terminal, install it again from the same version's package (see "Use bca in a terminal").
-- To stop the automatic check, add `"update_check": false` to `~/.bca/app/settings.json`; Check for Updates… in the menu still works.
+- Restarting does not interrupt work: agents run in tmux (psmux on Windows), keep running while BC Agents restarts, and reconnect when it opens again.
+- An update whose signature does not match is not installed; the current app stays.
+- Because the Mac app has no Developer ID signature, macOS may ask again for permissions you granted (Accessibility and Screen Recording for Computer Use) after an update.
+- Updated with the app: its own CLI inside the bundle. Not updated: a copy you installed at `~/.cargo/bin/bca`; copy it out again after an update.
+- To stop the automatic check, add `"update_check": false` to `~/.bca/app/settings.json`; Check for Updates… still works.
+- Coming from the old app (0.4.15 and earlier, before the native app): it does not offer this update. Quit it, then install the native app as above; your tasks, conversations and settings in `~/.bca/app` carry over.
 
 ## Shortcuts
 
@@ -108,7 +81,8 @@ From 0.4.4 on, BC Agents updates itself from inside the app. 0.4.3 and earlier d
 | Cmd+T | Add an agent to the current task |
 | Cmd+W | Close the current panel (the agent keeps running) |
 | Cmd+J | Jump to the most urgent waiting agent (approvals, then questions, then finished results; longest wait first in each) |
-| Cmd+, | Appearance |
+| Cmd+, | Settings |
+| Cmd+Q | Quit BC Agents (agents keep running) |
 | Double-click a tab | Rename the agent; leave it empty to go back to the topic name |
 | × on a tab | Choose to hide the tab while the agent keeps running, or end it; ending a running agent needs another confirmation |
 

@@ -4,28 +4,19 @@
 
 Your local Mac is the controller; the other Mac runs projects and agents. Both connect outward to the same HTTPS relay. The remote Mac needs no public inbound port or Tailscale installation. This provides agent terminal control, not a full remote desktop or file transfer.
 
-## Download and first installation
+## Install on both computers
 
-Open [remote-v0.3.5-preview.1](https://github.com/victorlane/BC-Agents/releases/tag/remote-v0.3.5-preview.1) and download `BCAgents-remote-v0.3.5-apple-silicon.zip`. This preview is for Apple Silicon Macs. It contains `BC Agents.app`, the matching `bin/bca`, an optional Computer Use helper, the follow-up script, setup instructions and file checksums. The app includes the remote gateway, web client and encryption component. Rust is not needed for ordinary sessions. [StepFun](STEPFUN.md) additionally needs Node/Pi and subscription-key setup; follow-up requires a reviewed [AUTOPILOT.md](AUTOPILOT.md) configuration and does not start on installation.
+Install BC Agents on the computer you sit at and on the one that runs the agents, as in [the install guide](INSTALL.md). The app includes the remote gateway, its web panel and the `bca-remote` CLI; nothing else is needed. On the computer that runs agents, install and sign in to the agents you will use there.
 
-Install Homebrew tmux and your chosen Claude Code or Codex separately, and sign into the agent on the remote Mac. No agents, accounts, projects, sessions, machine identities or relay credentials are included.
+## Over your tailnet (no relay)
 
-1. Use an existing remote desktop connection or local access for initial setup. Download the ZIP and `SHA256SUMS` from the same release. Run `shasum -a 256 -c SHA256SUMS` in the download folder, then unzip.
-2. Check that the Mac uses Apple Silicon. Run `shasum -a 256 -c SHA256SUMS` inside the extracted package to verify its files.
-3. In Finder, move `BC Agents.app` into your personal Applications folder (`~/Applications`). If BC Agents is already installed, quit the old app and back up both it and `~/.cargo/bin/bca` before replacing them. Do not replace a running app.
-4. To use the `bca` command in your terminal, install the CLI the first time by running these commands inside the extracted package (the app carries its matching CLI, so skip the two CLI lines if you only use the app):
+If both computers are signed in to the same [Tailscale](https://tailscale.com) account:
 
-   ```sh
-   mkdir -p "$HOME/.cargo/bin"
-   install -m 755 bin/bca "$HOME/.cargo/bin/bca"
-   brew install tmux
-   ```
+1. **On the computer that runs the agents:** Machines → This Computer → Turn On (or `bca remote expose tailnet`). BC Agents publishes itself at `https://<machine>.<tailnet>.ts.net` through Tailscale Serve, reachable only from your tailnet. HTTPS certificates must be enabled for the tailnet (Tailscale admin console → DNS).
+2. **On the computer you sit at:** Machines → Search Tailnet, then Ask to Join next to the machine. The page shows a six-digit code and waits.
+3. **Approve the request** where you trust it: on that machine's Remote Access page (Needs Approval, or `bca remote approve <request>`), or from a device that machine already approved (Machines page, or `bca remote allow <request> --mac <name>`). Approve only if the code shown there matches. Requests expire after ten minutes; at most three wait at once.
 
-   The app uses its own bundled CLI first and then `~/.cargo/bin/bca`; this does not require Rust. Skip the tmux command if it is already installed. See the [Homebrew website](https://brew.sh/) for Homebrew installation.
-5. Open the app. This package is signed with Apple's Developer ID and notarized by Apple; macOS asks once whether to open it. Initial launch, embedded component permissions and native input still need confirmation on the target Mac.
-6. Install and sign into the chosen agent, then open a project in remote BC Agents. When first starting Codex through BC Agents, review its displayed hooks before deciding whether to trust them.
-
-BC Agents starts Claude/Codex with the permission setting you chose (in no-confirmation mode if you chose it, or if you upgraded from an earlier version without changing it). Approved devices can enter input into remote agents and create sessions; what an agent can do depends on its login and runtime permissions. Use a dedicated test project for the first connection.
+Being signed in to your Tailscale account only lets a device ask; nothing is granted until a person approves it. Revoke a device on its host at any time.
 
 ## Relay and pairing
 
@@ -40,16 +31,16 @@ docker compose -f remote/compose.yaml up -d --build
 
 These commands assume a dedicated server, your own domain and DNS, and available ports 80/443. With an existing HTTPS service, use the [shared-server instructions](../remote/deploy/README.md) instead of taking its ports. The Docker relay creates its credential at `/data/join-key` in its persistent volume. Transfer it to the remote Mac through your existing secure administration route; never put it in a URL, repository or public screenshot. Use a relay whose web client you trust.
 
-1. **Remote Mac:** in BC Agents' bottom bar, select “Remote Connection → Allow Other Devices to Access This Mac…”. Enter your relay HTTPS URL and join credential, enable it and wait for “Relay connected”. Login startup is optional.
-2. **Remote Mac:** select “Pair Device” shortly before connecting. The pairing URL expires after ten minutes; share it only with your own controller.
-3. **Local Mac:** select “Remote Connection”, enter a name and pairing URL, then “Connect to Remote Mac”. A controller does not need to enable inbound access to itself.
-4. **Remote Mac:** review and approve “BC Agents Controller”. The local Mac can then select a remote session.
+1. **Computer that runs the agents:** open Remote Access in the sidebar, enter your relay HTTPS URL and join credential, Save, then Turn On and wait for the relay to show as connected. Start at login is optional.
+2. **Same computer:** press Pair Device shortly before connecting. The pairing address expires after ten minutes; share it only with your own controller.
+3. **Computer you sit at:** joining by pairing address is not in the native app yet (it joins over the tailnet, above). Until it is, use the web panel: open the pairing address in a browser.
+4. **Computer that runs the agents:** review the request under Needs Approval and approve it.
 
 Each Mac generates its own identity; do not copy another machine's `~/.bca` directory. “Forget” removes locally saved connection details; “Revoke” on the remote host revokes that device. Keep your existing remote desktop connection for maintenance.
 
 ## Daily use
 
-With this version on both Macs, connect locally and choose “New Conversation”, select a registered remote project and installed Claude/Codex, then “Create and Open”. Register a project in remote BC Agents first; install and sign into any missing agent. Model and thinking options use that remote CLI's defaults.
+On the computer you sit at, Machines lists each joined machine with its conversations. Register a project in remote BC Agents first; install and sign into any missing agent. Model and thinking options use that remote CLI's defaults.
 
 “Disconnect” closes the current connection. Tasks keep running while the remote Mac, tmux and agent remain running. Reconnection does not automatically resend input or repeat session creation. If an input or creation result is uncertain, inspect the terminal or refresh the session list first. A reboot, power loss or system sleep differs from a network disconnection and may end or suspend the process.
 
@@ -57,11 +48,11 @@ Keep the remote Mac running and online. The cup menu can keep it awake; closed-l
 
 ## Preview limits
 
-- Apple Silicon only; no Intel package or Apple notarization.
+- macOS on Apple Silicon and Windows; the Mac app is not notarized (see the [install guide](INSTALL.md)).
 - Remote logic has been exercised in isolation with test agents. Native first installation of the release package, real Claude/Codex TUIs, cross-country networking and native IME input still need confirmation on the target machines.
 - iPhone/Safari and cellular network switching have not been tested. The older [local phone gateway](REMOTE.md) is still separate and does not establish completion of this phone workflow.
 - Downloading and installing does not configure your relay, sign into agents or approve pairing automatically.
-- This package targets remote agent coding. Prepare the independent computer-use helper separately using the [computer-use guide](COMPUTER-USE.md).
+- Remote access targets agent coding. Computer Use is set up separately; see the [computer-use guide](COMPUTER-USE.md).
 
 ## CLI and MCP
 
