@@ -194,7 +194,37 @@ pub fn repair_names(mut file: TaskFile, agents: &[AgentRef], gone: impl Fn(&str)
 
 /// "Task N", N = the project's task count plus one.
 pub fn default_name(file: &TaskFile, project: &str) -> String {
-    format!("Task {}", file.tasks.iter().filter(|t| t.project == project).count() + 1)
+    unused_name(file, project, &Default::default())
+}
+
+/// "Task N" with an N no task of `project` is named with and not in `taken` (numbers of branches and worktrees
+/// earlier tasks left), starting from the project's task count plus one: after a delete or suspend a new task does
+/// not repeat an old one's name, branch and worktree.
+pub fn unused_name(file: &TaskFile, project: &str, taken: &std::collections::BTreeSet<u32>) -> String {
+    let own: Vec<&Task> = file.tasks.iter().filter(|t| t.project == project).collect();
+    let named = own.iter().filter_map(|t| t.name.strip_prefix("Task ")?.parse::<u32>().ok()).max().unwrap_or(0);
+    let mut n = (own.len() as u32 + 1).max(named + 1);
+    while taken.contains(&n) {
+        n += 1;
+    }
+    format!("Task {n}")
+}
+
+/// The N of every `bca/task-N…` branch in `project`'s repository (none when it is not one).
+fn taken_numbers(project: &str) -> std::collections::BTreeSet<u32> {
+    let out = std::process::Command::new("git")
+        .args(["-C", project, "for-each-ref", "--format=%(refname:short)", "refs/heads/bca/"])
+        .stderr(std::process::Stdio::null())
+        .output();
+    let Ok(out) = out else { return Default::default() };
+    String::from_utf8_lossy(&out.stdout).lines().filter_map(branch_number).collect()
+}
+
+fn branch_number(branch: &str) -> Option<u32> {
+    let rest = branch.strip_prefix("bca/task-")?;
+    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    let after = rest[digits.len()..].chars().next();
+    matches!(after, None | Some('/' | '-')).then(|| digits.parse().ok()).flatten()
 }
 
 /// Drops the task. When it was the current one, the newest task of the same project takes over, else the newest
@@ -413,7 +443,7 @@ impl Tasks {
         let project = canonical_dir(project)?;
         // Named before the launch, which names the agent's worktree and branch after it.
         let (name, auto_name) = match name.trim() {
-            "" => (default_name(&{ let _held = self.guard(); Self::current_file(cfg)? }, &project), true),
+            "" => (unused_name(&{ let _held = self.guard(); Self::current_file(cfg)? }, &project, &taken_numbers(&project)), true),
             n => (n.to_string(), false),
         };
         let place = place_for(worktree, sandbox, &name);
@@ -759,6 +789,19 @@ mod tests {
         let file = TaskFile { current: None, tasks: vec![task("t-1", "/w/a", 1, &[]), task("t-2", "/w/b", 2, &[]), task("t-3", "/w/a", 3, &[])], ..Default::default() };
         assert_eq!(default_name(&file, "/w/a"), "Task 3");
         assert_eq!(default_name(&file, "/w/c"), "Task 1");
+    }
+
+    #[test]
+    fn a_new_name_skips_numbers_earlier_tasks_left_behind() {
+        let mut file = TaskFile { current: None, tasks: vec![task("t-1", "/w/a", 1, &[])], ..Default::default() };
+        file.tasks[0].name = "Task 4".into();
+        assert_eq!(unused_name(&file, "/w/a", &Default::default()), "Task 5");
+        let taken = [1, 2].into_iter().collect();
+        assert_eq!(unused_name(&file, "/w/b", &taken), "Task 3");
+        assert_eq!(branch_number("bca/task-12/claude-intranet"), Some(12));
+        assert_eq!(branch_number("bca/task-3-2"), Some(3));
+        assert_eq!(branch_number("bca/taskforce"), None);
+        assert_eq!(branch_number("bca/task-1x/a"), None);
     }
 
     fn three() -> TaskFile {

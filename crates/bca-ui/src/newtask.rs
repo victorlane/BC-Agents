@@ -186,6 +186,22 @@ impl NewTaskSheet {
             self.start_on(mac, path, kind, cx);
             return;
         }
+        self.start_in(path, kind, cx);
+    }
+
+    /// Starts a task in `path` at once, with the last agent used and the project's defaults (a project's
+    /// New Task Here). The sheet shows the launch's progress, or its error.
+    pub fn start_here(&mut self, path: String, cx: &mut Context<Self>) {
+        match self.agents.get(self.agent).cloned() {
+            Some((kind, _)) => self.start_in(path, kind, cx),
+            None => {
+                self.error = Some("No agent CLI is installed.".into());
+                cx.notify();
+            }
+        }
+    }
+
+    fn start_in(&mut self, path: String, kind: String, cx: &mut Context<Self>) {
         let _ = std::fs::write(self.core.cfg.home.join(KIND_KEY), &kind);
         if self.core.permissions_get() != self.permissions || !self.core.permissions_chosen() {
             let _ = self.core.permissions_set(self.permissions);
@@ -194,7 +210,7 @@ impl NewTaskSheet {
         // and, the first time, for the agent image to build (its progress shows in the sheet).
         let core = self.core.clone();
         let worktree = self.worktree;
-        let sandbox = self.run_in(cx);
+        let sandbox = self.sandbox.or_else(|| self.defaults.get(&path).copied()).unwrap_or_default();
         if sandbox == Sandbox::Isolated {
             self.busy = true;
             self.error = None;
@@ -654,11 +670,14 @@ impl Render for NewTaskSheet {
             .justify_center()
             .items_start()
             .pt(px(72.))
+            .pb(px(24.))
             .bg(gpui::black().opacity(0.12))
             .child(
                 v_flex()
                     .track_focus(&self.focus)
                     .w(px(540.))
+                    // Never taller than the window: the options scroll and Cancel/Start stay reachable.
+                    .max_h_full()
                     .rounded(px(12.))
                     .bg(theme.background)
                     .border_1()
@@ -667,6 +686,7 @@ impl Render for NewTaskSheet {
                     .overflow_hidden()
                     .child(
                         v_flex()
+                            .flex_none()
                             .px(px(20.))
                             .pt(px(18.))
                             .pb(px(6.))
@@ -675,6 +695,10 @@ impl Render for NewTaskSheet {
                     )
                     .child(
                         v_flex()
+                            .id("new-task-body")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
                             .px(px(20.))
                             .py(px(10.))
                             .gap(px(8.))
@@ -714,10 +738,11 @@ impl Render for NewTaskSheet {
                                     })),
                             ),
                     )
-                    .when_some(self.status.clone(), |c, s| c.child(div().px(px(20.)).pb(px(6.)).text_size(px(12.)).text_color(theme.muted_foreground).truncate().child(s)))
-                    .when_some(self.error.clone(), |c, e| c.child(div().px(px(20.)).pb(px(6.)).text_color(rgb(0xc2410c)).child(e)))
+                    .when_some(self.status.clone(), |c, s| c.child(div().flex_none().px(px(20.)).pb(px(6.)).text_size(px(12.)).text_color(theme.muted_foreground).truncate().child(s)))
+                    .when_some(self.error.clone(), |c, e| c.child(div().flex_none().px(px(20.)).pb(px(6.)).text_color(rgb(0xc2410c)).child(e)))
                     .child(
                         h_flex()
+                            .flex_none()
                             .justify_end()
                             .gap(px(8.))
                             .px(px(20.))

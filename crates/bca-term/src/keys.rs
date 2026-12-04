@@ -122,6 +122,9 @@ pub fn encode_key(key: &str, key_char: Option<&str>, mods: KeyMods, app_cursor: 
     }
 
     match key {
+        // Shift+Enter: ESC CR, the newline agent CLIs read (what Claude Code's /terminal-setup binds it to); a plain
+        // CR would submit. tmux passes it through without extended keys.
+        "enter" if mods.shift => return Some(b"\x1b\r".to_vec()),
         "enter" => return alt_prefix(b"\r".to_vec()),
         "escape" => return alt_prefix(b"\x1b".to_vec()),
         "backspace" => return alt_prefix(vec![if mods.ctrl { 0x08 } else { 0x7f }]),
@@ -245,6 +248,7 @@ mod tests {
         assert_eq!(enc("pageup", None, SHIFT).unwrap(), "\x1b[5;2~");
         assert_eq!(enc("enter", None, KeyMods::NONE).unwrap(), "\r");
         assert_eq!(enc("enter", None, ALT).unwrap(), "\x1b\r");
+        assert_eq!(enc("enter", None, SHIFT).unwrap(), "\x1b\r");
         assert_eq!(enc("backspace", None, KeyMods::NONE).unwrap(), "\x7f");
         assert_eq!(enc("backspace", None, CTRL).unwrap(), "\x08");
         assert_eq!(enc("backspace", None, ALT).unwrap(), "\x1b\x7f");

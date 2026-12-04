@@ -1,4 +1,4 @@
-//! Suspend Task, Resume Task and Remove Project. Suspending ends a task's conversations but keeps the task, their
+//! Suspend Task, Resume Task, Delete Task and Remove Project. Suspending ends a task's conversations but keeps the task, their
 //! records, transcripts and worktrees, so opening one later continues it (`AppCore::task_suspend`); its conversations
 //! show greyed in the sidebar until it is resumed. Remove Project suspends every task of the folder and takes it off
 //! the sidebar; a new task there brings it back.
@@ -42,6 +42,17 @@ pub(super) fn suspend_text(running: &[(Status, bool)]) -> String {
     lead + &effects(running)
 }
 
+/// The Delete Task confirmation, from its conversations still running.
+pub(super) fn delete_text(running: &[(Status, bool)]) -> String {
+    let working = running.iter().filter(|(s, _)| *s == Status::Running).count();
+    let mut text = "Ends its conversations and removes the task. Its worktree, branch and files stay.".to_string();
+    if working > 0 {
+        let verb = if working == 1 { "is" } else { "are" };
+        text.push_str(&format!(" {} {verb} working on a turn right now; that work stops.", count(working, "conversation", "conversations")));
+    }
+    text
+}
+
 /// The Remove Project confirmation, from its task count and its conversations still running.
 pub(super) fn remove_text(tasks: usize, running: &[(Status, bool)]) -> String {
     format!(
@@ -82,7 +93,13 @@ pub(super) fn task_menu(menu: PopupMenu, this: WeakEntity<Workspace>, conv: &Con
             let _ = this.update(cx, |ws, cx| ws.confirm_suspend_task(task.clone(), window, cx));
         })
     };
-    let menu = menu.item(details).item(toggle);
+    let delete = {
+        let (this, task) = (menu_owner.clone(), conv.task.clone());
+        PopupMenuItem::new("Delete Task…").on_click(move |_, window, cx| {
+            let _ = this.update(cx, |ws, cx| ws.confirm_delete_task(task.clone(), window, cx));
+        })
+    };
+    let menu = menu.item(details).item(toggle).item(delete);
     if !conv.isolated {
         return menu;
     }
@@ -140,7 +157,17 @@ impl Workspace {
     pub(super) fn confirm_suspend_task(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         let name = self.core.tasks_load().ok().and_then(|f| f.tasks.into_iter().find(|t| t.id == id)).map(|t| t.name).unwrap_or_default();
         let detail = suspend_text(&running(&self.task_conversations(&id)));
-        self.confirm(&format!("Suspend “{name}”?"), &detail, "Suspend Task", window, cx, move |core| core.task_suspend(&id));
+        let done = "Suspended. Open a conversation to continue it.";
+        self.confirm(&format!("Suspend “{name}”?"), &detail, "Suspend Task", done, Vec::new(), window, cx, move |core| core.task_suspend(&id));
+    }
+
+    /// Asks, then ends the task's conversations, closes their tabs and deletes the task.
+    pub(super) fn confirm_delete_task(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let name = self.core.tasks_load().ok().and_then(|f| f.tasks.into_iter().find(|t| t.id == id)).map(|t| t.name).unwrap_or_default();
+        let conversations = self.task_conversations(&id);
+        let detail = delete_text(&running(&conversations));
+        let close = conversations.into_iter().map(|c| c.agent).collect();
+        self.confirm(&format!("Delete “{name}”?"), &detail, "Delete Task", "Task deleted.", close, window, cx, move |core| core.task_delete(&id));
     }
 
     /// Asks, then suspends every task of the project and removes it from the sidebar.
@@ -149,7 +176,8 @@ impl Workspace {
         let conversations: Vec<Conversation> =
             self.all_projects().find(|p| p.path == path).map(|p| p.conversations.clone()).unwrap_or_default();
         let detail = remove_text(tasks, &running(&conversations));
-        self.confirm(&format!("Remove “{name}”?"), &detail, "Remove Project", window, cx, move |core| core.project_remove(&path));
+        let done = "Removed. Its tasks are suspended.";
+        self.confirm(&format!("Remove “{name}”?"), &detail, "Remove Project", done, Vec::new(), window, cx, move |core| core.project_remove(&path));
     }
 
     /// Clears the task's suspended mark (Resume Task, or opening one of its conversations).
@@ -166,6 +194,8 @@ impl Workspace {
         title: &str,
         detail: &str,
         ok: &'static str,
+        done: &'static str,
+        close: Vec<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
         job: impl FnOnce(&AppCore) -> Result<TaskFile, String> + Send + 'static,
@@ -185,7 +215,14 @@ impl Workspace {
             let result = cx.background_executor().spawn(async move { job(&core) }).await;
             this.update(cx, |ws, cx| {
                 match result {
-                    Ok(_) => ws.notice = Some("Suspended. Open a conversation to continue it.".into()),
+                    Ok(_) => {
+                        ws.notice = Some(done.into());
+                        for i in (0..ws.tabs.len()).rev() {
+                            if close.contains(&ws.tabs[i].agent) {
+                                ws.close_tab(i, cx);
+                            }
+                        }
+                    }
                     Err(e) => {
                         ws.notice = None;
                         ws.error = Some(e.into());

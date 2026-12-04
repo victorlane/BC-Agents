@@ -480,6 +480,10 @@ impl ChecklistPage {
         cx.notify();
     }
 
+    fn act_card(&mut self, action: Action, _: &mut Window, cx: &mut Context<Self>) {
+        self.act(action, cx);
+    }
+
     fn act(&mut self, action: Action, cx: &mut Context<Self>) {
         if action.what == Do::BuildImage {
             // Runs on a thread of its own; its progress line shows in the row on the next checks.
@@ -506,7 +510,7 @@ impl Render for ChecklistPage {
                 let cards = crate::agentcards::cards(report);
                 (
                     rows("check", &items, self.running.as_ref(), cx, Self::act),
-                    crate::agentcards::grid("check-agents", &cards, self.running.as_ref(), None, cx, Self::act),
+                    crate::agentcards::grid("check-agents", &cards, self.running.as_ref(), None, cx, Self::act_card),
                 )
             }
         };

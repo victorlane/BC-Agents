@@ -110,7 +110,7 @@ pub fn grid<T: 'static>(
     running: Option<&Action>,
     pick: Option<(Option<&str>, fn(&mut T, String, &mut Context<T>))>,
     cx: &mut Context<T>,
-    act: fn(&mut T, Action, &mut Context<T>),
+    act: fn(&mut T, Action, &mut gpui::Window, &mut Context<T>),
 ) -> AnyElement {
     let theme = cx.theme().clone();
     let mut row = h_flex().gap(px(10.)).flex_wrap().items_start();
@@ -121,9 +121,9 @@ pub fn grid<T: 'static>(
         let mut button = None;
         if let Some(action) = item.action.clone() {
             let this = cx.entity().downgrade();
-            button = Some(page::button((id, i), setupcheck::action_text(action.what), Look::Primary, running.is_none(), cx, move |_, _, cx| {
+            button = Some(page::button((id, i), setupcheck::action_text(action.what), Look::Primary, running.is_none(), cx, move |_, window, cx| {
                 let action = action.clone();
-                let _ = this.update(cx, |page, cx| act(page, action, cx));
+                let _ = this.update(cx, |page, cx| act(page, action, window, cx));
             }));
         } else if let Some(url) = item.url.clone() {
             button = Some(page::button((id, i), "Install Page", Look::Plain, true, cx, move |_, _, _| {

@@ -93,7 +93,7 @@ impl WelcomePage {
         guide_kind(&guide_agents(self.report.as_ref()), &current)
     }
 
-    fn act(&mut self, action: Action, cx: &mut Context<Self>) {
+    fn act(&mut self, action: Action, _: &mut Window, cx: &mut Context<Self>) {
         self.running = Some(action.clone());
         setupcheck::run(self.core.clone(), action, cx, |p, _| p.running = None);
     }

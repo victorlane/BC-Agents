@@ -207,6 +207,8 @@ pub struct Workspace {
     search_hits: Vec<bca_app_core::search::Hit>,
     /// Agent CLIs on this machine, for the Get Started checklist (read at start and after each setup action).
     clis: Vec<bca::clis::Found>,
+    /// The same check in full, for Get Started's agent cards.
+    clis_report: Option<bca_app_core::clis::Report>,
     /// The New Task sheet while it is open.
     new_task: Option<Entity<crate::newtask::NewTaskSheet>>,
     /// The New Goal sheet while it is open.
@@ -309,7 +311,8 @@ impl Workspace {
             let report = cx.background_executor().spawn(async move { clis_core.clis_report() }).await;
             let Some(this) = this.upgrade() else { return };
             this.update(cx, |ws, cx| {
-                ws.clis = report.agents;
+                ws.clis = report.agents.clone();
+                ws.clis_report = Some(report);
                 cx.notify();
             });
         })
@@ -397,6 +400,7 @@ impl Workspace {
             power,
             search_hits: Vec::new(),
             clis: Vec::new(),
+            clis_report: None,
             new_task: None,
             new_goal: None,
             start_lead: None,
@@ -1466,7 +1470,12 @@ impl Workspace {
                 let new_task = {
                     let (this, path) = (this.clone(), project.path.clone());
                     PopupMenuItem::new("New Task Here").on_click(move |_, window, cx| {
-                        let _ = this.update(cx, |ws, cx| ws.open_new_task(Some(path.clone()), window, cx));
+                        let _ = this.update(cx, |ws, cx| {
+                            ws.open_new_task(Some(path.clone()), window, cx);
+                            if let Some(sheet) = ws.new_task.clone() {
+                                sheet.update(cx, |sheet, cx| sheet.start_here(path.clone(), cx));
+                            }
+                        });
                     })
                 };
                 let isolated_default = {
@@ -1752,57 +1761,29 @@ impl Workspace {
         cx.notify();
     }
 
+    /// A Get Started card's Install or Sign In: a terminal tab running it.
+    fn card_action(&mut self, action: crate::setupcheck::Action, window: &mut Window, cx: &mut Context<Self>) {
+        let what = match action.what {
+            crate::setupcheck::Do::Install => "install",
+            crate::setupcheck::Do::Login => "login",
+            _ => return self.open_page(PageKind::Checklist, window, cx),
+        };
+        self.run_setup(action.kind, what, window, cx);
+    }
+
     fn get_started(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
-        let mut rows = v_flex().gap(px(2.));
-        let shown: Vec<&bca::clis::Found> = self.clis.iter().filter(|a| !a.extra || a.path.is_some()).collect();
-        for (i, a) in shown.iter().enumerate() {
-            let installed = a.path.is_some();
-            let (state, color) = match (installed, a.signed_in) {
-                (false, _) => ("Not installed", theme.muted_foreground),
-                (true, Some(false)) => ("Installed · not signed in", rgb(0xc93400).into()),
-                (true, _) => ("Ready", theme.primary),
-            };
-            let kind = a.kind.clone();
-            let action: Option<(&'static str, &'static str)> = match (installed, a.signed_in) {
-                (false, _) if a.install_command.is_some() => Some(("Install", "install")),
-                (true, Some(false)) => Some(("Sign In", "login")),
-                _ => None,
-            };
-            rows = rows.child(
-                h_flex()
-                    .h(px(40.))
-                    .px(px(12.))
-                    .gap(px(10.))
-                    .rounded(px(8.))
-                    .when(i % 2 == 0, |r| r.bg(theme.muted))
-                    .child(crate::agentcards::mark(&a.kind, &a.name, 18., cx))
-                    .child(div().w(px(150.)).font_weight(gpui::FontWeight::MEDIUM).child(a.name.clone()))
-                    .child(div().flex_1().text_color(color).child(state))
-                    .when_some(action, |r, (label, action)| {
-                        r.child(
-                            div()
-                                .id(("setup", i))
-                                .px(px(12.))
-                                .h(px(26.))
-                                .flex()
-                                .items_center()
-                                .rounded(px(6.))
-                                .bg(theme.primary)
-                                .text_color(theme.primary_foreground)
-                                .child(label)
-                                .on_click(cx.listener(move |ws, _, window, cx| ws.run_setup(kind.clone(), action, window, cx))),
-                        )
-                    }),
-            );
-        }
+        let cards = match &self.clis_report {
+            Some(report) => crate::agentcards::grid("home-agents", &crate::agentcards::cards(report), None, None, cx, Self::card_action),
+            None => crate::page::note("Looking for agents…", cx),
+        };
         v_flex()
             .flex_1()
             .items_center()
             .justify_center()
             .child(
                 v_flex()
-                    .w(px(520.))
+                    .w(px(660.))
                     .gap(px(14.))
                     .child(div().text_size(px(20.)).font_weight(gpui::FontWeight::SEMIBOLD).child("Get Started"))
                     .child(
@@ -1810,7 +1791,7 @@ impl Workspace {
                             .text_color(theme.muted_foreground)
                             .child("Pick a conversation in the sidebar, or start a task with the + button. Agents found on this computer:"),
                     )
-                    .child(rows)
+                    .child(cards)
                     .child(h_flex().child(crate::page::button(
                         "open-checklist",
                         "Setup Checklist…",

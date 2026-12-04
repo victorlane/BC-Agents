@@ -114,7 +114,11 @@ impl Workspace {
                 (Self::status_color(c.status), c.title.clone(), state)
             })
             .collect();
-        let title: SharedString = task.name.clone().into();
+        // An automatically named task ("Task N") goes by its first conversation's title, as the sidebar shows it.
+        let title: SharedString = match conversations.first().filter(|_| task.auto_name) {
+            Some(c) => c.title.clone().into(),
+            None => task.name.clone().into(),
+        };
         let this = cx.entity().downgrade();
         let (fields, lines) = (fields.to_vec(), lines);
         let suspended = task.suspended;
